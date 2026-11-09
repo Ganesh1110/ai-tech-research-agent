@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from "react"
 import "./styles/theme.css"
 
-import { Sidebar } from "./components/layout/Sidebar"
+import { Sidebar, MobileNavigation } from "./components/layout/Sidebar"
 import { Header } from "./components/layout/Header"
-import { BottomTicker } from "./components/layout/BottomTicker"
 
 import { Overview } from "./pages/Overview"
 import { Discoveries } from "./pages/Discoveries"
@@ -39,8 +38,14 @@ import {
   setUnauthorizedHandler,
 } from "./services/api"
 
+const VALID_TABS = new Set(["overview", "discoveries", "trending", "models", "papers", "skills", "brainstorming", "feasibility", "graph", "metrics", "settings", "startup_studio", "product_lab", "growth_center", "idea_vault", "problem_radar"])
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState("overview")
+  const tabFromLocation = () => {
+    const tab = new URLSearchParams(window.location.search).get("tab")
+    return VALID_TABS.has(tab) ? tab : "overview"
+  }
+  const [activeTab, setActiveTab] = useState(tabFromLocation)
   const [authRequired, setAuthRequired] = useState(false)
   const [globalSearch, setGlobalSearch] = useState("")
   const [healthData, setHealthData] = useState(null)
@@ -53,8 +58,27 @@ export default function App() {
   const [kbDocs, setKbDocs] = useState([])
   const [isProcessing, setIsProcessing] = useState(false)
   const [brainstormPrompt, setBrainstormPrompt] = useState("")
+  const [discoverySearch, setDiscoverySearch] = useState("")
+  const [feasibilityIdea, setFeasibilityIdea] = useState("")
+  const [backendReachable, setBackendReachable] = useState(null)
   const statusRequestInFlight = useRef(false)
   const countdownRefreshInFlight = useRef(false)
+
+  const navigateToTab = useCallback((tab) => {
+    if (!VALID_TABS.has(tab)) return
+    setActiveTab(tab)
+    const url = new URL(window.location.href)
+    if (tab === "overview") url.searchParams.delete("tab")
+    else url.searchParams.set("tab", tab)
+    window.history.pushState({}, "", url)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }, [])
+
+  useEffect(() => {
+    const syncTab = () => setActiveTab(tabFromLocation())
+    window.addEventListener("popstate", syncTab)
+    return () => window.removeEventListener("popstate", syncTab)
+  }, [])
 
   const loadSchedulerStatus = useCallback(async (signal) => {
     if (statusRequestInFlight.current) return null
@@ -75,6 +99,7 @@ export default function App() {
       const options = { signal }
       const h = await health(options).catch(() => null)
       if (signal?.aborted) return
+      setBackendReachable(Boolean(h))
       if (h) setHealthData(h)
 
       const s = await loadSchedulerStatus(signal).catch(() => null)
@@ -223,7 +248,14 @@ export default function App() {
   // Quick brainstorm redirection from overview
   function handleQuickBrainstorm(prompt) {
     setBrainstormPrompt(prompt)
-    setActiveTab("brainstorming")
+    navigateToTab("brainstorming")
+  }
+
+  function handleGlobalSearch(query) {
+    const value = query.trim()
+    if (!value) return
+    setDiscoverySearch(value)
+    navigateToTab("discoveries")
   }
 
   // Aggregate high level statistics for KPI cards
@@ -231,8 +263,7 @@ export default function App() {
     totalDiscoveries: discoveries.length > 0 ? discoveries.length : 0,
     highPotential: discoveries.filter((d) => (d.overall_score || 0) >= 85).length,
     newToday: cycles[0]?.items_new || 0,
-    sourceValidity: 0,
-    totalDocuments: kbStatsData?.total_documents ? (kbStatsData.total_documents / 1000).toFixed(1) : "0",
+    totalDocuments: kbStatsData?.total_documents ?? kbDocs.length,
   }
 
   return (
@@ -240,10 +271,7 @@ export default function App() {
       {/* 1. Left Sidebar */}
       <Sidebar
         currentTab={activeTab}
-        onSelectTab={(tab) => {
-          setActiveTab(tab)
-          window.scrollTo({ top: 0, behavior: "smooth" })
-        }}
+        onSelectTab={navigateToTab}
         healthData={healthData}
       />
 
@@ -257,10 +285,18 @@ export default function App() {
           onToggleScheduler={handleToggleScheduler}
           nextScanCountdown={countdownText}
           activeTabLabel={activeTab}
+          onSearchSubmit={handleGlobalSearch}
         />
 
         {/* Content Body */}
-        <main className="content-body">
+        <a className="skip-link" href="#main-content">Skip to content</a>
+        <main id="main-content" className="content-body">
+          {backendReachable === false && (
+            <div className="connection-banner" role="status">
+              Backend unavailable. Live research data may be incomplete.
+              <button type="button" className="btn-secondary" onClick={() => loadInitialData()}>Retry connection</button>
+            </div>
+          )}
           {authRequired && (
             <div
               role="alert"
@@ -287,7 +323,7 @@ export default function App() {
                 <button
                   onClick={() => {
                     setAuthRequired(false)
-                    setActiveTab("settings")
+                    navigateToTab("settings")
                   }}
                   className="btn btn-primary"
                   style={{ padding: "4px 12px", fontSize: 12 }}
@@ -314,7 +350,7 @@ export default function App() {
               recommendations={recommendations}
               cycles={cycles}
               recentJobs={jobs}
-              onNavigate={setActiveTab}
+              onNavigate={navigateToTab}
               onQuickBrainstorm={handleQuickBrainstorm}
               onTriggerProcess={handleTriggerProcess}
               isProcessing={isProcessing}
@@ -324,8 +360,8 @@ export default function App() {
           {activeTab === "idea_vault" && (
             <IdeaVault
               onNavigate={(tab) => {
-                if (tab === "startup-studio") setActiveTab("startup_studio")
-                else setActiveTab(tab)
+                if (tab === "startup-studio") navigateToTab("startup_studio")
+                else navigateToTab(tab)
               }}
             />
           )}
@@ -333,8 +369,8 @@ export default function App() {
           {activeTab === "problem_radar" && (
             <ProblemRadar
               onNavigate={(tab) => {
-                if (tab === "idea-vault") setActiveTab("idea_vault")
-                else setActiveTab(tab)
+                if (tab === "idea-vault") navigateToTab("idea_vault")
+                else navigateToTab(tab)
               }}
             />
           )}
@@ -343,9 +379,9 @@ export default function App() {
             <StartupStudio
               onNavigateToBrainstorm={(prompt) => {
                 setBrainstormPrompt(prompt)
-                setActiveTab("brainstorming")
+                navigateToTab("brainstorming")
               }}
-              onNavigateToProductLab={() => setActiveTab("product_lab")}
+              onNavigateToProductLab={() => navigateToTab("product_lab")}
             />
           )}
 
@@ -353,7 +389,7 @@ export default function App() {
             <ProductLab
               onNavigateToBrainstorm={(prompt) => {
                 setBrainstormPrompt(prompt)
-                setActiveTab("brainstorming")
+                navigateToTab("brainstorming")
               }}
             />
           )}
@@ -363,12 +399,13 @@ export default function App() {
           {activeTab === "discoveries" && (
             <Discoveries
               discoveries={discoveries}
+              initialSearch={discoverySearch}
               rawItems={kbDocs}
               onFeedback={handleDiscoveryFeedback}
               onSelectCategory={(cat) => console.log(cat)}
               onNavigateToBrainstorm={(prompt) => {
                 setBrainstormPrompt(prompt)
-                setActiveTab("brainstorming")
+                navigateToTab("brainstorming")
               }}
             />
           )}
@@ -377,7 +414,7 @@ export default function App() {
             <Trending
               onBrainstormWithFramework={(prompt) => {
                 setBrainstormPrompt(prompt)
-                setActiveTab("brainstorming")
+                navigateToTab("brainstorming")
               }}
             />
           )}
@@ -391,11 +428,12 @@ export default function App() {
           {activeTab === "brainstorming" && (
             <Brainstorming
               initialQuery={brainstormPrompt}
-              onGenerateFeasibility={(topic) => setActiveTab("feasibility")}
+              initialRuntimeProvider={healthData?.llm_provider || "hosted"}
+              onGenerateFeasibility={(topic) => { setFeasibilityIdea(topic); navigateToTab("feasibility") }}
             />
           )}
 
-          {activeTab === "feasibility" && <Feasibility />}
+          {activeTab === "feasibility" && <Feasibility initialIdea={feasibilityIdea} />}
 
           {activeTab === "graph" && (
             <KnowledgeGraph kbStatsData={kbStatsData} />
@@ -421,12 +459,7 @@ export default function App() {
           </ErrorBoundary>
         </main>
 
-        {/* 3. Bottom Insight Bar */}
-        <BottomTicker
-          isSchedulerRunning={schedulerStatus?.running}
-          lastRunText="2 min ago"
-          version="v2.0.0"
-        />
+        <MobileNavigation currentTab={activeTab} onSelectTab={navigateToTab} />
       </div>
     </div>
   )

@@ -23,12 +23,13 @@ export function Discoveries({
   onSelectCategory,
   onNavigateToBrainstorm,
   onFeedback,
+  initialSearch = "",
 }) {
   const [filterCategory, setFilterCategory] = useState("all")
   const [filterSource, setFilterSource] = useState("all")
   const [scoreTier, setScoreTier] = useState("all") // "all" | "breakthrough" | "high" | "emerging"
   const [sortBy, setSortBy] = useState("score_desc") // "score_desc" | "score_asc" | "newest" | "title"
-  const [search, setSearch] = useState("")
+  const [search, setSearch] = useState(initialSearch)
   const [viewMode, setViewMode] = useState("grid") // "grid" | "list"
   const [selectedItem, setSelectedItem] = useState(null)
   const [currentPage, setCurrentPage] = useState(1)
@@ -50,11 +51,15 @@ export function Discoveries({
     setCurrentPage(1)
   }, [filterCategory, filterSource, scoreTier, sortBy, search])
 
+  useEffect(() => setSearch(initialSearch), [initialSearch])
+
   // Merge discoveries and raw research items ensuring normalized schema
   const allItems = useMemo(() => {
     const base = discoveries.length > 0 ? discoveries : rawItems
     return base.map((r, i) => {
-      const score = Math.round(r.overall_score || r.relevance_score || 85)
+      const score = Number.isFinite(Number(r.overall_score ?? r.relevance_score))
+        ? Math.round(Number(r.overall_score ?? r.relevance_score))
+        : null
       let sourceName = (r.source || "web").toLowerCase()
       if (sourceName.includes("github")) sourceName = "github"
       else if (sourceName.includes("arxiv")) sourceName = "arxiv"
@@ -69,17 +74,17 @@ export function Discoveries({
           r.description ||
           r.ai_summary ||
           r.summary ||
-          "Autonomous technical discovery analyzed and indexed by research engine.",
+          "No summary is available for this item yet.",
         category: r.category || r.ai_category || "AI/LLM",
         source: sourceName,
         sourceDisplay: r.source || "Web Search",
-        url: r.url || r.source_url || "https://github.com",
+        url: r.url || r.source_url || "",
         overall_score: score,
         recommendation_level:
           r.recommendation_level ||
           (score >= 90 ? "breakthrough" : score >= 82 ? "high" : "keep"),
         first_seen_at:
-          r.first_seen_at || r.discovered_at || r.published_at || new Date().toISOString(),
+          r.first_seen_at || r.discovered_at || r.published_at || null,
         feedback_vote: r.feedback_vote ?? null,
         feedbackEnabled: discoveries.length > 0,
       }
@@ -117,9 +122,10 @@ export function Discoveries({
   // KPI metrics
   const metrics = useMemo(() => {
     const total = allItems.length
-    const breakthroughs = allItems.filter((i) => i.overall_score >= 90).length
-    const highImpact = allItems.filter((i) => i.overall_score >= 80).length
-    const avgScore = total > 0 ? Math.round(allItems.reduce((sum, i) => sum + i.overall_score, 0) / total) : 0
+    const scored = allItems.filter((i) => i.overall_score != null)
+    const breakthroughs = scored.filter((i) => i.overall_score >= 90).length
+    const highImpact = scored.filter((i) => i.overall_score >= 80).length
+    const avgScore = scored.length > 0 ? Math.round(scored.reduce((sum, i) => sum + i.overall_score, 0) / scored.length) : 0
     return { total, breakthroughs, highImpact, avgScore }
   }, [allItems])
 
@@ -138,9 +144,9 @@ export function Discoveries({
 
       // Score tier match
       let matchScore = true
-      if (scoreTier === "breakthrough") matchScore = item.overall_score >= 90
-      else if (scoreTier === "high") matchScore = item.overall_score >= 80
-      else if (scoreTier === "emerging") matchScore = item.overall_score < 80
+      if (scoreTier === "breakthrough") matchScore = item.overall_score != null && item.overall_score >= 90
+      else if (scoreTier === "high") matchScore = item.overall_score != null && item.overall_score >= 80
+      else if (scoreTier === "emerging") matchScore = item.overall_score != null && item.overall_score < 80
 
       // Search match across title, description, category, source
       const sLower = search.trim().toLowerCase()
@@ -811,7 +817,7 @@ export function Discoveries({
                         borderRadius: 12,
                       }}
                     >
-                      {score}/100
+                      {score == null ? "Unscored" : `${score}/100`}
                     </span>
                   </div>
 
@@ -985,7 +991,7 @@ export function Discoveries({
                           border: `1px solid ${isBreakthrough ? "rgba(16, 185, 129, 0.3)" : "rgba(56, 189, 248, 0.3)"}`,
                         }}
                       >
-                        {item.overall_score}/100
+                        {item.overall_score == null ? "Unscored" : `${item.overall_score}/100`}
                       </span>
                     </td>
                     <td style={{ padding: "12px 16px", verticalAlign: "top", maxWidth: 450 }}>
@@ -1254,7 +1260,7 @@ export function Discoveries({
                     borderRadius: 12,
                   }}
                 >
-                  Relevance: {selectedItem.overall_score}/100
+                  Relevance: {selectedItem.overall_score == null ? "Unscored" : `${selectedItem.overall_score}/100`}
                 </span>
               </div>
 
@@ -1335,7 +1341,7 @@ export function Discoveries({
               <div style={{ padding: "10px 12px", background: "rgba(30, 41, 59, 0.4)", borderRadius: 8, border: "1px solid rgba(255, 255, 255, 0.06)" }}>
                 <div style={{ color: "var(--text-muted)", fontSize: 10.5, fontWeight: 600 }}>Discovered Date</div>
                 <div style={{ color: "#f8fafc", fontWeight: 600, marginTop: 2 }}>
-                  {new Date(selectedItem.first_seen_at).toLocaleDateString()}
+                  {selectedItem.first_seen_at ? new Date(selectedItem.first_seen_at).toLocaleDateString() : "Date unavailable"}
                 </div>
               </div>
             </div>

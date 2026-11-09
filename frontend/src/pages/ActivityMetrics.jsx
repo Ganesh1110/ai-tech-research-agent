@@ -4,47 +4,8 @@ import { MetricsIcon, CheckCircleIcon, RefreshIcon, ClockIcon } from "../compone
 export function ActivityMetrics({ cycles = [], jobs = [], onRefresh }) {
   const [activeTab, setActiveTab] = useState("cycles")
 
-  // Fallback demo cycles if empty
-  const displayCycles = cycles.length > 0 ? cycles : [
-    {
-      id: 104,
-      status: "completed",
-      started_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-      duration_seconds: 98.4,
-      items_collected: 34,
-      items_new: 12,
-      high_potential_count: 3,
-      failed_collectors: [],
-    },
-    {
-      id: 103,
-      status: "completed",
-      started_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
-      duration_seconds: 104.2,
-      items_collected: 28,
-      items_new: 8,
-      high_potential_count: 2,
-      failed_collectors: [],
-    },
-    {
-      id: 102,
-      status: "completed",
-      started_at: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
-      duration_seconds: 92.0,
-      items_collected: 31,
-      items_new: 14,
-      high_potential_count: 4,
-      failed_collectors: [],
-    },
-  ]
-
-  // Fallback demo jobs if empty
-  const displayJobs = jobs.length > 0 ? jobs : [
-    { id: 401, job_type: "collection", worker_type: "github_collector", status: "completed", retry_count: 0 },
-    { id: 402, job_type: "collection", worker_type: "mcp_collector", status: "completed", retry_count: 0 },
-    { id: 403, job_type: "collection", worker_type: "arxiv_collector", status: "completed", retry_count: 0 },
-    { id: 404, job_type: "analysis", worker_type: "ai_analysis_worker", status: "running", retry_count: 0 },
-  ]
+  const displayCycles = cycles
+  const displayJobs = jobs
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
@@ -59,7 +20,7 @@ export function ActivityMetrics({ cycles = [], jobs = [], onRefresh }) {
           </p>
         </div>
 
-        <button onClick={onRefresh} className="btn-secondary" style={{ padding: "6px 14px", fontSize: 12.5 }}>
+        <button onClick={() => onRefresh?.()} className="btn-secondary" style={{ padding: "6px 14px", fontSize: 12.5 }}>
           <RefreshIcon size={14} />
           <span>Refresh Telemetry</span>
         </button>
@@ -102,6 +63,7 @@ export function ActivityMetrics({ cycles = [], jobs = [], onRefresh }) {
       {/* Content */}
       {activeTab === "cycles" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {displayCycles.length === 0 && <div className="empty-state">No discovery cycles recorded yet.</div>}
           {displayCycles.map((c) => (
             <div
               key={c.id}
@@ -170,6 +132,7 @@ export function ActivityMetrics({ cycles = [], jobs = [], onRefresh }) {
         </div>
       ) : (
         <div className="glass-panel" style={{ padding: "0", overflowX: "auto" }}>
+          {displayJobs.length === 0 ? <div className="empty-state">No jobs are available in the current queue view.</div> : (
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
               <tr style={{ borderBottom: "1px solid var(--border-subtle)", textAlign: "left", color: "var(--text-muted)" }}>
@@ -213,6 +176,7 @@ export function ActivityMetrics({ cycles = [], jobs = [], onRefresh }) {
               ))}
             </tbody>
           </table>
+          )}
         </div>
       )}
     </div>

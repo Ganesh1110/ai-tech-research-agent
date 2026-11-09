@@ -206,11 +206,11 @@ export default function ProblemRadar({ onNavigate }) {
   }
 
   // KPI Calculations
-  const totalCount = problems.length
+  const totalCount = totalProblems
   const criticalCount = problems.filter((p) => p.severity_score >= 8.0).length
   const matchedCount = problems.filter((p) => p.matched_ideas_count > 0).length
-  const avgPainScore = totalCount > 0
-    ? Math.round(problems.reduce((acc, curr) => acc + (curr.composite_pain_score || 0), 0) / totalCount)
+  const avgPainScore = problems.length > 0
+    ? Math.round(problems.reduce((acc, curr) => acc + (curr.composite_pain_score || 0), 0) / problems.length)
     : 0
 
   return (
@@ -273,19 +273,19 @@ export default function ProblemRadar({ onNavigate }) {
       {/* KPI Cards */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 }}>
         <div style={{ background: "var(--surface-card, #1e293b)", padding: 18, borderRadius: 12, border: "1px solid var(--border, #334155)" }}>
-          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Active Pain Points</div>
+          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Matching pain points</div>
           <div style={{ fontSize: 26, fontWeight: 700 }}>{totalCount}</div>
         </div>
         <div style={{ background: "var(--surface-card, #1e293b)", padding: 18, borderRadius: 12, border: "1px solid var(--border, #334155)" }}>
-          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>High Severity Gripes</div>
+          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>High severity on this page</div>
           <div style={{ fontSize: 26, fontWeight: 700, color: "#ef4444" }}>{criticalCount}</div>
         </div>
         <div style={{ background: "var(--surface-card, #1e293b)", padding: 18, borderRadius: 12, border: "1px solid var(--border, #334155)" }}>
-          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Matched with Your Ideas</div>
+          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Idea matches on this page</div>
           <div style={{ fontSize: 26, fontWeight: 700, color: "#10b981" }}>{matchedCount}</div>
         </div>
         <div style={{ background: "var(--surface-card, #1e293b)", padding: 18, borderRadius: 12, border: "1px solid var(--border, #334155)" }}>
-          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Average Pain Intensity</div>
+          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Average pain on this page</div>
           <div style={{ fontSize: 26, fontWeight: 700, color: "#f59e0b" }}>{avgPainScore}%</div>
         </div>
       </div>

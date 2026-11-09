@@ -1,5 +1,5 @@
-import React from "react"
-import { SearchIcon, BellIcon, ClockIcon, PlayIcon, SquareIcon } from "../common/Icons"
+import React, { useEffect, useRef } from "react"
+import { SearchIcon, ClockIcon, PlayIcon, SquareIcon } from "../common/Icons"
 
 export function Header({
   searchQuery,
@@ -8,11 +8,32 @@ export function Header({
   onToggleScheduler,
   nextScanCountdown = "3m 45s",
   activeTabLabel = "Overview",
+  onSearchSubmit,
 }) {
+  const searchRef = useRef(null)
+
+  useEffect(() => {
+    const focusSearch = (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault()
+        searchRef.current?.focus()
+      }
+      if (event.key === "Escape" && document.activeElement === searchRef.current) {
+        searchRef.current?.blur()
+      }
+    }
+    window.addEventListener("keydown", focusSearch)
+    return () => window.removeEventListener("keydown", focusSearch)
+  }, [])
+
   return (
     <header className="header">
       {/* Search Bar */}
-      <div
+      <form
+        className="header-search"
+        role="search"
+        aria-label="Search research and founder workspace"
+        onSubmit={(event) => { event.preventDefault(); onSearchSubmit?.(searchQuery) }}
         style={{
           display: "flex",
           alignItems: "center",
@@ -21,30 +42,34 @@ export function Header({
           border: `1px solid var(--color-border)`,
           borderRadius: "var(--radius-md)",
           padding: "8px 14px",
-          width: "420px",
-          maxWidth: "45%",
-          transition: "border-color 0.2s ease",
+          width: "min(460px, 44vw)",
+          maxWidth: "100%",
         }}
       >
-        <SearchIcon size={16} color="var(--text-muted)" />
+        <SearchIcon size={16} color="var(--text-muted)" aria-hidden="true" />
         <input
+          ref={searchRef}
           type="text"
+          aria-label="Search discoveries"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search discoveries, technologies, or ask anything... (⌘ + K)"
+          placeholder="Search discoveries…"
           style={{
             background: "transparent",
             border: "none",
-            outline: "none",
             color: "var(--color-foreground)",
             fontSize: 13,
             width: "100%",
           }}
         />
-      </div>
+        <kbd className="search-shortcut">⌘ K</kbd>
+        <button type="submit" className="header-search-submit" aria-label="Search">
+          Search
+        </button>
+      </form>
 
       {/* Right Controls */}
-      <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+      <div className="header-controls" style={{ display: "flex", alignItems: "center", gap: 10 }}>
         {/* Autonomous Scheduler Status & Toggle */}
         <button
           onClick={onToggleScheduler}
@@ -64,8 +89,9 @@ export function Header({
             cursor: "pointer",
             transition: "all 0.2s ease",
             minHeight: 44, /* touch target */
-            title: isSchedulerRunning ? "Click to stop scheduler" : "Click to start autonomous scheduler",
           }}
+          title={isSchedulerRunning ? "Stop autonomous research" : "Start autonomous research"}
+          aria-label={isSchedulerRunning ? "Stop autonomous research" : "Start autonomous research"}
         >
           <span
             style={{
@@ -76,7 +102,7 @@ export function Header({
               boxShadow: isSchedulerRunning ? "0 0 8px #22c55e" : "0 0 8px #f43f5e",
             }}
           />
-          <span>{isSchedulerRunning ? "Autonomous Research Active" : "Scheduler Paused"}</span>
+          <span className="scheduler-label">{isSchedulerRunning ? "Research active" : "Research paused"}</span>
           {isSchedulerRunning ? (
             <SquareIcon size={10} color="var(--color-accent)" />
           ) : (
@@ -104,83 +130,7 @@ export function Header({
           </div>
         )}
 
-        {/* Notification Bell */}
-        <div
-          style={{
-            position: "relative",
-            width: 36,
-            height: 36,
-            borderRadius: "var(--radius-md)",
-            background: "rgba(255, 255, 255, 0.04)",
-            border: "1px solid var(--color-border)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: "pointer",
-            color: "var(--text-dim)",
-          }}
-        >
-          <BellIcon size={16} />
-          <span
-            style={{
-              position: "absolute",
-              top: 6,
-              right: 6,
-              width: 14,
-              height: 14,
-              borderRadius: "50%",
-              background: "var(--accent-rose)",
-              color: "#ffffff",
-              fontSize: 9,
-              fontWeight: 700,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              boxShadow: "0 0 8px rgba(244, 63, 94, 0.6)",
-            }}
-          >
-            3
-          </span>
-        </div>
-
-        {/* User Profile */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            paddingLeft: 4,
-          }}
-        >
-          <div
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: "var(--radius-full)",
-              background: "linear-gradient(135deg, #7c3aed 0%, #00f0ff 100%)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontWeight: 700,
-              fontSize: 12,
-              color: "#ffffff",
-              boxShadow: "0 0 12px rgba(124, 58, 237, 0.4)",
-            }}
-          >
-            GJ
-          </div>
-          <span
-            style={{
-              fontSize: 13,
-              fontWeight: 600,
-              color: "var(--color-foreground)",
-              display: "none",
-            }}
-            className="user-name"
-          >
-            Ganesh JayaPrakash
-          </span>
-        </div>
+        <span className="header-page-label">{activeTabLabel.replaceAll("_", " ")}</span>
       </div>
     </header>
   )

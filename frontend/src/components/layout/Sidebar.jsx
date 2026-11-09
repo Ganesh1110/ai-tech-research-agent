@@ -18,51 +18,91 @@ import {
   LightbulbIcon,
   RadarIcon,
 } from "../common/Icons"
-import { Sparkline } from "../common/Sparkline"
-import { fetchDashboardMetrics } from "../../services/api"
 
-export const NAV_ITEMS = [
-  { id: "overview", label: "Command Center", icon: HomeIcon },
-  { id: "idea_vault", label: "Idea Vault", icon: LightbulbIcon },
-  { id: "problem_radar", label: "Problem Radar", icon: RadarIcon },
-  { id: "startup_studio", label: "Startup Studio", icon: RocketIcon },
-  { id: "product_lab", label: "Product Lab", icon: BlueprintIcon },
-  { id: "growth_center", label: "Growth & Skills", icon: TrophyIcon },
-  { id: "discoveries", label: "Discoveries", icon: SearchIcon },
-  { id: "trending", label: "Tech & Frameworks", icon: FlameIcon },
-  { id: "models", label: "AI Models & Data", icon: CubeIcon },
-  { id: "papers", label: "Research Papers", icon: PaperIcon },
-  { id: "skills", label: "Skills & MCP", icon: PuzzleIcon },
-  { id: "brainstorming", label: "Brainstorming", icon: ChatIcon },
-  { id: "feasibility", label: "Feasibility Reports", icon: CheckReportIcon },
-  { id: "graph", label: "Knowledge Graph", icon: GraphIcon },
-  { id: "metrics", label: "Activity & Metrics", icon: MetricsIcon },
-  { id: "settings", label: "Settings", icon: SettingsIcon },
+export const NAV_GROUPS = [
+  { label: "Today", items: [{ id: "overview", label: "Overview", icon: HomeIcon }] },
+  { label: "Discover", items: [
+    { id: "discoveries", label: "Discoveries", icon: SearchIcon },
+    { id: "problem_radar", label: "Problem radar", icon: RadarIcon },
+    { id: "trending", label: "Tech & frameworks", icon: FlameIcon },
+    { id: "models", label: "Models & datasets", icon: CubeIcon },
+    { id: "papers", label: "Research papers", icon: PaperIcon },
+    { id: "graph", label: "Knowledge graph", icon: GraphIcon },
+  ] },
+  { label: "Think", items: [
+    { id: "brainstorming", label: "Brainstorm", icon: ChatIcon },
+    { id: "feasibility", label: "Feasibility", icon: CheckReportIcon },
+    { id: "idea_vault", label: "Idea vault", icon: LightbulbIcon },
+  ] },
+  { label: "Build", items: [
+    { id: "startup_studio", label: "Startup studio", icon: RocketIcon },
+    { id: "product_lab", label: "Product lab", icon: BlueprintIcon },
+  ] },
+  { label: "Grow", items: [
+    { id: "growth_center", label: "Growth center", icon: TrophyIcon },
+    { id: "skills", label: "Skills & MCP", icon: PuzzleIcon },
+  ] },
+  { label: "System", items: [
+    { id: "metrics", label: "Activity", icon: MetricsIcon },
+    { id: "settings", label: "Settings", icon: SettingsIcon },
+  ] },
 ]
 
-export function Sidebar({ currentTab, onSelectTab, healthData }) {
-  const isOnline = healthData?.ollama_available ?? true
-  const modelName = healthData?.ollama_model || "gemma-4-12b-it"
-  const [sidebarMetrics, setSidebarMetrics] = React.useState([
-    10, 12, 14, 18, 16, 20, 24, 22, 28,
-  ])
+export const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items)
+
+const MOBILE_PRIMARY_IDS = new Set(["overview", "discoveries", "problem_radar", "idea_vault"])
+
+export function MobileNavigation({ currentTab, onSelectTab }) {
+  const [moreOpen, setMoreOpen] = React.useState(false)
+  const primaryItems = NAV_ITEMS.filter((item) => MOBILE_PRIMARY_IDS.has(item.id))
+  const moreItems = NAV_ITEMS.filter((item) => !MOBILE_PRIMARY_IDS.has(item.id))
 
   React.useEffect(() => {
-    let cancelled = false
-    const load = async () => {
-      try {
-        const res = await fetchDashboardMetrics("sparkline")
-        if (!cancelled && res.items && res.items.length > 0) {
-          setSidebarMetrics(res.items.map((m) => m.value))
-        }
-      } catch (err) {
-        console.warn("Sidebar sparkline load failed:", err)
-      }
+    if (!moreOpen) return undefined
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setMoreOpen(false)
     }
-    load()
-    return () => { cancelled = true }
-  }, [])
+    window.addEventListener("keydown", closeOnEscape)
+    return () => window.removeEventListener("keydown", closeOnEscape)
+  }, [moreOpen])
 
+  return (
+    <>
+      {moreOpen && (
+        <div id="mobile-more" className="mobile-more-panel" role="dialog" aria-modal="true" aria-label="All sections">
+          {moreItems.map((item) => {
+            const Icon = item.icon
+            return (
+              <button key={item.id} type="button" aria-current={currentTab === item.id ? "page" : undefined}
+                onClick={() => { onSelectTab(item.id); setMoreOpen(false) }}>
+                <Icon size={16} aria-hidden="true" /> {item.label}
+              </button>
+            )
+          })}
+        </div>
+      )}
+      <nav className="mobile-navigation" aria-label="Primary navigation">
+        {primaryItems.map((item) => {
+          const Icon = item.icon
+          return (
+            <button key={item.id} type="button" aria-current={currentTab === item.id ? "page" : undefined}
+              onClick={() => { onSelectTab(item.id); setMoreOpen(false) }}>
+              <Icon size={18} aria-hidden="true" /><span>{item.label}</span>
+            </button>
+          )
+        })}
+        <button type="button" aria-expanded={moreOpen} aria-current={moreItems.some((item) => item.id === currentTab) ? "page" : undefined} aria-controls={moreOpen ? "mobile-more" : undefined}
+          onClick={() => setMoreOpen((open) => !open)}>
+          <span aria-hidden="true">•••</span><span>More</span>
+        </button>
+      </nav>
+    </>
+  )
+}
+
+export function Sidebar({ currentTab, onSelectTab, healthData }) {
+  const isOnline = healthData?.ollama_available ?? null
+  const modelName = healthData?.ollama_model || "Runtime status unavailable"
   return (
     <aside className="sidebar" aria-label="Main navigation">
       {/* Brand Header */}
@@ -126,13 +166,20 @@ export function Sidebar({ currentTab, onSelectTab, healthData }) {
         }}
         aria-label="Navigation"
       >
-        {NAV_ITEMS.map((item) => {
+        {NAV_GROUPS.map((group) => (
+          <div className="sidebar-group" key={group.label}>
+            <div className="sidebar-group-label">{group.label}</div>
+            {group.items.map((item) => {
           const Icon = item.icon
           const isActive = currentTab === item.id
 
           return (
             <button
               key={item.id}
+              type="button"
+              title={item.label}
+              aria-label={item.label}
+              aria-current={isActive ? "page" : undefined}
               onClick={() => onSelectTab(item.id)}
               style={{
                 display: "flex",
@@ -171,13 +218,17 @@ export function Sidebar({ currentTab, onSelectTab, healthData }) {
               <span className="sidebar-text">{item.label}</span>
             </button>
           )
-        })}
+            })}
+          </div>
+        ))}
       </nav>
 
       {/* Bottom System Status Widget */}
-      <div
+      <button
+        type="button"
         className="glass-panel"
-        onClick={() => onSelectTab && onSelectTab("settings")}
+        onClick={() => onSelectTab?.("settings")}
+        aria-label="Open runtime settings"
         title="Click to manage LLM runtime (Infospica Cloud vs Local System Ollama) in Settings"
         style={{
           padding: 12,
@@ -195,12 +246,11 @@ export function Sidebar({ currentTab, onSelectTab, healthData }) {
                 width: 7,
                 height: 7,
                 borderRadius: "50%",
-                background: isOnline ? "var(--color-accent)" : "var(--color-destructive)",
-                boxShadow: isOnline ? "0 0 8px #22c55e" : "0 0 8px #ef4444",
+                background: isOnline === null ? "var(--text-muted)" : isOnline ? "var(--color-accent)" : "var(--color-destructive)",
               }}
             />
             <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--color-foreground)" }}>
-              {isOnline ? (healthData?.llm_provider === "local" ? "Local Ollama" : "Infospica Cloud") : "System Offline"}
+              {isOnline === null ? "Checking runtime" : isOnline ? (healthData?.llm_provider === "local" ? "Local Ollama" : "Infospica Cloud") : "System Offline"}
             </span>
           </div>
           <span style={{ fontSize: 10, color: "var(--text-muted)" }}>
@@ -210,13 +260,7 @@ export function Sidebar({ currentTab, onSelectTab, healthData }) {
         <div style={{ fontSize: 10.5, color: "var(--text-muted)", marginBottom: 8, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
           {modelName}
         </div>
-        <Sparkline
-          data={sidebarMetrics}
-          color={isOnline ? "#10b981" : "#ef4444"}
-          width={190}
-          height={26}
-        />
-      </div>
+      </button>
     </aside>
   )
 }

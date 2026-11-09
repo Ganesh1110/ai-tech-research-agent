@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react"
+import React, { useState, useCallback, useEffect } from "react"
 import {
   CheckReportIcon,
   CheckCircleIcon,
@@ -12,12 +12,14 @@ import { ReportExportButtons, feasibilityMarkdown } from "../components/common/R
 
 const DEFAULT_SPECIALISTS = "developer_tools,ai_llm,general"
 
-export function Feasibility() {
-  const [idea, setIdea] = useState("")
+export function Feasibility({ initialIdea = "" }) {
+  const [idea, setIdea] = useState(initialIdea)
   const [specialists, setSpecialists] = useState(DEFAULT_SPECIALISTS)
   const [report, setReport] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
+
+  useEffect(() => { if (initialIdea) setIdea(initialIdea) }, [initialIdea])
 
   const handleRun = useCallback(async (e) => {
     e.preventDefault()

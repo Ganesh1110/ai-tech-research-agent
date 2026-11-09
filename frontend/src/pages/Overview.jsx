@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react"
+import React, { useState, useEffect } from "react"
 import {
   RocketIcon,
   CheckCircleIcon,
@@ -11,15 +11,10 @@ import {
   StarIcon,
   RefreshIcon,
 } from "../components/common/Icons"
-import { Sparkline } from "../components/common/Sparkline"
-import { DonutChart } from "../components/common/DonutChart"
-import { LineChart } from "../components/common/LineChart"
-import { BrainHologram } from "../components/common/BrainHologram"
 import { WeeklyBriefingHero } from "../components/overview/WeeklyBriefingHero"
 import { KpiCards } from "../components/overview/KpiCards"
 import { QuickBrainstormBar } from "../components/overview/QuickBrainstormBar"
 import { getLatestWeeklyBriefing, generateWeeklyBriefing } from "../services/api"
-import { fetchDashboardMetrics } from "../services/api"
 
 export function Overview({
   stats,
@@ -33,11 +28,11 @@ export function Overview({
   onTriggerProcess,
   isProcessing,
 }) {
-  const isRunning = schedulerStatus?.running ?? true
+  const isRunning = schedulerStatus?.running ?? false
 
   const [briefing, setBriefing] = useState(null)
   const [briefingLoading, setBriefingLoading] = useState(false)
-  const [donutMetrics, setDonutMetrics] = useState([])
+  const [briefingError, setBriefingError] = useState("")
 
   useEffect(() => {
     let isMounted = true
@@ -47,15 +42,6 @@ export function Overview({
       })
       .catch((err) => console.warn("Failed to load weekly briefing:", err))
 
-    const loadMetrics = async () => {
-      try {
-        const res = await fetchDashboardMetrics("donut")
-        if (isMounted) setDonutMetrics(res.items || [])
-      } catch (err) {
-        console.warn("Failed to load dashboard metrics:", err)
-      }
-    }
-    loadMetrics()
     return () => {
       isMounted = false
     }
@@ -63,11 +49,13 @@ export function Overview({
 
   const handleRegenerateBriefing = async () => {
     setBriefingLoading(true)
+    setBriefingError("")
     try {
       const data = await generateWeeklyBriefing(true)
       setBriefing(data)
     } catch (err) {
       console.error("Failed to generate briefing:", err)
+      setBriefingError("Could not generate the briefing. Check the backend and try again.")
     } finally {
       setBriefingLoading(false)
     }
@@ -81,39 +69,11 @@ export function Overview({
     ? recommendations.slice(0, 3)
     : []
 
-  const activityItems = useMemo(() => [
-    {
-      title: "New discovery: MCP Server Toolkit",
-      color: "#c084fc",
-      time: "2 min ago",
-      badge: "High Priority",
-    },
-    {
-      title: "Research cycle completed",
-      color: "#22c55e",
-      time: "5 min ago",
-      badge: "Success",
-    },
-    {
-      title: "New recommendation: Next.js 15",
-      color: "#3b82f6",
-      time: "8 min ago",
-      badge: "Recommended",
-    },
-    {
-      title: "Knowledge base updated",
-      color: "#00f0ff",
-      time: "10 min ago",
-      badge: "Updated",
-    },
-  ], [])
-
-  const rgbMap = {
-    "#c084fc": "168, 85, 247",
-    "#22c55e": "34, 197, 94",
-    "#3b82f6": "59, 130, 246",
-    "#00f0ff": "0, 240, 255",
-  }
+  const activityItems = recentJobs.slice(0, 5).map((job) => ({
+    title: `${job.worker_type || job.job_type || "Research"} job`,
+    status: job.status || "unknown",
+    time: job.updated_at || job.completed_at || job.created_at || null,
+  }))
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
@@ -124,6 +84,7 @@ export function Overview({
         onRegenerate={handleRegenerateBriefing}
         onNavigate={onNavigate}
       />
+      {briefingError && <p className="inline-error" role="alert">{briefingError}</p>}
 
       {/* KPI Cards Row */}
       <KpiCards stats={stats} />
@@ -184,103 +145,10 @@ export function Overview({
             </p>
           </div>
 
-          {/* Stepper + Hologram Brain */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 20,
-              margin: "20px 0",
-              flexWrap: "wrap",
-            }}
-          >
-            <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 200 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <div
-                  style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: "50%",
-                    background: "rgba(16, 185, 129, 0.15)",
-                    border: "1px solid rgba(16, 185, 129, 0.4)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <CheckCircleIcon size={16} color="#22c55e" />
-                </div>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--color-foreground)" }}>
-                    GitHub Discovery
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                    Completed • 2m ago
-                  </div>
-                </div>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <div
-                  style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: "50%",
-                    background: "rgba(16, 185, 129, 0.15)",
-                    border: "1px solid rgba(16, 185, 129, 0.4)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <CheckCircleIcon size={16} color="#22c55e" />
-                </div>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--color-foreground)" }}>
-                    MCP & Skills Scan
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                    Completed • 1m ago
-                  </div>
-                </div>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <div
-                  style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: "50%",
-                    background: "rgba(0, 240, 255, 0.15)",
-                    border: "1px solid rgba(0, 240, 255, 0.4)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    boxShadow: "0 0 10px rgba(0, 240, 255, 0.4)",
-                  }}
-                >
-                  <span
-                    style={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: "50%",
-                      background: "#00f0ff",
-                      animation: "pulseGlow 2s infinite ease-in-out",
-                    }}
-                  />
-                </div>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--accent-cyan)" }}>
-                    AI Analysis
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                    In Progress...
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div style={{ flex: 1, display: "flex", justifyContent: "center" }}>
-              <BrainHologram isRunning={isRunning} size={300} />
-            </div>
+          <div className="execution-summary">
+            {cycles[0] ? (
+              <><strong>Latest cycle</strong><span>{cycles[0].items_collected ?? 0} collected · {cycles[0].items_new ?? 0} new · {cycles[0].high_potential_count ?? 0} high potential</span></>
+            ) : <span>No collection cycle has completed yet.</span>}
           </div>
 
           {/* Bottom countdown bar */}
@@ -297,7 +165,7 @@ export function Overview({
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <ClockIcon size={15} color="var(--accent-cyan)" />
-              <span>Next Cycle: <strong style={{ color: "var(--color-foreground)" }}>in 3m 24s</strong></span>
+              <span>Discovery runs every 5 minutes while the scheduler is active.</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
@@ -333,8 +201,8 @@ export function Overview({
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {activityItems.length === 0 && <p className="empty-copy">No recent jobs are available.</p>}
             {activityItems.map((item, idx) => {
-              const rgb = rgbMap[item.color] || "0, 240, 255"
               return (
                 <div key={idx} style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
                   <span
@@ -342,8 +210,7 @@ export function Overview({
                       width: 8,
                       height: 8,
                       borderRadius: "50%",
-                      background: item.color,
-                      boxShadow: `0 0 6px ${item.color}`,
+                      background: "var(--color-accent)",
                       marginTop: 6,
                       flexShrink: 0,
                     }}
@@ -355,20 +222,20 @@ export function Overview({
                       </div>
                       <span
                         style={{
-                          background: `rgba(${rgb}, 0.15)`,
-                          color: item.color,
-                          border: `1px solid rgba(${rgb}, 0.3)`,
+                          background: "var(--color-muted)",
+                          color: "var(--text-dim)",
+                          border: "1px solid var(--color-border)",
                           fontSize: 10,
                           fontWeight: 600,
                           padding: "2px 6px",
                           borderRadius: 4,
                         }}
                       >
-                        {item.badge}
+                        {item.status}
                       </span>
                     </div>
                     <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-                      {item.time}
+                      {item.time ? new Date(item.time).toLocaleString() : "Time unavailable"}
                     </div>
                   </div>
                 </div>
@@ -459,7 +326,7 @@ export function Overview({
                         borderRadius: 6,
                       }}
                     >
-                      {item.overall_score || 95}/100 {item.trend || "↑+10%"}
+                      {item.overall_score ?? "Unscored"}{item.overall_score != null ? "/100" : ""}
                     </span>
                     {item.url && (
                       <a
@@ -503,30 +370,8 @@ export function Overview({
             </button>
           </div>
 
-          <DonutChart
-            data={donutMetrics.map((m) => ({
-              label: m.label,
-              value: m.value,
-              color: m.color,
-            }))}
-            centerText={`${(stats.totalDocuments || 3.2).toString()}K`}
-            centerSubtext="Sources"
-            size={130}
-          />
-
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              marginTop: 14,
-              fontSize: 11.5,
-              color: "var(--color-accent)",
-              fontWeight: 600,
-            }}
-          >
-            <span>↑ +18% vs last month</span>
-          </div>
+          <p style={{ fontSize: 28, fontWeight: 650 }}>{Number(stats.totalDocuments || 0).toLocaleString()}</p>
+          <p style={{ color: "var(--text-dim)", fontSize: 12 }}>Documents indexed in the knowledge base</p>
         </div>
 
         {/* Card 3: Quick Brainstorming */}
@@ -667,43 +512,8 @@ export function Overview({
               </span>
             </div>
             <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 6 }}>
-              Last cycle: 2 min ago • Duration: 98s
+              {cycles[0]?.started_at ? `Last cycle: ${new Date(cycles[0].started_at).toLocaleString()} · ${(cycles[0].duration_seconds || 0).toFixed(0)}s` : "No discovery cycle recorded yet."}
             </div>
-          </div>
-
-          {/* Pipeline badges */}
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", margin: "10px 0" }}>
-            {["Discovery", "Analysis", "Storage", "Update"].map((stage) => (
-              <span
-                key={stage}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 4,
-                  fontSize: 11,
-                  color: "var(--text-dim)",
-                }}
-              >
-                <CheckCircleIcon size={12} color="#22c55e" />
-                <span>{stage}</span>
-              </span>
-            ))}
-          </div>
-
-          {/* Animated signal equalizer bars */}
-          <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 26, alignSelf: "flex-end" }}>
-            {[40, 70, 55, 90, 65, 80, 45, 85].map((h, i) => (
-              <span
-                key={i}
-                style={{
-                  width: 4,
-                  height: `${h}%`,
-                  borderRadius: 2,
-                  background: "linear-gradient(to top, #7c3aed, #00f0ff)",
-                  opacity: 0.8,
-                }}
-              />
-            ))}
           </div>
         </div>
       </div>

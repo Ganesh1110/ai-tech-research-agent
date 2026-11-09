@@ -12,13 +12,15 @@ import { runAgent, runOrchestrate } from "../services/api"
 import { fetchConfig } from "../services/api"
 import { FormattedMessage } from "../components/common/FormattedMessage"
 
-export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
+export function Brainstorming({ initialQuery = "", onGenerateFeasibility, initialRuntimeProvider = "hosted" }) {
   const [config, setConfig] = useState(null)
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState("")
   const [isSending, setIsSending] = useState(false)
   const [mode, setMode] = useState("agent")
-  const [runtimeProvider, setRuntimeProvider] = useState("hosted") // "hosted" | "local"
+  const [runtimeProvider, setRuntimeProvider] = useState(initialRuntimeProvider)
+
+  useEffect(() => { setRuntimeProvider(initialRuntimeProvider) }, [initialRuntimeProvider])
   const [webSearchEnabled, setWebSearchEnabled] = useState(true)
   const [searchEngine, setSearchEngine] = useState("all") // "all" | "google" | "bing"
   const messagesEndRef = useRef(null)
@@ -577,6 +579,12 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
                   sources={m.sourceItems || []}
                   onFollowUp={(prompt) => handleSend(prompt)}
                 />
+                {!isUser && !m.isError && (
+                  <button type="button" className="btn-secondary assess-answer-button"
+                    onClick={() => onGenerateFeasibility?.(m.content)}>
+                    Assess this answer for feasibility
+                  </button>
+                )}
               </div>
             </div>
           )

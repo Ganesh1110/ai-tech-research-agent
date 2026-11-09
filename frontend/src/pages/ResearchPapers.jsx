@@ -7,37 +7,7 @@ export function ResearchPapers({ rawItems = [] }) {
   // Filter arxiv papers from research db
   const papers = rawItems.filter((i) => i.source === "arxiv" || i.url?.includes("arxiv"))
 
-  const samplePapers = papers.length > 0 ? papers : [
-    {
-      id: 101,
-      title: "Self-Refining Multi-Agent Systems for Complex Software Synthesis",
-      category: "agentic-ai",
-      authors: "DeepMind Collaborative Research Group",
-      published_at: "2026-10-28",
-      url: "https://arxiv.org/abs/2610.12345",
-      description: "We propose a dual-loop reflexive architecture for autonomous agents that execute recursive planning, memory indexing, and formal verification against test suites.",
-    },
-    {
-      id: 102,
-      title: "Matryoshka Representation Learning with Dynamic Pruning for Edge Vector DBs",
-      category: "ai-llm",
-      authors: "K. Chen, L. Vance, et al.",
-      published_at: "2026-10-15",
-      url: "https://arxiv.org/abs/2610.09876",
-      description: "Enabling scalable on-device semantic search by compressing high-dimensional embeddings into variable-length slices without sacrificing recall accuracy.",
-    },
-    {
-      id: 103,
-      title: "Model Context Protocol: Standardizing Multi-Tool Interactions for Frontier AI",
-      category: "developer-tools",
-      authors: "Anthropic Systems & Architecture",
-      published_at: "2026-11-01",
-      url: "https://arxiv.org/abs/2611.00012",
-      description: "A comprehensive analysis of client-server RPC models connecting LLMs with external resources, stateful databases, and dynamic developer tooling.",
-    },
-  ]
-
-  const filtered = samplePapers.filter((p) =>
+  const filtered = papers.filter((p) =>
     !search ||
     p.title?.toLowerCase().includes(search.toLowerCase()) ||
     p.description?.toLowerCase().includes(search.toLowerCase())
@@ -85,6 +55,12 @@ export function ResearchPapers({ rawItems = [] }) {
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {filtered.length === 0 && (
+          <div className="empty-state" role="status">
+            <h3>{papers.length ? "No papers match this search" : "No indexed papers yet"}</h3>
+            <p>{papers.length ? "Try a different title or abstract term." : "Papers appear here after research collection indexes arXiv results."}</p>
+          </div>
+        )}
         {filtered.map((paper, idx) => (
           <div
             key={paper.id || idx}

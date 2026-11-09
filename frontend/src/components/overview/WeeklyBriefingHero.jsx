@@ -8,7 +8,18 @@ export function WeeklyBriefingHero({
   onRegenerate,
   onNavigate,
 }) {
-  if (!briefing) return null
+  if (!briefing) return (
+    <section className="briefing-empty" aria-label="Weekly founder briefing">
+      <div>
+        <h2>Your weekly founder brief</h2>
+        <p>{loading ? "Preparing a brief from your research and opportunities…" : "Generate a concise view of what to explore and build next."}</p>
+      </div>
+      <button type="button" onClick={onRegenerate} disabled={loading} className="btn-secondary">
+        <RefreshIcon size={14} spinning={loading} />
+        {loading ? "Preparing…" : "Generate briefing"}
+      </button>
+    </section>
+  )
 
   return (
     <section
