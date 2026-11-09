@@ -35,7 +35,7 @@ ai-tech-research-agent/
 ├── app/
 │   ├── __init__.py
 │   ├── main.py                    # CLI entry point (orchestrate, agent, workflow, evaluate, kb-stats, autonomous, collection)
-│   ├── config.py                  # Pydantic-free Settings (env-backed via python-dotenv)
+│   ├── config.py                  # Environment-backed Settings; API schemas use Pydantic
 │   ├── database/
 │   │   ├── db.py                  # SQLAlchemy engine, session, create_tables() + auto-migration + seeding
 │   │   └── models.py              # ~20 ORM models (ResearchItem, StartupOpportunity, WeeklyBriefing, ProductBlueprint, FounderProfile, SkillAssessment, IdeaVaultItem, GlobalProblem, DiscoveredItem, AgentJob, DiscoveryCycle, TechFramework, TechResource, TrendingItem, DashboardMetric, SystemConfig, KnowledgeGraph entities/chunks, ResearchDocument, etc.)
@@ -57,7 +57,7 @@ ai-tech-research-agent/
 │   │       └── framework_comparison.py   # 5-step framework comparison + recommendation workflow
 │   ├── api/
 │   │   ├── server.py              # FastAPI app factory (CORS, API-key auth middleware, security headers)
-│   │   ├── routes.py              # All REST routes (~200 endpoints across Founder OS, autonomous, KB, agent, workflow, content)
+│   │   ├── routes.py              # REST routes (73 route decorators across Founder OS, autonomous, KB, agent, workflow, content)
 │   │   └── schemas.py             # Pydantic request/response models for every endpoint
 │   ├── collectors/
 │   │   ├── github.py              # GitHub repository search (topic-based, created:>=RESEARCH_DAYS)
@@ -71,7 +71,6 @@ ai-tech-research-agent/
 │   │   ├── coordinator.py         # DiscoveryCoordinator (cycle lifecycle, enqueues 9 category jobs per cycle)
 │   │   ├── discovery_manager.py   # Dedup, 5-factor scoring (relevance/novelty/technical/maturity/application), storage
 │   │   └── recommendation.py      # RecommendationEngine (high_priority / worth_investigating / keep_in_kb / low_priority)
-│   ├── collectors/
 │   ├── knowledge_base/
 │   │   ├── storage.py             # KnowledgeBaseStore (documents + chunks CRUD)
 │   │   ├── retrieval.py           # HybridRetriever (pure-Python BM25 + cosine vector + Reciprocal Rank Fusion)
@@ -196,12 +195,14 @@ Copy `.env.example` to `.env` and adjust as needed.
 | `LOCAL_OLLAMA_MODEL` | `llama3.1:8b` | Default model on Local System Ollama |
 | `OLLAMA_BASE_URL` | `https://chatbot.infospica.in` | Active Ollama endpoint |
 | `OLLAMA_MODEL` | `qwen2.5:14b` | Active Ollama model |
+| `OLLAMA_API_KEY` | `""` | Optional Bearer token for the configured Ollama-compatible endpoint; separate from the app's `API_KEY` |
+| `HOSTED_OLLAMA_API_KEY` / `LOCAL_OLLAMA_API_KEY` / `CUSTOM_OLLAMA_API_KEY` | `""` | Optional endpoint-specific Bearer tokens; preferred over the shared `OLLAMA_API_KEY` |
 
 > **Security:** Never commit real secrets. Do not include actual `GITHUB_TOKEN` or `API_KEY` values in version control. `.env` is gitignored.
 
 ### Dual LLM Setup: Infospica Cloud vs Local System Ollama
 
-The system natively supports two concurrent Ollama profiles:
+The system natively supports two configured Ollama-compatible profiles:
 1. **Infospica Cloud AI (`https://chatbot.infospica.in`)**: High-throughput cloud inference (e.g. `qwen2.5:14b`).
 2. **Local System Ollama (`http://localhost:11434`)**: Completely local, private, and offline inference (e.g. `llama3.1:8b`, `qwen2.5:14b`, `mistral`).
 
@@ -230,6 +231,8 @@ python -m app.main --agent --objective "..." --provider local --model llama3.1:8
 python -m app.main --agent --objective "..." --provider custom --base-url "http://custom:11434" --model "llama3.1:8b"
 ```
 
+Custom endpoints must implement the Ollama API routes used by this application. Configure endpoint-specific credentials with `CUSTOM_OLLAMA_API_KEY`; OpenAI-compatible endpoints without Ollama routes are not supported.
+
 ### Option 1 — Local system LLM (Ollama)
 
 If you choose **local**, the app:
@@ -253,15 +256,15 @@ llama3.1:8b                46e0c10c039e    4.9 GB    2 months ago
 nomic-embed-text           ...             ...         ...
 ```
 
-### Option 2 — Hosted endpoint (AWS mounted model / custom)
+### Option 2 — Hosted endpoint (Ollama-compatible)
 
-If you choose **hosted**, the app prompts for:
+For the hosted profile, configure:
 
-- **Base URL** — your AWS mounted model endpoint (e.g. `https://<aws-endpoint>.amazonaws.com`) or any OpenAI-compatible host
+- **Base URL** — an endpoint that implements the Ollama routes used by this app (`/api/tags`, `/api/chat`, and `/api/embed`). An OpenAI-compatible endpoint alone is not sufficient.
 - **Model name** — the model identifier served by that endpoint
-- **API key** (optional) — AWS/auth token if required
+- **Endpoint token** (optional) — set `OLLAMA_API_KEY`; requests send it as a Bearer token
 
-These values are applied to `settings` for the current session only (not persisted to `.env`).
+CLI custom endpoint settings apply for the current process. The API only permits configured profiles and rejects per-request endpoint overrides to limit server-side request forgery risk.
 
 The selection is logged at startup so you can confirm which provider is active.
 
@@ -565,10 +568,10 @@ CLI: `python -m app.main --kb-stats`
 - **Scheduler** (`AutonomousScheduler`): APScheduler `BackgroundScheduler`
   - Discovery cycle every 300 seconds (5 minutes) — enqueues 9 category collection jobs
   - Weekly Founder Briefing every Monday at 08:00 (timezone-aware)
-- **Job Queue** (`JobQueue`): Persistent SQLite-backed `agent_jobs` table with atomic claim/complete/fail, retry (max 3), and stale-job recovery (>600s stuck in `running`)
-- **Worker** (`JobWorker`): Picks jobs and runs category collectors (`github`, `mcp_skills`, `ai_models`, `datasets`, `research_papers`/arXiv, `developer_tools`, `react_native`, `open_source`, `ai_automation`)
+- **Job Queue** (`JobQueue`): `agent_jobs` table in the configured database. Claims use row locking where supported and a conditional status update; retries are capped at 3, and workers periodically recover jobs running longer than 600 seconds.
+- **Worker** (`JobWorker`): Runs GitHub and arXiv collectors. MCP and AI-model handlers currently return fixed sample records; dataset, developer-tool, React Native, open-source, and AI-automation handlers currently return no records.
 - **Discovery Manager**: Dedup by `external_id` + `source`, 5-factor scoring (relevance 30% / novelty 20% / technical usefulness 20% / maturity 15% / application value 15%), recommendation levels (`high_priority` ≥85, `worth_investigating` ≥70, `keep_in_kb` ≥50, `low_priority` <50)
-- **Coordinator**: `DiscoveryCoordinator` tracks `DiscoveryCycle` records (items collected, new, deduped, high-potential, failed collectors)
+- **Coordinator**: `DiscoveryCoordinator` aggregates cycle counts and marks the cycle complete after all nine category jobs reach a terminal state.
 
 CLI: `python -m app.main --autonomous`
 
@@ -641,10 +644,10 @@ The `docker-compose.yml` maps host port `5433` to container `5432` with database
 
 ## Default Models
 
-- **Chat model**: `llama3.1:8b` (via Ollama, `OLLAMA_MODEL`)
+- **Chat model**: determined by `LLM_PROVIDER` / `OLLAMA_MODEL` (the provided `.env.example` selects hosted `qwen2.5:14b`; local profile defaults to `llama3.1:8b`)
 - **Embedding model**: `nomic-embed-text` (via Ollama, `OllamaEmbeddingProvider`)
 
-Ensure Ollama is running (`ollama serve`) and the models are pulled (`ollama pull llama3.1:8b`, `ollama pull nomic-embed-text`) before using LLM-dependent features.
+Ensure the selected endpoint is reachable and the configured chat and embedding models are available before using LLM-dependent features. For local Ollama, run `ollama serve` and pull the required models.
 
 ---
 

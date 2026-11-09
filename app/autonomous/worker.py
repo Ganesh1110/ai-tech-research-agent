@@ -5,6 +5,7 @@ collector or specialist. Runs independently of the scheduler.
 """
 
 import logging
+import time
 from typing import Any, Callable, Dict, Optional
 
 from app.autonomous.discovery_manager import DiscoveryManager
@@ -24,6 +25,7 @@ class JobWorker:
     def __init__(self, job_queue: Optional[JobQueue] = None):
 
         self.job_queue = job_queue or JobQueue()
+        self._last_stale_recovery = 0.0
 
         self.discovery_manager = DiscoveryManager()
 
@@ -57,6 +59,10 @@ class JobWorker:
 
         """Claim and execute the next job. Returns True if a job was processed."""
 
+        now = time.monotonic()
+        if now - self._last_stale_recovery >= 60:
+            self.job_queue.recover_stale_jobs()
+            self._last_stale_recovery = now
         job = self.job_queue.claim_next(worker_type=worker_type)
 
         if not job:
@@ -73,17 +79,26 @@ class JobWorker:
 
             result = handler(job)
 
-            self.job_queue.complete(job["id"], result=result)
-
-            return True
+            self.job_queue.complete(
+                job["id"], result=result, expected_started_at=job.get("started_at")
+            )
 
         except Exception as exc:  # noqa: BLE001
 
             logger.exception("Job %s failed", job["id"])
 
-            self.job_queue.fail(job["id"], str(exc))
+            self.job_queue.fail(
+                job["id"], str(exc), expected_started_at=job.get("started_at")
+            )
 
-            return True
+        cycle_id = (job.get("payload") or {}).get("cycle_id")
+        if cycle_id:
+            try:
+                from app.autonomous.coordinator import DiscoveryCoordinator
+                DiscoveryCoordinator(self.job_queue).update_cycle_from_jobs(cycle_id)
+            except Exception:
+                logger.exception("Unable to update discovery cycle %s", cycle_id)
+        return True
 
     def run_forever(
 
@@ -178,20 +193,7 @@ class JobWorker:
         except Exception as exc:
 
             logger.exception("Collector %s failed", category)
-
-            return {
-
-                "category": category,
-
-                "collected": 0,
-
-                "new": 0,
-
-                "deduped": 0,
-
-                "error": str(exc),
-
-            }
+            raise RuntimeError(f"Collector {category} failed: {exc}") from exc
 
         collected = len(items)
 

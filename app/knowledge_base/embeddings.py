@@ -44,12 +44,16 @@ class OllamaEmbeddingProvider:
         }
 
         with httpx.Client(timeout=60) as client:
+            api_key = settings.ollama_api_key_for(self.base_url)
+            headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
             response = client.post(
 
                 f"{self.base_url}/api/embed",
 
                 json=payload,
+
+                headers=headers,
 
             )
 
@@ -83,9 +87,12 @@ class OllamaEmbeddingProvider:
 
         try:
 
+            api_key = settings.ollama_api_key_for(self.base_url)
+            headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
             with httpx.Client(timeout=10) as client:
 
-                response = client.get(f"{self.base_url}/api/tags")
+                response = client.get(f"{self.base_url}/api/tags", headers=headers)
 
                 return response.status_code == 200
 

@@ -197,7 +197,7 @@ def select_llm_provider(
     print("\n=== Custom LLM Endpoint ===")
     custom_base = base_url or (input(f"Base URL [{settings.OLLAMA_BASE_URL}]: ").strip() or settings.OLLAMA_BASE_URL)
     custom_model = model or (input(f"Model name [{settings.OLLAMA_MODEL}]: ").strip() or settings.OLLAMA_MODEL)
-    custom_api_key = input("API key (optional, leave empty for none): ").strip() if sys.stdin.isatty() else None
+    custom_api_key = (input("LLM endpoint API key (optional, leave empty to keep configured key): ").strip() or None) if sys.stdin.isatty() else None
 
     settings.set_llm_profile("custom", base_url=custom_base, model=custom_model, api_key=custom_api_key)
     print(f"[OK] Custom LLM configured (base: {custom_base}, model: {custom_model})")
@@ -1147,7 +1147,7 @@ def main():
 
             while True:
 
-                processed = worker.process_next(max_jobs=5)
+                processed = worker.run_forever(max_jobs=5)
 
                 if processed == 0:
 

@@ -268,10 +268,9 @@ class LLMStatusResponse(BaseModel):
 
 
 class LLMSwitchRequest(BaseModel):
-    provider: str = Field(..., description="'hosted', 'local', or 'custom'")
+    provider: str = Field(..., description="'hosted' or 'local'")
     model: Optional[str] = None
     base_url: Optional[str] = None
-    api_key: Optional[str] = None
 
 
 # ---- Autonomous ------------------------------------------------------

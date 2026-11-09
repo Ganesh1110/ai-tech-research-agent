@@ -243,11 +243,18 @@ def get_llm_status() -> LLMStatusResponse:
 @router.post("/llm/switch", response_model=LLMStatusResponse)
 def switch_llm_profile(request: LLMSwitchRequest) -> LLMStatusResponse:
     """Switch active runtime profile between Infospica Hosted and Local System Ollama."""
+    if request.provider not in ("hosted", "local"):
+        raise HTTPException(status_code=400, detail="Only configured hosted and local profiles can be selected")
+    configured_url = (
+        settings.HOSTED_OLLAMA_BASE_URL if request.provider == "hosted"
+        else settings.LOCAL_OLLAMA_BASE_URL
+    ).rstrip("/")
+    if request.base_url and request.base_url.rstrip("/") != configured_url:
+        raise HTTPException(status_code=400, detail="base_url must match the selected configured profile")
     settings.set_llm_profile(
         provider=request.provider,
-        base_url=request.base_url,
+        base_url=configured_url,
         model=request.model,
-        api_key=request.api_key,
     )
     return get_llm_status()
 
@@ -1186,9 +1193,11 @@ def run_agent(request: AgentRunRequest) -> AgentRunResponse:
 
     # Determine runtime endpoint & model
     target_provider = request.provider or settings.LLM_PROVIDER
+    if target_provider not in ("hosted", "local", "custom"):
+        raise HTTPException(status_code=400, detail="provider must be hosted, local, or custom")
     if request.base_url:
-        target_base = request.base_url
-    elif target_provider == "hosted":
+        raise HTTPException(status_code=400, detail="Per-request base_url overrides are disabled; configure a trusted profile in the environment")
+    if target_provider == "hosted":
         target_base = settings.HOSTED_OLLAMA_BASE_URL
     elif target_provider == "local":
         target_base = settings.LOCAL_OLLAMA_BASE_URL
@@ -1323,9 +1332,11 @@ def run_orchestrate(request: OrchestrateRunRequest) -> OrchestrateRunResponse:
     )
 
     target_provider = request.provider or settings.LLM_PROVIDER
+    if target_provider not in ("hosted", "local", "custom"):
+        raise HTTPException(status_code=400, detail="provider must be hosted, local, or custom")
     if request.base_url:
-        target_base = request.base_url
-    elif target_provider == "hosted":
+        raise HTTPException(status_code=400, detail="Per-request base_url overrides are disabled; configure a trusted profile in the environment")
+    if target_provider == "hosted":
         target_base = settings.HOSTED_OLLAMA_BASE_URL
     elif target_provider == "local":
         target_base = settings.LOCAL_OLLAMA_BASE_URL

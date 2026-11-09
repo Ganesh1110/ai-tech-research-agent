@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 
 
 def create_app() -> FastAPI:
+    if settings.ENVIRONMENT.lower() == "production" and not settings.API_KEY:
+        raise RuntimeError("API_KEY must be configured when ENVIRONMENT=production")
     create_tables()
 
     app = FastAPI(

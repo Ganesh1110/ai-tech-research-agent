@@ -50,7 +50,9 @@ class OllamaClient:
         for u in urls_to_try:
             try:
                 with httpx.Client(timeout=self.timeout) as client:
-                    resp = client.post(f"{u}{path}", json=json_payload)
+                    api_key = settings.ollama_api_key_for(u)
+                    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+                    resp = client.post(f"{u}{path}", json=json_payload, headers=headers)
                     resp.raise_for_status()
                     self.base_url = u  # Persist working URL
                     return resp
@@ -83,7 +85,9 @@ class OllamaClient:
         for url in candidate_urls:
             try:
                 with httpx.Client(timeout=timeout) as client:
-                    response = client.get(f"{url}/api/tags")
+                    api_key = settings.ollama_api_key_for(url)
+                    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+                    response = client.get(f"{url}/api/tags", headers=headers)
                     if response.status_code == 200:
                         data = response.json()
                         models = [
@@ -212,7 +216,7 @@ class OllamaClient:
         system_prompt: Optional[str] = None,
         model: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Generate structured JSON directly using Ollama."""
+        """Generate a JSON object, retrying malformed model output once."""
         model_name = model or self.model
         sys = system_prompt or "You are an expert AI startup strategist and technical architect. Return ONLY valid JSON."
         payload: Dict[str, Any] = {
@@ -225,11 +229,23 @@ class OllamaClient:
             "format": "json",
         }
 
-        response = self._post("/api/chat", payload)
-        data = response.json()
-
-        content = data.get("message", {}).get("content", "").strip()
-        if not content:
-            raise ValueError("Empty response from Ollama")
-
-        return json.loads(content)
+        last_error: Optional[Exception] = None
+        for attempt in range(2):
+            try:
+                response = self._post("/api/chat", payload)
+                data = response.json()
+                content = data.get("message", {}).get("content", "").strip()
+                if not content:
+                    raise ValueError("Empty response from Ollama")
+                result = json.loads(content)
+                if not isinstance(result, dict):
+                    raise ValueError("Ollama JSON response must be an object")
+                return result
+            except (json.JSONDecodeError, ValueError, httpx.HTTPError) as exc:
+                last_error = exc
+                if attempt == 0:
+                    payload["messages"].append({
+                        "role": "user",
+                        "content": "The previous response was invalid JSON. Return one valid JSON object only, with no markdown or surrounding text.",
+                    })
+        raise ValueError(f"Ollama failed to return valid JSON after 2 attempts: {last_error}")

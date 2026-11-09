@@ -38,6 +38,7 @@ class Settings:
         "HOSTED_OLLAMA_MODEL",
         "qwen2.5:14b",
     )
+    HOSTED_OLLAMA_API_KEY = os.getenv("HOSTED_OLLAMA_API_KEY", "")
 
     LOCAL_OLLAMA_BASE_URL = os.getenv(
         "LOCAL_OLLAMA_BASE_URL",
@@ -47,6 +48,8 @@ class Settings:
         "LOCAL_OLLAMA_MODEL",
         "llama3.1:8b",
     )
+    LOCAL_OLLAMA_API_KEY = os.getenv("LOCAL_OLLAMA_API_KEY", "")
+    CUSTOM_OLLAMA_API_KEY = os.getenv("CUSTOM_OLLAMA_API_KEY", "")
 
     # Active Provider: "hosted" | "local" | "custom"
     # Auto-detected from OLLAMA_BASE_URL if LLM_PROVIDER is not explicitly specified
@@ -76,6 +79,7 @@ class Settings:
 
     OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", _default_base).rstrip("/")
     OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", _default_model)
+    OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY", "")
 
     API_KEY = os.getenv("API_KEY", "")
 
@@ -108,6 +112,7 @@ class Settings:
     ) -> dict:
         """Switch active LLM runtime profile dynamically."""
         provider_norm = provider.lower().strip()
+        previous_base = self.OLLAMA_BASE_URL.rstrip("/")
         if provider_norm == "local":
             self.LLM_PROVIDER = "local"
             self.OLLAMA_BASE_URL = (base_url or self.LOCAL_OLLAMA_BASE_URL).rstrip("/")
@@ -124,13 +129,38 @@ class Settings:
                 self.OLLAMA_MODEL = model
 
         if api_key is not None:
-            self.API_KEY = api_key
+            self.OLLAMA_API_KEY = api_key
+        elif provider_norm == "hosted":
+            self.OLLAMA_API_KEY = self.HOSTED_OLLAMA_API_KEY or (
+                self.OLLAMA_API_KEY if previous_base == self.OLLAMA_BASE_URL else ""
+            )
+        elif provider_norm == "local":
+            self.OLLAMA_API_KEY = self.LOCAL_OLLAMA_API_KEY or (
+                self.OLLAMA_API_KEY if previous_base == self.OLLAMA_BASE_URL else ""
+            )
+        else:
+            self.OLLAMA_API_KEY = self.CUSTOM_OLLAMA_API_KEY or (
+                self.OLLAMA_API_KEY if previous_base == self.OLLAMA_BASE_URL else ""
+            )
 
         return {
             "provider": self.LLM_PROVIDER,
             "base_url": self.OLLAMA_BASE_URL,
             "model": self.OLLAMA_MODEL,
         }
+
+    def ollama_api_key_for(self, base_url: str) -> str:
+        """Return a credential only for its configured endpoint profile."""
+        target = (base_url or "").rstrip("/")
+        if target == self.HOSTED_OLLAMA_BASE_URL.rstrip("/"):
+            return self.HOSTED_OLLAMA_API_KEY or (
+                self.OLLAMA_API_KEY if target == self.OLLAMA_BASE_URL else ""
+            )
+        if target == self.LOCAL_OLLAMA_BASE_URL.rstrip("/"):
+            return self.LOCAL_OLLAMA_API_KEY or (
+                self.OLLAMA_API_KEY if target == self.OLLAMA_BASE_URL else ""
+            )
+        return self.OLLAMA_API_KEY if target == self.OLLAMA_BASE_URL else self.CUSTOM_OLLAMA_API_KEY
 
 
 settings = Settings()

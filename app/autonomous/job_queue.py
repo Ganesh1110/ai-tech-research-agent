@@ -1,8 +1,4 @@
-"""Phase 6.2 — Job queue for autonomous research tasks.
-
-SQLite-backed persistent job queue. Jobs survive worker restarts and
-are claimed atomically so multiple workers don't process the same job.
-"""
+"""Persistent job queue using the application's configured database."""
 
 import json
 import logging
@@ -84,7 +80,7 @@ class JobQueue:
 
     ) -> Optional[Dict[str, Any]]:
 
-        """Atomically claim the next pending job.
+        """Claim the next pending job with row locking and a conditional update.
 
         Sets status to running and records started_at. Returns the job
         dict or None if nothing is available.
@@ -94,6 +90,9 @@ class JobQueue:
 
         with SessionLocal() as db:
 
+            if self.engine.dialect.name == "sqlite":
+                db.execute(text("BEGIN IMMEDIATE"))
+
             # Find pending jobs, optionally filtered by worker_type
 
             stmt = select(AgentJob).where(AgentJob.status == JOB_STATUS_PENDING)
@@ -102,7 +101,7 @@ class JobQueue:
 
                 stmt = stmt.where(AgentJob.worker_type == worker_type)
 
-            stmt = stmt.order_by(AgentJob.created_at.asc()).limit(1)
+            stmt = stmt.order_by(AgentJob.created_at.asc()).limit(1).with_for_update(skip_locked=True)
 
             job = db.execute(stmt).scalar_one_or_none()
 
@@ -110,13 +109,19 @@ class JobQueue:
 
                 return None
 
-            job.status = JOB_STATUS_RUNNING
-
-            job.started_at = now
-
+            claimed = db.execute(
+                update(AgentJob)
+                .where(AgentJob.id == job.id, AgentJob.status == JOB_STATUS_PENDING)
+                .values(status=JOB_STATUS_RUNNING, started_at=now, finished_at=None)
+                .execution_options(synchronize_session=False)
+            )
+            if claimed.rowcount != 1:
+                db.rollback()
+                return None
+            job_id = job.id
             db.commit()
-
-            db.refresh(job)
+            db.expire_all()
+            job = db.get(AgentJob, job_id)
 
             return self._job_to_dict(job)
 
@@ -129,6 +134,8 @@ class JobQueue:
         job_id: int,
 
         result: Optional[Dict[str, Any]] = None,
+
+        expected_started_at: Optional[str] = None,
 
     ) -> None:
 
@@ -144,14 +151,26 @@ class JobQueue:
 
                 return
 
-            job.status = JOB_STATUS_COMPLETED
-
-            job.finished_at = now
-
+            if job.status != JOB_STATUS_RUNNING or (
+                expected_started_at and job.started_at and job.started_at.isoformat() != expected_started_at
+            ):
+                return
+            values: Dict[str, Any] = {
+                "status": JOB_STATUS_COMPLETED,
+                "finished_at": now,
+                "error": None,
+            }
             if result is not None:
-
-                job.result = result
-
+                values["result"] = result
+            db.execute(
+                update(AgentJob)
+                .where(
+                    AgentJob.id == job_id,
+                    AgentJob.status == JOB_STATUS_RUNNING,
+                    AgentJob.started_at == job.started_at,
+                )
+                .values(**values)
+            )
             db.commit()
 
     # ---- fail ----------------------------------------------------------
@@ -165,6 +184,8 @@ class JobQueue:
         error: str,
 
         retry: bool = True,
+
+        expected_started_at: Optional[str] = None,
 
     ) -> None:
 
@@ -180,22 +201,29 @@ class JobQueue:
 
                 return
 
-            job.error = error
-
-            job.finished_at = now
-
+            if job.status != JOB_STATUS_RUNNING or (
+                expected_started_at and job.started_at and job.started_at.isoformat() != expected_started_at
+            ):
+                return
             if retry and job.retry_count < job.max_retries:
-
-                job.retry_count += 1
-
-                job.status = JOB_STATUS_PENDING
-
-                job.started_at = None
-
+                values = {
+                    "error": error,
+                    "finished_at": now,
+                    "retry_count": job.retry_count + 1,
+                    "status": JOB_STATUS_PENDING,
+                    "started_at": None,
+                }
             else:
-
-                job.status = JOB_STATUS_FAILED
-
+                values = {"error": error, "finished_at": now, "status": JOB_STATUS_FAILED}
+            db.execute(
+                update(AgentJob)
+                .where(
+                    AgentJob.id == job_id,
+                    AgentJob.status == JOB_STATUS_RUNNING,
+                    AgentJob.started_at == job.started_at,
+                )
+                .values(**values)
+            )
             db.commit()
 
     # ---- query ---------------------------------------------------------
@@ -268,7 +296,7 @@ class JobQueue:
 
     def recover_stale_jobs(self, older_than_seconds: int = 600) -> int:
 
-        """Reset jobs stuck in 'running' beyond the threshold back to pending."""
+        """Retry stale running jobs, failing them after their retry budget is used."""
 
         cutoff = datetime.now(timezone.utc)
 
@@ -293,18 +321,47 @@ class JobQueue:
             rows = db.execute(stmt).scalars().all()
 
             count = 0
+            cycle_ids = set()
 
             for job in rows:
+                cycle_id = (job.payload or {}).get("cycle_id")
+                if cycle_id is not None:
+                    cycle_ids.add(cycle_id)
 
-                job.status = JOB_STATUS_PENDING
-
-                job.started_at = None
-
-                count += 1
+                stale_error = (job.error or "") + "\nRecovered stale running job"
+                if job.retry_count < job.max_retries:
+                    values = {
+                        "retry_count": job.retry_count + 1,
+                        "status": JOB_STATUS_PENDING,
+                        "started_at": None,
+                        "finished_at": None,
+                        "error": stale_error,
+                    }
+                else:
+                    values = {
+                        "status": JOB_STATUS_FAILED,
+                        "finished_at": datetime.now(timezone.utc),
+                        "error": stale_error + "\nStale job exhausted retries",
+                    }
+                recovered = db.execute(
+                    update(AgentJob)
+                    .where(
+                        AgentJob.id == job.id,
+                        AgentJob.status == JOB_STATUS_RUNNING,
+                        AgentJob.started_at == job.started_at,
+                    )
+                    .values(**values)
+                )
+                if recovered.rowcount == 1:
+                    count += 1
 
             db.commit()
-
-            return count
+        if cycle_ids:
+            from app.autonomous.coordinator import DiscoveryCoordinator
+            coordinator = DiscoveryCoordinator(self)
+            for cycle_id in cycle_ids:
+                coordinator.update_cycle_from_jobs(cycle_id)
+        return count
 
     # ---- helpers -------------------------------------------------------
 

@@ -72,7 +72,7 @@ export async function getLLMStatus() {
   return apiFetch("/llm/status")
 }
 
-export async function switchLLMProfile({ provider, model, baseUrl, apiKey } = {}) {
+export async function switchLLMProfile({ provider, model, baseUrl } = {}) {
   return apiFetch("/llm/switch", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -80,7 +80,6 @@ export async function switchLLMProfile({ provider, model, baseUrl, apiKey } = {}
       provider,
       model,
       base_url: baseUrl,
-      api_key: apiKey,
     }),
   })
 }

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from app.database.db import SessionLocal
-from app.database.models import DiscoveryCycle
+from app.database.models import AgentJob, DiscoveryCycle
 from app.autonomous.job_queue import JobQueue
 
 logger = logging.getLogger(__name__)
@@ -186,6 +186,39 @@ class DiscoveryCoordinator:
             )
 
         return enqueued
+
+    def update_cycle_from_jobs(self, cycle_id: int) -> None:
+        """Refresh a cycle summary and finish it once all expected jobs are terminal."""
+        from sqlalchemy import select
+
+        with SessionLocal() as db:
+            jobs = db.execute(
+                select(AgentJob).where(AgentJob.payload["cycle_id"].as_integer() == cycle_id)
+            ).scalars().all()
+            if not jobs:
+                return
+            terminal = [j for j in jobs if j.status in ("completed", "failed")]
+            failed = [j for j in terminal if j.status == "failed"]
+            collected = sum(int((j.result or {}).get("collected", 0)) for j in terminal if j.status == "completed")
+            new = sum(int((j.result or {}).get("new", 0)) for j in terminal if j.status == "completed")
+            deduped = sum(int((j.result or {}).get("deduped", 0)) for j in terminal if j.status == "completed")
+            high = sum(int((j.result or {}).get("high_potential", 0)) for j in terminal if j.status == "completed")
+            cycle = db.get(DiscoveryCycle, cycle_id)
+            if not cycle:
+                return
+            cycle.items_collected = collected
+            cycle.items_new = new
+            cycle.items_deduped = deduped
+            cycle.high_potential_count = high
+            cycle.failed_collectors = sorted({j.worker_type for j in failed})
+            # Jobs are enqueued sequentially; do not finish while the scheduler
+            # is still adding the remaining category jobs.
+            if len(jobs) >= len(DISCOVERY_CATEGORIES) and len(terminal) == len(jobs):
+                now = datetime.now(timezone.utc)
+                cycle.finished_at = now
+                cycle.duration_seconds = (now - cycle.started_at).total_seconds()
+                cycle.status = "failed" if failed else "completed"
+            db.commit()
 
     # ---- stats --------------------------------------------------------
 
