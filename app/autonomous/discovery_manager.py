@@ -388,6 +388,7 @@ class DiscoveryManager:
 
                     "recommendation_level": r.recommendation_level,
                     "feedback_vote": r.feedback_vote,
+                    "metadata": r.metadata_json or {},
 
                     "first_seen_at": r.first_seen_at.isoformat()
 

@@ -287,6 +287,25 @@ class AutonomousStatusResponse(BaseModel):
     running: bool
     interval_seconds: int
     job_counts: Dict[str, int]
+    circuit_breakers: Optional[List[Dict[str, Any]]] = None
+
+
+class CircuitBreakerStatusResponse(BaseModel):
+    source_key: str
+    consecutive_zero_count: int
+    is_paused: bool
+    paused_until: Optional[str] = None
+    pause_reason: Optional[str] = None
+    last_yield_count: int
+    total_runs_today: int
+    total_yield_today: int
+    last_run_at: Optional[str] = None
+
+
+class CircuitBreakersListResponse(BaseModel):
+    circuit_breakers: List[CircuitBreakerStatusResponse]
+    active_count: int
+    paused_count: int
 
 
 class JobResponse(BaseModel):
@@ -321,6 +340,7 @@ class DiscoveryItemResponse(BaseModel):
     recommendation_level: Optional[str] = None
     first_seen_at: Optional[str] = None
     feedback_vote: Optional[int] = None
+    metadata: Optional[Dict[str, Any]] = None
 
 
 class DiscoveriesResponse(BaseModel):

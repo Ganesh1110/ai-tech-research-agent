@@ -459,6 +459,55 @@ class CollectionRun(Base):
     )
 
 
+class SourceCircuitBreaker(Base):
+
+    """Tracks consecutive zero-yield runs and daily cooldowns for autonomous sources and collectors."""
+
+    __tablename__ = "source_circuit_breakers"
+
+    __table_args__ = (
+        Index("idx_circuit_breaker_source", "source_key"),
+        Index("idx_circuit_breaker_paused_until", "paused_until"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+
+    source_key: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+
+    consecutive_zero_count: Mapped[int] = mapped_column(Integer, default=0)
+
+    total_runs_today: Mapped[int] = mapped_column(Integer, default=0)
+
+    total_yield_today: Mapped[int] = mapped_column(Integer, default=0)
+
+    is_paused: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    paused_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    pause_reason: Mapped[str] = mapped_column(String(255), default="")
+
+    last_run_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    last_yield_count: Mapped[int] = mapped_column(Integer, default=0)
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
 class DiscoveryCycle(Base):
 
     """Every scheduled discovery cycle execution."""

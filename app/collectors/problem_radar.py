@@ -485,20 +485,32 @@ def scan_global_problems(limit: int = 35) -> List[Dict[str, Any]]:
     """
     results: List[Dict[str, Any]] = []
 
-    # 1. Fetch live signals across all real sources
-    hn_items = fetch_hacker_news_problems(limit=10)
-    reddit_items = fetch_reddit_problems(limit=10)
-    github_items = fetch_github_problems(limit=6)
-    app_store_items = fetch_app_store_problems(limit=6)
-    so_items = fetch_stackoverflow_problems(limit=5)
-    devto_items = fetch_devto_problems(limit=5)
+    # 1. Fetch live signals across all real sources respecting circuit breaker policy
+    from app.services.circuit_breaker import CIRCUIT_BREAKER
 
-    results.extend(hn_items)
-    results.extend(reddit_items)
-    results.extend(github_items)
-    results.extend(app_store_items)
-    results.extend(so_items)
-    results.extend(devto_items)
+    sources_to_run = [
+        ("problem_radar:hackernews", lambda: fetch_hacker_news_problems(limit=10)),
+        ("problem_radar:reddit", lambda: fetch_reddit_problems(limit=10)),
+        ("problem_radar:github", lambda: fetch_github_problems(limit=6)),
+        ("problem_radar:app_store", lambda: fetch_app_store_problems(limit=6)),
+        ("problem_radar:stackoverflow", lambda: fetch_stackoverflow_problems(limit=5)),
+        ("problem_radar:devto", lambda: fetch_devto_problems(limit=5)),
+    ]
+
+    for source_key, fetcher_fn in sources_to_run:
+        if not CIRCUIT_BREAKER.can_execute(source_key):
+            logger.info(
+                f"[CIRCUIT BREAKER] Skipping {source_key}: Paused for today after 3 zero-yield attempts."
+            )
+            continue
+
+        try:
+            items = fetcher_fn()
+            CIRCUIT_BREAKER.record_result(source_key, new_items=len(items))
+            results.extend(items)
+        except Exception as exc:
+            logger.warning(f"Error fetching from {source_key}: {exc}")
+            CIRCUIT_BREAKER.record_failure(source_key, str(exc))
 
     # 2. If live network returned 0 results (offline sandbox testing mode)
     if not results:

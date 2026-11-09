@@ -4,8 +4,12 @@ import { TechFrameworksDirectory } from "../components/common/TechFrameworksDire
 import { Pagination } from "../components/common/Pagination"
 import { fetchTrending } from "../services/api"
 
-export function Trending({ onBrainstormWithFramework }) {
-  const [activeTab, setActiveTab] = useState("frameworks")
+export function Trending({ onBrainstormWithFramework, initialTab = "frameworks" }) {
+  const [activeTab, setActiveTab] = useState(initialTab)
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab)
+  }, [initialTab])
 
   const [trendingRepos, setTrendingRepos] = useState([])
   const [trendingTopics, setTrendingTopics] = useState([])

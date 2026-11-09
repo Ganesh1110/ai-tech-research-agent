@@ -25,6 +25,8 @@ from app.api.schemas import (
     AgentRunResponse,
     AutonomousStartResponse,
     AutonomousStatusResponse,
+    CircuitBreakerStatusResponse,
+    CircuitBreakersListResponse,
     CyclesResponse,
     CycleResponse,
     DiscoveriesResponse,
@@ -1804,6 +1806,8 @@ def autonomous_status() -> AutonomousStatusResponse:
 
     jq = JobQueue()
 
+    from app.services.circuit_breaker import CIRCUIT_BREAKER
+
     return AutonomousStatusResponse(
 
         running=scheduler.is_running(),
@@ -1812,7 +1816,29 @@ def autonomous_status() -> AutonomousStatusResponse:
 
         job_counts=jq.count_by_status(),
 
+        circuit_breakers=CIRCUIT_BREAKER.get_status(),
+
     )
+
+
+@router.get("/autonomous/circuit-breakers", response_model=CircuitBreakersListResponse)
+def get_circuit_breakers() -> CircuitBreakersListResponse:
+    from app.services.circuit_breaker import CIRCUIT_BREAKER
+    items = CIRCUIT_BREAKER.get_status()
+    paused = sum(1 for i in items if i.get("is_paused"))
+    active = len(items) - paused
+    return CircuitBreakersListResponse(
+        circuit_breakers=[CircuitBreakerStatusResponse(**i) for i in items],
+        active_count=active,
+        paused_count=paused,
+    )
+
+
+@router.post("/autonomous/circuit-breakers/reset")
+def reset_circuit_breakers(source_key: Optional[str] = None) -> Dict[str, Any]:
+    from app.services.circuit_breaker import CIRCUIT_BREAKER
+    success = CIRCUIT_BREAKER.reset(source_key=source_key)
+    return {"success": success, "message": f"Circuit breaker(s) reset: {source_key or 'all'}"}
 
 
 @router.get("/autonomous/jobs", response_model=List[JobResponse])

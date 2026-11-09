@@ -14,6 +14,7 @@ import {
   GlobeIcon,
   PaperIcon,
   RefreshIcon,
+  FlameIcon,
 } from "../components/common/Icons"
 import { FeedbackButtons } from "../components/common/FeedbackButtons"
 
@@ -22,6 +23,7 @@ export function Discoveries({
   rawItems = [],
   onSelectCategory,
   onNavigateToBrainstorm,
+  onNavigateToTrending,
   onFeedback,
   initialSearch = "",
 }) {
@@ -67,6 +69,13 @@ export function Discoveries({
       else if (sourceName.includes("bing")) sourceName = "bing"
       else if (sourceName.includes("hacker")) sourceName = "hackernews"
 
+      const meta = r.metadata || r.metadata_json || {}
+      const isRepo = sourceName === "github" || Boolean(r.url && r.url.includes("github.com"))
+      const stars = meta.stars ?? null
+      const forks = meta.forks ?? null
+      const language = meta.language ?? null
+      const topics = Array.isArray(meta.topics) ? meta.topics : []
+
       return {
         id: r.id || i + 1,
         title: r.title || "Untitled Discovery",
@@ -87,6 +96,12 @@ export function Discoveries({
           r.first_seen_at || r.discovered_at || r.published_at || null,
         feedback_vote: r.feedback_vote ?? null,
         feedbackEnabled: discoveries.length > 0,
+        metadata: meta,
+        isRepo,
+        stars,
+        forks,
+        language,
+        topics,
       }
     })
   }, [discoveries, rawItems])
@@ -423,6 +438,92 @@ export function Discoveries({
           <div style={{ padding: 8, borderRadius: 8, background: "rgba(56, 189, 248, 0.12)", color: "#38bdf8" }}>
             <StarIcon size={18} color="#38bdf8" />
           </div>
+        </div>
+      </div>
+
+      {/* Trending Repositories Quick-Access Callout */}
+      <div
+        className="glass-panel"
+        style={{
+          padding: "14px 18px",
+          background: "linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(139, 92, 246, 0.08) 100%)",
+          border: "1px solid rgba(245, 158, 11, 0.3)",
+          borderRadius: 12,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 12,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div
+            style={{
+              padding: 9,
+              borderRadius: 8,
+              background: "rgba(245, 158, 11, 0.2)",
+              color: "#fbbf24",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <FlameIcon size={20} color="#fbbf24" />
+          </div>
+          <div>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: "#f8fafc", display: "flex", alignItems: "center", gap: 8 }}>
+              <span>Curated Trending Developer Repositories</span>
+              <span style={{ fontSize: 10.5, padding: "2px 7px", borderRadius: 4, background: "rgba(245, 158, 11, 0.2)", color: "#fbbf24", fontWeight: 700 }}>
+                ⚡ STAR VELOCITY
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 2 }}>
+              Looking for curated high-growth repositories with live star counts and velocity? Explore the Trending Matrix or filter this discovery feed to GitHub repositories.
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => setFilterSource(filterSource === "github" ? "all" : "github")}
+            className="btn-secondary"
+            style={{
+              fontSize: 12,
+              padding: "6px 12px",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              background: filterSource === "github" ? "rgba(139, 92, 246, 0.25)" : undefined,
+              borderColor: filterSource === "github" ? "var(--accent-purple-light)" : undefined,
+              color: filterSource === "github" ? "#ffffff" : undefined,
+            }}
+          >
+            <GithubIcon size={14} />
+            <span>{filterSource === "github" ? "✓ Showing Repos" : `Filter to Repos (${sourceStats["github"] || 0})`}</span>
+          </button>
+
+          {onNavigateToTrending && (
+            <button
+              type="button"
+              onClick={() => onNavigateToTrending("repos")}
+              className="btn-primary"
+              style={{
+                fontSize: 12,
+                padding: "6px 14px",
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                background: "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)",
+                border: "none",
+                color: "#000000",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <span>Explore Trending Repositories & Velocity →</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -828,11 +929,51 @@ export function Discoveries({
                       fontWeight: 700,
                       color: "#f8fafc",
                       lineHeight: 1.4,
-                      marginBottom: 8,
+                      marginBottom: item.isRepo ? 6 : 8,
                     }}
                   >
                     {item.title}
                   </h3>
+
+                  {/* GitHub Repo Metrics Badge */}
+                  {item.isRepo && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        flexWrap: "wrap",
+                        fontSize: 11,
+                        color: "var(--text-muted)",
+                        marginBottom: 10,
+                        background: "rgba(255, 255, 255, 0.03)",
+                        padding: "4px 8px",
+                        borderRadius: 6,
+                        border: "1px solid rgba(255, 255, 255, 0.06)",
+                      }}
+                    >
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#e2e8f0", fontWeight: 600 }}>
+                        <GithubIcon size={12} color="#e2e8f0" />
+                        <span>Repo</span>
+                      </span>
+                      {item.stars != null && (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 3, color: "#fbbf24", fontWeight: 600 }}>
+                          <StarIcon size={11} color="#fbbf24" />
+                          <span>{typeof item.stars === "number" ? item.stars.toLocaleString() : item.stars} stars</span>
+                        </span>
+                      )}
+                      {item.forks != null && (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+                          <span>🍴 {typeof item.forks === "number" ? item.forks.toLocaleString() : item.forks}</span>
+                        </span>
+                      )}
+                      {item.language && (
+                        <span style={{ marginLeft: "auto", fontSize: 10, padding: "1px 5px", borderRadius: 4, background: "rgba(56, 189, 248, 0.15)", color: "#38bdf8", fontWeight: 600 }}>
+                          {item.language}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   {/* Description preview */}
                   <p
@@ -995,8 +1136,15 @@ export function Discoveries({
                       </span>
                     </td>
                     <td style={{ padding: "12px 16px", verticalAlign: "top", maxWidth: 450 }}>
-                      <div style={{ fontWeight: 600, color: "#f8fafc", marginBottom: 3 }}>
-                        {item.title}
+                      <div style={{ fontWeight: 600, color: "#f8fafc", marginBottom: 3, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span>{item.title}</span>
+                        {item.isRepo && (
+                          <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 4, background: "rgba(255, 255, 255, 0.08)", color: "#e2e8f0", display: "inline-flex", alignItems: "center", gap: 3 }}>
+                            <GithubIcon size={10} color="#e2e8f0" />
+                            <span>Repo</span>
+                            {item.stars != null && <span style={{ color: "#fbbf24" }}>⭐ {typeof item.stars === "number" ? item.stars.toLocaleString() : item.stars}</span>}
+                          </span>
+                        )}
                       </div>
                       <div
                         style={{
@@ -1345,6 +1493,65 @@ export function Discoveries({
                 </div>
               </div>
             </div>
+
+            {/* Repository Deep Details if GitHub */}
+            {selectedItem.isRepo && (
+              <div
+                style={{
+                  background: "rgba(30, 41, 59, 0.4)",
+                  border: "1px solid rgba(255, 255, 255, 0.08)",
+                  borderRadius: 10,
+                  padding: "14px 16px",
+                  marginBottom: 20,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 10,
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: 700, color: "#f8fafc", display: "flex", alignItems: "center", gap: 6 }}>
+                  <GithubIcon size={14} />
+                  <span>GitHub Repository Telemetry</span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", fontSize: 12 }}>
+                  {selectedItem.stars != null && (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#fbbf24", fontWeight: 700 }}>
+                      <StarIcon size={14} color="#fbbf24" />
+                      <span>{typeof selectedItem.stars === "number" ? selectedItem.stars.toLocaleString() : selectedItem.stars} Stars</span>
+                    </span>
+                  )}
+                  {selectedItem.forks != null && (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text-main)" }}>
+                      <span>🍴 {typeof selectedItem.forks === "number" ? selectedItem.forks.toLocaleString() : selectedItem.forks} Forks</span>
+                    </span>
+                  )}
+                  {selectedItem.language && (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <span style={{ color: "var(--text-muted)" }}>Language:</span>
+                      <strong style={{ color: "#38bdf8" }}>{selectedItem.language}</strong>
+                    </span>
+                  )}
+                </div>
+                {selectedItem.topics && selectedItem.topics.length > 0 && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                    <span style={{ fontSize: 11, color: "var(--text-muted)" }}>Topics:</span>
+                    {selectedItem.topics.map((t) => (
+                      <span
+                        key={t}
+                        style={{
+                          fontSize: 10.5,
+                          padding: "2px 7px",
+                          borderRadius: 4,
+                          background: "rgba(255, 255, 255, 0.06)",
+                          color: "#cbd5e1",
+                        }}
+                      >
+                        #{t}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Action Buttons */}
             <div

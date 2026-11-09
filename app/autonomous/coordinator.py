@@ -145,11 +145,24 @@ class DiscoveryCoordinator:
 
     def enqueue_collection_jobs(self, cycle_id: int) -> int:
 
-        """Enqueue one collection job per discovery category."""
+        """Enqueue one collection job per discovery category, skipping sources paused by circuit breaker."""
 
         enqueued = 0
 
+        from app.services.circuit_breaker import CIRCUIT_BREAKER
+
         for category in DISCOVERY_CATEGORIES:
+
+            source_key = f"discovery:{category}"
+
+            if not CIRCUIT_BREAKER.can_execute(source_key):
+
+                logger.info(
+                    "Skipping collection job for category=%s: Circuit breaker active (paused for today)",
+                    category,
+                )
+
+                continue
 
             worker_type = CATEGORY_WORKER_MAP[category]
 

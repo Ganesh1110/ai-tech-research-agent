@@ -199,6 +199,11 @@ class JobWorker:
         except Exception as exc:
 
             logger.exception("Collector %s failed", category)
+            try:
+                from app.services.circuit_breaker import CIRCUIT_BREAKER
+                CIRCUIT_BREAKER.record_failure(f"discovery:{category}", error_message=str(exc))
+            except Exception:
+                pass
             raise RuntimeError(f"Collector {category} failed: {exc}") from exc
 
         collected = len(items)
@@ -282,6 +287,12 @@ class JobWorker:
                     },
 
                 )
+
+        try:
+            from app.services.circuit_breaker import CIRCUIT_BREAKER
+            CIRCUIT_BREAKER.record_result(f"discovery:{category}", new_items=new_count)
+        except Exception:
+            pass
 
         return {
 

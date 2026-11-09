@@ -60,6 +60,7 @@ export default function App() {
   const [brainstormPrompt, setBrainstormPrompt] = useState("")
   const [discoverySearch, setDiscoverySearch] = useState("")
   const [feasibilityIdea, setFeasibilityIdea] = useState("")
+  const [trendingTab, setTrendingTab] = useState("frameworks")
   const [backendReachable, setBackendReachable] = useState(null)
   const statusRequestInFlight = useRef(false)
   const countdownRefreshInFlight = useRef(false)
@@ -407,11 +408,16 @@ export default function App() {
                 setBrainstormPrompt(prompt)
                 navigateToTab("brainstorming")
               }}
+              onNavigateToTrending={(tab) => {
+                setTrendingTab(tab || "repos")
+                navigateToTab("trending")
+              }}
             />
           )}
 
           {activeTab === "trending" && (
             <Trending
+              initialTab={trendingTab}
               onBrainstormWithFramework={(prompt) => {
                 setBrainstormPrompt(prompt)
                 navigateToTab("brainstorming")
