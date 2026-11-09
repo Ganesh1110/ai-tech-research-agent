@@ -307,7 +307,7 @@ export function Settings({
                       : "Custom AI Endpoint"}
                     {" — "}
                     <span style={{ color: "#38bdf8" }}>
-                      {llmStatus?.active_model || healthData?.ollama_model || "qwen2.5:14b"}
+                      {llmStatus?.active_model || healthData?.ollama_model || (llmStatus?.active_provider === "local" ? "llama3.1:8b" : "gemma-4-12b-it")}
                     </span>
                   </div>
                 </div>
@@ -335,9 +335,12 @@ export function Settings({
               {(() => {
                 const profile = llmStatus?.profiles?.hosted
                 const isCurrent = llmStatus?.active_provider === "hosted"
+                const activeModel = llmStatus?.active_model || profile?.model || "gemma-4-12b-it"
                 const isOnline = profile?.available ?? false
                 const rawModels = profile?.models && profile.models.length > 0 ? profile.models : [profile?.model || "gemma-4-12b-it"]
                 const models = rawModels.filter((m) => !m.toLowerCase().includes("embed"))
+                const isSameModel = isCurrent && (selectedHostedModel === activeModel)
+                const canSwitch = !isCurrent || !isSameModel
 
                 return (
                   <div
@@ -430,30 +433,31 @@ export function Settings({
 
                     <button
                       type="button"
-                      disabled={isSwitchingLlm || isCurrent}
+                      disabled={isSwitchingLlm || !canSwitch}
                       onClick={() => handleSwitchProvider("hosted", selectedHostedModel, profile?.base_url)}
                       style={{
                         padding: "8px 16px",
                         borderRadius: 8,
-                        background: isCurrent ? "rgba(124, 58, 237, 0.25)" : "linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)",
-                        border: isCurrent ? "1px solid #7c3aed" : "none",
-                        color: isCurrent ? "#a78bfa" : "#ffffff",
+                        background: isSameModel ? "rgba(124, 58, 237, 0.25)" : "linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)",
+                        border: isSameModel ? "1px solid #7c3aed" : "none",
+                        color: isSameModel ? "#a78bfa" : "#ffffff",
                         fontSize: 12.5,
                         fontWeight: 600,
-                        cursor: isCurrent ? "default" : "pointer",
+                        cursor: isSameModel ? "default" : "pointer",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
                         gap: 6,
+                        boxShadow: !isSameModel ? "0 2px 10px rgba(124, 58, 237, 0.35)" : "none",
                       }}
                     >
-                      {isCurrent ? (
+                      {isSameModel ? (
                         <>
                           <CheckCircleIcon size={14} color="#a78bfa" />
-                          <span>Active Provider</span>
+                          <span>Active Provider & Model</span>
                         </>
                       ) : (
-                        <span>Use Infospica Cloud</span>
+                        <span>{isCurrent ? `Switch to ${selectedHostedModel}` : "Use Infospica Cloud"}</span>
                       )}
                     </button>
                   </div>
@@ -464,9 +468,12 @@ export function Settings({
               {(() => {
                 const profile = llmStatus?.profiles?.local
                 const isCurrent = llmStatus?.active_provider === "local"
+                const activeModel = llmStatus?.active_model || profile?.model || "llama3.1:8b"
                 const isOnline = profile?.available ?? false
                 const rawModels = profile?.models && profile.models.length > 0 ? profile.models : [profile?.model || "llama3.1:8b"]
                 const models = rawModels.filter((m) => !m.toLowerCase().includes("embed"))
+                const isSameModel = isCurrent && (selectedLocalModel === activeModel)
+                const canSwitch = !isCurrent || !isSameModel
 
                 return (
                   <div
@@ -575,30 +582,31 @@ export function Settings({
 
                     <button
                       type="button"
-                      disabled={isSwitchingLlm || isCurrent}
+                      disabled={isSwitchingLlm || !canSwitch}
                       onClick={() => handleSwitchProvider("local", selectedLocalModel, profile?.base_url)}
                       style={{
                         padding: "8px 16px",
                         borderRadius: 8,
-                        background: isCurrent ? "rgba(16, 185, 129, 0.2)" : "linear-gradient(135deg, #10b981 0%, #059669 100%)",
-                        border: isCurrent ? "1px solid #10b981" : "none",
-                        color: isCurrent ? "#34d399" : "#ffffff",
+                        background: isSameModel ? "rgba(16, 185, 129, 0.2)" : "linear-gradient(135deg, #10b981 0%, #059669 100%)",
+                        border: isSameModel ? "1px solid #10b981" : "none",
+                        color: isSameModel ? "#34d399" : "#ffffff",
                         fontSize: 12.5,
                         fontWeight: 600,
-                        cursor: isCurrent ? "default" : "pointer",
+                        cursor: isSameModel ? "default" : "pointer",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
                         gap: 6,
+                        boxShadow: !isSameModel ? "0 2px 10px rgba(16, 185, 129, 0.35)" : "none",
                       }}
                     >
-                      {isCurrent ? (
+                      {isSameModel ? (
                         <>
                           <CheckCircleIcon size={14} color="#34d399" />
-                          <span>Active Provider</span>
+                          <span>Active Provider & Model</span>
                         </>
                       ) : (
-                        <span>Use Local Ollama</span>
+                        <span>{isCurrent ? `Switch to ${selectedLocalModel}` : "Use Local Ollama"}</span>
                       )}
                     </button>
                   </div>

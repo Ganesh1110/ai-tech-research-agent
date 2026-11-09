@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -531,56 +532,145 @@ def seed_kg_graph(db: Session) -> int:
 
 def get_kg_graph() -> Dict[str, Any]:
 
-    """Return nodes and edges from the KB knowledge graph."""
+    """Return nodes and edges from the KB knowledge graph with live runtime synchronization."""
 
     from app.database.db import SessionLocal
+    from app.config import settings
 
     with SessionLocal() as db:
+        # 1. Sync live active AI model and core modules into the graph
+        try:
+            runtime_name = (
+                f"Infospica Cloud ({settings.OLLAMA_MODEL})"
+                if settings.LLM_PROVIDER == "hosted"
+                else f"Local Ollama ({settings.OLLAMA_MODEL})"
+            )
+            runtime_desc = (
+                f"Hosted remote AI inference serving {settings.OLLAMA_MODEL} via OpenAI protocol"
+                if settings.LLM_PROVIDER == "hosted"
+                else f"Private local open-weights model inference running {settings.OLLAMA_MODEL}"
+            )
+
+            # Find or update inference entity
+            inf_entity = db.scalars(
+                select(KnowledgeGraphEntity).where(
+                    (KnowledgeGraphEntity.entity_type.ilike("inference"))
+                    | (KnowledgeGraphEntity.name.ilike("%ollama%"))
+                    | (KnowledgeGraphEntity.name.ilike("%infospica%"))
+                )
+            ).first()
+
+            if inf_entity:
+                inf_entity.name = runtime_name
+                inf_entity.description = runtime_desc
+                inf_entity.entity_type = "Inference"
+            else:
+                inf_entity = KnowledgeGraphEntity(
+                    name=runtime_name,
+                    entity_type="Inference",
+                    description=runtime_desc,
+                )
+                db.add(inf_entity)
+            db.flush()
+
+            # Ensure Global Problem Radar exists
+            radar = db.scalars(
+                select(KnowledgeGraphEntity).where(KnowledgeGraphEntity.name == "Global Problem Radar")
+            ).first()
+            if not radar:
+                radar = KnowledgeGraphEntity(
+                    name="Global Problem Radar",
+                    entity_type="Intelligence",
+                    description="Real-world customer pain signals extracted from Reddit, Hacker News & Dev platforms",
+                )
+                db.add(radar)
+                db.flush()
+
+            # Link relationships with agent core
+            agent_core = db.scalars(
+                select(KnowledgeGraphEntity).where(KnowledgeGraphEntity.name == "Autonomous Agent Core")
+            ).first()
+
+            if agent_core and inf_entity:
+                rel = db.scalars(
+                    select(KnowledgeGraphRelationship).where(
+                        (KnowledgeGraphRelationship.source_entity_id == inf_entity.id)
+                        & (KnowledgeGraphRelationship.target_entity_id == agent_core.id)
+                    )
+                ).first()
+                if not rel:
+                    db.add(
+                        KnowledgeGraphRelationship(
+                            source_entity_id=inf_entity.id,
+                            target_entity_id=agent_core.id,
+                            relationship_type="powers reasoning of",
+                        )
+                    )
+
+            if agent_core and radar:
+                rel = db.scalars(
+                    select(KnowledgeGraphRelationship).where(
+                        (KnowledgeGraphRelationship.source_entity_id == agent_core.id)
+                        & (KnowledgeGraphRelationship.target_entity_id == radar.id)
+                    )
+                ).first()
+                if not rel:
+                    db.add(
+                        KnowledgeGraphRelationship(
+                            source_entity_id=agent_core.id,
+                            target_entity_id=radar.id,
+                            relationship_type="synthesizes signals from",
+                        )
+                    )
+
+            db.commit()
+        except Exception:
+            db.rollback()
 
         entities = db.scalars(select(KnowledgeGraphEntity).limit(50)).all()
-
         relationships = db.scalars(
-
             select(KnowledgeGraphRelationship).limit(100)
-
         ).all()
 
-    nodes = [
+    # Dynamic topological layout coordinates based on entity role
+    pos_map = {
+        "autonomous agent core": (410, 205),
+        "sqlite vector store": (630, 205),
+        "model context protocol": (200, 115),
+        "github collectors": (130, 240),
+        "arxiv research ingestion": (180, 340),
+        "global problem radar": (410, 345),
+    }
 
-        {
+    nodes = []
+    for idx, e in enumerate(entities):
+        key = e.name.strip().lower()
+        if "infospica" in key or "ollama" in key or e.entity_type.lower() == "inference":
+            x, y = 410, 70
+        elif key in pos_map:
+            x, y = pos_map[key]
+        else:
+            angle = (idx * 0.9)
+            x = int(410 + 260 * math.cos(angle))
+            y = int(210 + 130 * math.sin(angle))
 
+        nodes.append({
             "id": f"node-{e.id}",
-
             "label": e.name,
-
             "type": e.entity_type,
-
+            "description": e.description or "",
             "color": _entity_color(e.entity_type),
-
-            "x": 100 + (e.id % 5) * 120,
-
-            "y": 100 + (e.id % 3) * 110,
-
-        }
-
-        for e in entities
-
-    ]
+            "x": x,
+            "y": y,
+        })
 
     edges = [
-
         {
-
             "from": f"node-{r.source_entity_id}",
-
             "to": f"node-{r.target_entity_id}",
-
             "label": r.relationship_type,
-
         }
-
         for r in relationships
-
     ]
 
     return {"nodes": nodes, "edges": edges}
@@ -589,19 +679,18 @@ def get_kg_graph() -> Dict[str, Any]:
 def _entity_color(entity_type: str) -> str:
 
     colors = {
-
         "technology": "#00f0ff",
-
-        "framework": "#a855f7",
-
-        "model": "#10b981",
-
+        "framework": "#f472b6",
+        "model": "#38bdf8",
+        "inference": "#38bdf8",
+        "architecture": "#c084fc",
+        "protocol": "#fbbf24",
+        "ingestion": "#34d399",
+        "storage": "#60a5fa",
+        "intelligence": "#f97316",
         "concept": "#3b82f6",
-
-        "tool": "#f59e0b",
-
+        "tool": "#fbbf24",
         "paper": "#ec4899",
-
     }
 
     return colors.get(entity_type.lower(), "#6366f1")

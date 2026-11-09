@@ -25,7 +25,7 @@ const ARCHITECTURE_PRESETS = [
     icon: "🤖",
     tech_frontend: "React + Vite + TailwindCSS",
     tech_backend: "FastAPI + Pydantic v2 + Celery",
-    tech_ai: "Ollama (qwen2.5:14b) + LangGraph",
+    tech_ai: "Infospica AI (gemma-4-12b-it) + LangGraph",
     tech_db: "PostgreSQL + pgvector + Redis",
     architecture_summary:
       "Event-driven microservices architecture featuring asynchronous multi-agent coordination, Redis task queues, streaming responses via WebSockets, and pgvector semantic retrieval.",
@@ -114,7 +114,8 @@ const QUICK_STACK_OPTIONS = {
     "Python AsyncIO + WebSockets",
   ],
   ai: [
-    "Ollama (qwen2.5:14b)",
+    "Infospica AI (gemma-4-12b-it)",
+    "Local Ollama (llama3.1:8b)",
     "Claude 3.5 Sonnet API",
     "Gemini 1.5 Pro",
     "Local DeepSeek-R1",
@@ -147,7 +148,7 @@ export function ProductLab({ onNavigateToBrainstorm }) {
     architecture_summary: "",
     tech_frontend: "React + Vite + Tailwind",
     tech_backend: "FastAPI + Pydantic v2",
-    tech_ai: "Ollama (qwen2.5:14b)",
+    tech_ai: "Infospica AI (gemma-4-12b-it)",
     tech_db: "PostgreSQL + pgvector",
   })
 
@@ -262,7 +263,7 @@ export function ProductLab({ onNavigateToBrainstorm }) {
         architecture_summary: "",
         tech_frontend: "React + Vite + Tailwind",
         tech_backend: "FastAPI + Pydantic v2",
-        tech_ai: "Ollama (qwen2.5:14b)",
+        tech_ai: "Infospica AI (gemma-4-12b-it)",
         tech_db: "PostgreSQL + pgvector",
       })
       setRoadmapPhases([
@@ -301,7 +302,7 @@ services:
     environment:
       - DATABASE_URL=${hasPostgres ? "postgresql://postgres:postgres@db:5432/app" : "sqlite:///./app.db"}
       ${hasRedis ? '- REDIS_URL=redis://redis:6379/0' : ''}
-      - AI_MODEL=${bp.tech_stack?.ai_engine || "qwen2.5:14b"}
+      - AI_MODEL=${bp.tech_stack?.ai_engine || "gemma-4-12b-it"}
       - OLLAMA_HOST=http://host.docker.internal:11434
     ${hasPostgres ? 'depends_on:\n      - db' : ''}
     volumes:

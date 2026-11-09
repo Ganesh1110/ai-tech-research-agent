@@ -37,10 +37,15 @@ class Planner:
         self,
         model: Optional[str] = None,
         base_url: Optional[str] = None,
+        protocol: Optional[str] = None,
     ):
         self.model = model or settings.OLLAMA_MODEL
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
-        self.client = OllamaClient(model=self.model, base_url=self.base_url)
+        self.client = OllamaClient(
+            model=self.model,
+            base_url=self.base_url,
+            protocol=protocol or settings.LLM_PROTOCOL,
+        )
 
     def plan(
         self,

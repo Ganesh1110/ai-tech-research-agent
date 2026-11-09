@@ -442,7 +442,15 @@ export default function App() {
           {activeTab === "feasibility" && <Feasibility initialIdea={feasibilityIdea} />}
 
           {activeTab === "graph" && (
-            <KnowledgeGraph kbStatsData={kbStatsData} />
+            <KnowledgeGraph
+              kbStatsData={kbStatsData}
+              kbDocs={kbDocs}
+              healthData={healthData}
+              onNavigateToBrainstorm={(prompt) => {
+                setBrainstormPrompt(prompt)
+                navigateToTab("brainstorming")
+              }}
+            />
           )}
 
           {activeTab === "metrics" && (

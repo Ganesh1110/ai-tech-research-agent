@@ -18,7 +18,7 @@ class AgentRunRequest(BaseModel):
     enable_web_search: bool = Field(True, description="Enable live web research via Google & Bing")
     search_engine: Optional[str] = Field("all", description="Search engine to use: all, google, or bing")
     provider: Optional[str] = Field(None, description="Provider override: 'local', 'hosted', or 'custom'")
-    model: Optional[str] = Field(None, description="Model override (e.g. qwen2.5:14b or llama3.1:8b)")
+    model: Optional[str] = Field(None, description="Model override (e.g. gemma-4-12b-it or llama3.1:8b)")
     base_url: Optional[str] = Field(None, description="Ollama endpoint override")
 
 

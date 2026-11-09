@@ -103,15 +103,30 @@ class OllamaClient:
                     resp.raise_for_status()
                     self.base_url = u
 
-                    # Normalize OpenAI chat completion response for callers expecting Ollama schema
+                    # Normalize OpenAI Chat Completions for callers using the
+                    # Ollama-shaped message envelope. Some gateways attach
+                    # extra top-level metadata, so key off choices itself.
                     if is_openai and "chat/completions" in target_path:
                         try:
                             data = resp.json()
-                            if "choices" in data and "message" not in data:
-                                choices = data.get("choices") or []
-                                first_msg = choices[0].get("message", {}) if choices else {}
-                                content = first_msg.get("content") or first_msg.get("reasoning_content") or ""
-                                data["message"] = {"role": "assistant", "content": content}
+                            choices = data.get("choices") or []
+                            if choices:
+                                first_choice = choices[0] if isinstance(choices[0], dict) else {}
+                                first_msg = first_choice.get("message") or {}
+                                content = first_msg.get("content")
+                                if isinstance(content, list):
+                                    content = "".join(
+                                        part.get("text", "") if isinstance(part, dict) else str(part)
+                                        for part in content
+                                    )
+                                if not isinstance(content, str):
+                                    content = str(content) if content is not None else ""
+                                if not content:
+                                    content = first_msg.get("reasoning_content") or first_msg.get("refusal") or ""
+                                normalized_message = {"role": "assistant", "content": content}
+                                if first_msg.get("tool_calls"):
+                                    normalized_message["tool_calls"] = first_msg["tool_calls"]
+                                data["message"] = normalized_message
                                 if "created" in data and "created_at" not in data:
                                     data["created_at"] = str(data["created"])
                                 new_bytes = json.dumps(data).encode("utf-8")

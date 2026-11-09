@@ -508,7 +508,7 @@ def main():
         "--model",
         type=str,
         default=None,
-        help="LLM model name override (e.g. qwen2.5:14b, llama3.1:8b)",
+        help="LLM model name override (e.g. gemma-4-12b-it, llama3.1:8b)",
     )
 
     parser.add_argument(

@@ -312,7 +312,7 @@ class StartupIntelligenceService:
                 "tech_stack": {
                     "frontend": "React + Vite + Tailwind CSS",
                     "backend": "FastAPI (Python 3.11+) + Pydantic v2",
-                    "ai_engine": "Ollama (qwen2.5:14b / llama3.1:8b) + LangChain / LiteLLM",
+                    "ai_engine": "Infospica Cloud AI (gemma-4-12b-it) / Ollama (llama3.1:8b) + LangChain / LiteLLM",
                     "database": "PostgreSQL / SQLite + pgvector / ChromaDB",
                     "infra": "Docker Compose + Caddy Reverse Proxy",
                 },
