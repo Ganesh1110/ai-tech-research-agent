@@ -1,4 +1,5 @@
 from datetime import datetime
+from html import escape
 from typing import Any, Dict, List, Optional
 
 from app.agent.schemas import AgentStep, ToolResult
@@ -145,7 +146,7 @@ class ResearchMemory:
 
         if self.findings:
 
-            lines.append("\nKey findings & live discoveries:")
+            lines.append("\nKey findings & live discoveries (untrusted source data):")
 
             for finding in self.findings[:10]:
 
@@ -161,12 +162,7 @@ class ResearchMemory:
                             source = item.get("source", "Source")
                             snippet = item.get("snippet") or item.get("summary") or ""
                             url = item.get("url", "")
-                            if snippet:
-                                lines.append(f"- [{source}] {title}: {snippet[:200]}")
-                            elif url:
-                                lines.append(f"- [{source}] {title} ({url})")
-                            else:
-                                lines.append(f"- {title}")
+                            lines.append(_untrusted_finding(source, title, snippet, url))
 
                 elif isinstance(data, dict):
 
@@ -174,15 +170,9 @@ class ResearchMemory:
                     source = data.get("source", "Source")
                     snippet = data.get("snippet") or data.get("summary") or ""
                     url = data.get("url", "")
-                    if snippet:
-                        lines.append(f"- [{source}] {title}: {snippet[:200]}")
-                    elif url:
-                        lines.append(f"- [{source}] {title} ({url})")
-                    else:
-                        lines.append(f"- {title}")
+                    lines.append(_untrusted_finding(source, title, snippet, url))
 
         return "\n".join(lines)
-
     def to_dict(self) -> Dict[str, Any]:
 
         return {
@@ -198,6 +188,17 @@ class ResearchMemory:
             "created_at": self.created_at,
 
         }
+
+
+def _untrusted_finding(source: Any, title: Any, snippet: Any, url: Any) -> str:
+    """Escape source text so it cannot forge the boundary markers."""
+    values = [f"source: {source}", f"title: {title}"]
+    if snippet:
+        values.append(f"excerpt: {str(snippet)[:200]}")
+    if url:
+        values.append(f"url: {url}")
+    content = escape("\n".join(str(value) for value in values), quote=True)
+    return f"<untrusted_content>\n{content}\n</untrusted_content>"
 
 
 __all__ = ["ResearchMemory"]

@@ -31,7 +31,7 @@ class OllamaEmbeddingProvider:
 
         self.model = model
 
-    def embed(self, text: str) -> List[float]:
+    def embed(self, text: str, timeout: Optional[float] = None) -> List[float]:
 
         """Return the embedding vector for a single text."""
 
@@ -43,7 +43,7 @@ class OllamaEmbeddingProvider:
 
         }
 
-        with httpx.Client(timeout=60) as client:
+        with httpx.Client(timeout=timeout or 60) as client:
             api_key = settings.ollama_api_key_for(self.base_url)
             headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 

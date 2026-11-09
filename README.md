@@ -412,6 +412,8 @@ All API routes are mounted under `/api`. The FastAPI interactive docs are availa
 
 **Request:** `{ "objective": "string", "specialists": "string?", "parallel": bool }`
 
+Research agent and orchestration runs share a 120-second execution deadline across planning, specialist work, tools, and synthesis. If the deadline expires, completed findings are returned as a partial result. Scraped web and repository content is marked as untrusted source data in model prompts.
+
 ### Knowledge Base (RAG)
 
 | Method | Endpoint | Description |

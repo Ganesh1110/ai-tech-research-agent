@@ -46,6 +46,7 @@ class Planner:
         self,
         objective: str,
         tool_descriptions: str,
+        timeout: Optional[float] = None,
     ) -> ResearchPlan:
 
         prompt = PLANNING_PROMPT.format(
@@ -65,18 +66,8 @@ class Planner:
             "format": "json",
         }
 
-        import httpx
-
-        with httpx.Client(timeout=120) as client:
-
-            response = client.post(
-                f"{self.client.base_url}/api/chat",
-                json=payload,
-            )
-
-            response.raise_for_status()
-
-            data = response.json()
+        response = self.client._post("/api/chat", payload, timeout=timeout)
+        data = response.json()
 
         content = data.get("message", {}).get("content", "")
 

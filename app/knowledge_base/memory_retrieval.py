@@ -45,6 +45,8 @@ class MemoryRetriever:
 
         category: Optional[str] = None,
 
+        timeout: Optional[float] = None,
+
     ) -> str:
 
         """Return prior research context as formatted text for agent prompts."""
@@ -55,7 +57,7 @@ class MemoryRetriever:
 
         try:
 
-            query_embedding = self.embedder.embed(query)
+            query_embedding = self.embedder.embed(query, timeout=timeout)
 
         except Exception:
 

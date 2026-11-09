@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 from typing import Any, Dict, Optional
 
 import httpx
@@ -38,8 +39,12 @@ class OllamaClient:
         probe = self.probe_endpoint(self.base_url, timeout=5)
         return probe.get("models", [])
 
-    def _post(self, path: str, json_payload: Dict[str, Any]) -> httpx.Response:
+    def _post(
+        self, path: str, json_payload: Dict[str, Any], timeout: Optional[float] = None
+    ) -> httpx.Response:
         """Post to Ollama with automatic fallback between localhost and 127.0.0.1 on macOS."""
+        budget = timeout or self.timeout
+        started = time.monotonic()
         urls_to_try = [self.base_url]
         if "localhost" in self.base_url:
             urls_to_try.append(self.base_url.replace("localhost", "127.0.0.1"))
@@ -49,7 +54,10 @@ class OllamaClient:
         last_error = None
         for u in urls_to_try:
             try:
-                with httpx.Client(timeout=self.timeout) as client:
+                remaining = budget - (time.monotonic() - started)
+                if remaining <= 0:
+                    raise httpx.TimeoutException("Ollama request deadline exceeded")
+                with httpx.Client(timeout=remaining) as client:
                     api_key = settings.ollama_api_key_for(u)
                     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
                     resp = client.post(f"{u}{path}", json=json_payload, headers=headers)
