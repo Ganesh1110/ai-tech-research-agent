@@ -53,26 +53,18 @@ class Orchestrator:
     ]
 
     def __init__(
-
         self,
-
         agent: Optional[AutonomousAgent] = None,
-
         shared_memory: Optional[SharedMemory] = None,
-
         max_workers: int = 3,
-
+        model: Optional[str] = None,
+        base_url: Optional[str] = None,
     ):
-
-        self.agent = agent or AutonomousAgent()
-
+        self.agent = agent or AutonomousAgent(model=model, base_url=base_url)
         self.memory = shared_memory or SharedMemory()
-
         self.max_workers = max_workers
-
         self.validator = EvidenceValidator()
-
-        self.embedder = OllamaEmbeddingProvider()
+        self.embedder = OllamaEmbeddingProvider(base_url=base_url)
 
     # ---- task decomposition -------------------------------------------
 

@@ -17,28 +17,118 @@ class OllamaClient:
 
     def __init__(
         self,
-        base_url: str = OLLAMA_BASE_URL,
-        model: str = DEFAULT_MODEL,
+        base_url: Optional[str] = None,
+        model: Optional[str] = None,
         timeout: int = 120,
     ):
-
-        self.base_url = base_url
-        self.model = model
+        self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
+        self.model = model or settings.OLLAMA_MODEL
         self.timeout = timeout
 
     def is_available(self) -> bool:
+        probe = self.probe_endpoint(self.base_url, timeout=4)
+        if probe.get("available"):
+            if probe.get("base_url") and probe.get("base_url") != self.base_url:
+                self.base_url = probe.get("base_url")
+            return True
+        return False
 
-        try:
+    def list_models(self) -> list[str]:
+        """Fetch list of available model tags from the configured Ollama endpoint."""
+        probe = self.probe_endpoint(self.base_url, timeout=5)
+        return probe.get("models", [])
 
-            with httpx.Client(timeout=10) as client:
+    def _post(self, path: str, json_payload: Dict[str, Any]) -> httpx.Response:
+        """Post to Ollama with automatic fallback between localhost and 127.0.0.1 on macOS."""
+        urls_to_try = [self.base_url]
+        if "localhost" in self.base_url:
+            urls_to_try.append(self.base_url.replace("localhost", "127.0.0.1"))
+        elif "127.0.0.1" in self.base_url:
+            urls_to_try.append(self.base_url.replace("127.0.0.1", "localhost"))
 
-                response = client.get(f"{self.base_url}/api/tags")
+        last_error = None
+        for u in urls_to_try:
+            try:
+                with httpx.Client(timeout=self.timeout) as client:
+                    resp = client.post(f"{u}{path}", json=json_payload)
+                    resp.raise_for_status()
+                    self.base_url = u  # Persist working URL
+                    return resp
+            except Exception as e:
+                last_error = e
 
-                return response.status_code == 200
+        if last_error:
+            raise last_error
 
-        except Exception:
+    @classmethod
+    def probe_endpoint(cls, base_url: str, timeout: int = 5) -> Dict[str, Any]:
+        """Safely probe an endpoint to determine if it is online and retrieve model tags."""
+        clean_url = (base_url or "").rstrip("/")
+        if not clean_url:
+            return {
+                "available": False,
+                "base_url": "",
+                "models": [],
+                "error": "Empty endpoint URL",
+            }
 
-            return False
+        # Candidate URLs to test (crucial for macOS where localhost vs 127.0.0.1 behaves differently)
+        candidate_urls = [clean_url]
+        if "localhost" in clean_url:
+            candidate_urls.append(clean_url.replace("localhost", "127.0.0.1"))
+        elif "127.0.0.1" in clean_url:
+            candidate_urls.append(clean_url.replace("127.0.0.1", "localhost"))
+
+        last_err = None
+        for url in candidate_urls:
+            try:
+                with httpx.Client(timeout=timeout) as client:
+                    response = client.get(f"{url}/api/tags")
+                    if response.status_code == 200:
+                        data = response.json()
+                        models = [
+                            m.get("name")
+                            for m in data.get("models", [])
+                            if m.get("name")
+                        ]
+                        return {
+                            "available": True,
+                            "base_url": url,
+                            "models": models,
+                            "status_code": 200,
+                        }
+            except Exception as error:
+                last_err = error
+
+        # CLI subprocess fallback for local machine when HTTP probe fails
+        if any(h in clean_url for h in ("localhost", "127.0.0.1")):
+            try:
+                import subprocess
+                res = subprocess.run(
+                    ["ollama", "list"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                if res.returncode == 0:
+                    lines = res.stdout.strip().splitlines()
+                    models = [line.split()[0] for line in lines[1:] if line.split()]
+                    if models:
+                        return {
+                            "available": True,
+                            "base_url": "http://127.0.0.1:11434",
+                            "models": models,
+                            "status_code": 200,
+                        }
+            except Exception:
+                pass
+
+        return {
+            "available": False,
+            "base_url": clean_url,
+            "models": [],
+            "error": str(last_err) if last_err else "Unreachable",
+        }
 
     def analyze(
         self,
@@ -74,16 +164,8 @@ class OllamaClient:
             "format": "json",
         }
 
-        with httpx.Client(timeout=self.timeout) as client:
-
-            response = client.post(
-                f"{self.base_url}/api/chat",
-                json=payload,
-            )
-
-            response.raise_for_status()
-
-            data = response.json()
+        response = self._post("/api/chat", payload)
+        data = response.json()
 
         content = data.get("message", {}).get("content", "")
 
@@ -143,10 +225,8 @@ class OllamaClient:
             "format": "json",
         }
 
-        with httpx.Client(timeout=self.timeout) as client:
-            response = client.post(f"{self.base_url}/api/chat", json=payload)
-            response.raise_for_status()
-            data = response.json()
+        response = self._post("/api/chat", payload)
+        data = response.json()
 
         content = data.get("message", {}).get("content", "").strip()
         if not content:

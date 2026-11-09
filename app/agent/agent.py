@@ -61,19 +61,20 @@ class AutonomousAgent:
     def __init__(
         self,
         model: Optional[str] = None,
+        base_url: Optional[str] = None,
         max_steps: int = 5,
         metrics_collector: Optional[MetricsCollector] = None,
         enable_web_search: bool = True,
         search_engines: Optional[List[str]] = None,
     ):
-
         self.model = model or settings.OLLAMA_MODEL
+        self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
         self.max_steps = max_steps
         self.client = OllamaClient(
             model=self.model,
-            base_url=settings.OLLAMA_BASE_URL,
+            base_url=self.base_url,
         )
-        self.planner = Planner(model=self.model)
+        self.planner = Planner(model=self.model, base_url=self.base_url)
         self.tool_registry = TOOL_REGISTRY
         self.metrics = metrics_collector or MetricsCollector()
         self.enable_web_search = enable_web_search
@@ -97,17 +98,8 @@ class AutonomousAgent:
             "format": "json",
         }
 
-        with httpx.Client(timeout=120) as client:
-
-            response = client.post(
-                f"{self.client.base_url}/api/chat",
-                json=payload,
-            )
-
-            response.raise_for_status()
-
-            data = response.json()
-
+        response = self.client._post("/api/chat", payload)
+        data = response.json()
         return data.get("message", {}).get("content", "")
 
     def _parse_llm_json(

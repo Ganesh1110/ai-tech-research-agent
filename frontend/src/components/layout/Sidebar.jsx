@@ -177,11 +177,15 @@ export function Sidebar({ currentTab, onSelectTab, healthData }) {
       {/* Bottom System Status Widget */}
       <div
         className="glass-panel"
+        onClick={() => onSelectTab && onSelectTab("settings")}
+        title="Click to manage LLM runtime (Infospica Cloud vs Local System Ollama) in Settings"
         style={{
           padding: 12,
           borderRadius: "var(--radius-lg)",
           marginTop: 12,
           background: "rgba(10, 15, 28, 0.8)",
+          cursor: "pointer",
+          transition: "all 0.15s ease",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
@@ -196,10 +200,12 @@ export function Sidebar({ currentTab, onSelectTab, healthData }) {
               }}
             />
             <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--color-foreground)" }}>
-              {isOnline ? "System Online" : "System Offline"}
+              {isOnline ? (healthData?.llm_provider === "local" ? "Local Ollama" : "Infospica Cloud") : "System Offline"}
             </span>
           </div>
-          <span style={{ fontSize: 10, color: "var(--text-muted)" }}>Ollama</span>
+          <span style={{ fontSize: 10, color: "var(--text-muted)" }}>
+            {healthData?.llm_provider === "local" ? "💻 Local" : "☁️ Cloud"}
+          </span>
         </div>
         <div style={{ fontSize: 10.5, color: "var(--text-muted)", marginBottom: 8, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
           {modelName}

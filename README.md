@@ -189,16 +189,81 @@ Copy `.env.example` to `.env` and adjust as needed.
 | `GITHUB_RESULTS_PER_TOPIC` | `10` | Results per GitHub topic search |
 | `TIMEZONE` | `Asia/Kolkata` | Application timezone (scheduler + weekly briefing) |
 | `LOG_LEVEL` | `INFO` | Logging level |
-| `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama endpoint |
-| `OLLAMA_MODEL` | `llama3.1:8b` | Ollama chat model |
+| `LLM_PROVIDER` | `hosted` | Default active runtime (`hosted` for Infospica Cloud, `local` for System Ollama) |
+| `HOSTED_OLLAMA_BASE_URL` | `https://chatbot.infospica.in` | Infospica Cloud Ollama endpoint |
+| `HOSTED_OLLAMA_MODEL` | `qwen2.5:14b` | Default model on Infospica Cloud |
+| `LOCAL_OLLAMA_BASE_URL` | `http://localhost:11434` | Local machine Ollama endpoint |
+| `LOCAL_OLLAMA_MODEL` | `llama3.1:8b` | Default model on Local System Ollama |
+| `OLLAMA_BASE_URL` | `https://chatbot.infospica.in` | Active Ollama endpoint |
+| `OLLAMA_MODEL` | `qwen2.5:14b` | Active Ollama model |
 
 > **Security:** Never commit real secrets. Do not include actual `GITHUB_TOKEN` or `API_KEY` values in version control. `.env` is gitignored.
 
-### Authentication & API Key Flow
+### Dual LLM Setup: Infospica Cloud vs Local System Ollama
 
-- **Local Development (`npm run dev`)**: The Vite proxy reads `API_KEY` from the root `.env` and injects the `X-API-Key` header into `/api` calls. No manual browser configuration needed.
-- **Production Builds (`npm run build`)**: Keys are never baked into the client bundle. Enter your key once in the dashboard under **Settings > API Authentication**; it is stored in browser `localStorage` and sent with every request.
-- **Unauthorized Handling**: If the server is protected and no key is configured, an interactive alert banner appears with a direct link to the Settings tab.
+The system natively supports two concurrent Ollama profiles:
+1. **Infospica Cloud AI (`https://chatbot.infospica.in`)**: High-throughput cloud inference (e.g. `qwen2.5:14b`).
+2. **Local System Ollama (`http://localhost:11434`)**: Completely local, private, and offline inference (e.g. `llama3.1:8b`, `qwen2.5:14b`, `mistral`).
+
+You can choose your provider in three ways:
+- **In `.env`**: Set `LLM_PROVIDER=hosted` or `LLM_PROVIDER=local`.
+- **In Web Dashboard**: Under **Settings > AI Model & Runtime Setup**, view live connectivity status for both endpoints, choose models, and switch with a single click. In **Brainstorming**, toggle the runtime pill (`[☁️ Infospica]` / `[💻 Local Ollama]`) dynamically per-query!
+- **In CLI**: Pass `--provider hosted` or `--provider local`, or choose interactively at startup.
+
+---
+
+## LLM Provider Selection at Startup
+
+When you run an LLM-dependent CLI command (`--agent`, `--workflow`, `--orchestrate`, `--intelligence`, `--evaluate`, `--autonomous`, or `--report`), the app prompts you to choose the LLM provider **unless** you pass `--provider`:
+
+```bash
+# Interactive prompt (shows clean numbered menu with Infospica Cloud vs Local Ollama)
+python -m app.main --agent --objective "Research local AI agent frameworks"
+
+# Force Infospica Cloud AI
+python -m app.main --agent --objective "..." --provider hosted --model qwen2.5:14b
+
+# Force Local System Ollama
+python -m app.main --agent --objective "..." --provider local --model llama3.1:8b
+
+# Custom endpoint
+python -m app.main --agent --objective "..." --provider custom --base-url "http://custom:11434" --model "llama3.1:8b"
+```
+
+### Option 1 — Local system LLM (Ollama)
+
+If you choose **local**, the app:
+
+1. Checks that Ollama is reachable at `LOCAL_OLLAMA_BASE_URL` (`http://localhost:11434`).
+2. Discovers locally installed models via `/api/tags` and `ollama list`.
+3. Lets you pick a model from the list (e.g. `llama3.1:8b`), or keep the configured one.
+
+Make sure Ollama is running and the model is pulled before starting:
+
+```bash
+ollama serve
+ollama pull llama3.1:8b
+```
+
+Example `ollama list` output:
+
+```
+NAME                       ID              SIZE      MODIFIED     
+llama3.1:8b                46e0c10c039e    4.9 GB    2 months ago
+nomic-embed-text           ...             ...         ...
+```
+
+### Option 2 — Hosted endpoint (AWS mounted model / custom)
+
+If you choose **hosted**, the app prompts for:
+
+- **Base URL** — your AWS mounted model endpoint (e.g. `https://<aws-endpoint>.amazonaws.com`) or any OpenAI-compatible host
+- **Model name** — the model identifier served by that endpoint
+- **API key** (optional) — AWS/auth token if required
+
+These values are applied to `settings` for the current session only (not persisted to `.env`).
+
+The selection is logged at startup so you can confirm which provider is active.
 
 ---
 

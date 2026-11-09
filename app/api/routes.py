@@ -31,6 +31,9 @@ from app.api.schemas import (
     DocumentSummary,
     EvaluationResponse,
     HealthResponse,
+    LLMProfileInfo,
+    LLMStatusResponse,
+    LLMSwitchRequest,
     JobResponse,
     KbSearchRequest,
     KbSearchResponse,
@@ -162,24 +165,91 @@ WORKFLOW_MAP = {
 }
 
 
-# ---- Health ----------------------------------------------------------
+# ---- Health & LLM Runtime --------------------------------------------
 
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
-
-    client = OllamaClient(model=settings.OLLAMA_MODEL)
+    client = OllamaClient(base_url=settings.OLLAMA_BASE_URL, model=settings.OLLAMA_MODEL)
+    is_avail = client.is_available()
+    models = client.list_models() if is_avail else []
 
     return HealthResponse(
-
         status="ok",
-
-        ollama_available=client.is_available(),
-
+        ollama_available=is_avail,
         ollama_model=settings.OLLAMA_MODEL,
-
         ollama_base_url=settings.OLLAMA_BASE_URL,
-
+        llm_provider=settings.LLM_PROVIDER,
+        available_models=models,
     )
+
+
+@router.get("/llm/status", response_model=LLMStatusResponse)
+def get_llm_status() -> LLMStatusResponse:
+    """Probe both Infospica Cloud and Local System Ollama runtimes and return live status."""
+    hosted_probe = OllamaClient.probe_endpoint(settings.HOSTED_OLLAMA_BASE_URL)
+    local_probe = OllamaClient.probe_endpoint(settings.LOCAL_OLLAMA_BASE_URL)
+
+    active_client = OllamaClient(base_url=settings.OLLAMA_BASE_URL, model=settings.OLLAMA_MODEL)
+    is_active_online = active_client.is_available()
+    active_models = active_client.list_models() if is_active_online else []
+
+    hosted_info = LLMProfileInfo(
+        name="hosted",
+        label="Infospica Cloud AI",
+        base_url=settings.HOSTED_OLLAMA_BASE_URL,
+        model=settings.HOSTED_OLLAMA_MODEL,
+        available=hosted_probe.get("available", False),
+        models=hosted_probe.get("models", []),
+        error=hosted_probe.get("error"),
+    )
+
+    local_info = LLMProfileInfo(
+        name="local",
+        label="Local System Ollama",
+        base_url=settings.LOCAL_OLLAMA_BASE_URL,
+        model=settings.LOCAL_OLLAMA_MODEL,
+        available=local_probe.get("available", False),
+        models=local_probe.get("models", []),
+        error=local_probe.get("error"),
+    )
+
+    profiles = {
+        "hosted": hosted_info,
+        "local": local_info,
+    }
+
+    if settings.LLM_PROVIDER == "custom":
+        custom_probe = OllamaClient.probe_endpoint(settings.OLLAMA_BASE_URL)
+        profiles["custom"] = LLMProfileInfo(
+            name="custom",
+            label="Custom AI Endpoint",
+            base_url=settings.OLLAMA_BASE_URL,
+            model=settings.OLLAMA_MODEL,
+            available=custom_probe.get("available", False),
+            models=custom_probe.get("models", []),
+            error=custom_probe.get("error"),
+        )
+
+    return LLMStatusResponse(
+        active_provider=settings.LLM_PROVIDER,
+        active_base_url=settings.OLLAMA_BASE_URL,
+        active_model=settings.OLLAMA_MODEL,
+        is_available=is_active_online,
+        active_models=active_models,
+        profiles=profiles,
+    )
+
+
+@router.post("/llm/switch", response_model=LLMStatusResponse)
+def switch_llm_profile(request: LLMSwitchRequest) -> LLMStatusResponse:
+    """Switch active runtime profile between Infospica Hosted and Local System Ollama."""
+    settings.set_llm_profile(
+        provider=request.provider,
+        base_url=request.base_url,
+        model=request.model,
+        api_key=request.api_key,
+    )
+    return get_llm_status()
 
 
 # ---- Knowledge Graph -----------------------------------------------------
@@ -1108,14 +1178,35 @@ def _metric_model_to_dict(metric) -> Dict[str, Any]:
 
 @router.post("/agent/run", response_model=AgentRunResponse)
 def run_agent(request: AgentRunRequest) -> AgentRunResponse:
-
     engines = (
         ["google", "bing"]
         if not request.search_engine or request.search_engine in ("all", "both")
         else [request.search_engine]
     )
 
+    # Determine runtime endpoint & model
+    target_provider = request.provider or settings.LLM_PROVIDER
+    if request.base_url:
+        target_base = request.base_url
+    elif target_provider == "hosted":
+        target_base = settings.HOSTED_OLLAMA_BASE_URL
+    elif target_provider == "local":
+        target_base = settings.LOCAL_OLLAMA_BASE_URL
+    else:
+        target_base = settings.OLLAMA_BASE_URL
+
+    if request.model:
+        target_model = request.model
+    elif target_provider == "hosted":
+        target_model = settings.HOSTED_OLLAMA_MODEL
+    elif target_provider == "local":
+        target_model = settings.LOCAL_OLLAMA_MODEL
+    else:
+        target_model = settings.OLLAMA_MODEL
+
     agent = AutonomousAgent(
+        model=target_model,
+        base_url=target_base,
         enable_web_search=request.enable_web_search,
         search_engines=engines,
     )
@@ -1129,27 +1220,19 @@ def run_agent(request: AgentRunRequest) -> AgentRunResponse:
     sources = list(result.sources or [])
 
     return AgentRunResponse(
-
         objective=result.objective,
-
         status=result.status.value,
-
         total_steps=result.total_steps,
-
         sources=len(sources),
-
         final_answer=result.final_answer or "",
-
         completed_at=result.completed_at,
-
         source_items=sources,
-
         search_queries=getattr(result, "search_queries", []),
-
         search_activity=getattr(result, "search_activity", []),
-
         suggested_followups=getattr(result, "suggested_followups", []),
-
+        model_used=target_model,
+        provider_used=target_provider,
+        base_url_used=target_base,
     )
 
 
@@ -1239,12 +1322,37 @@ def run_orchestrate(request: OrchestrateRunRequest) -> OrchestrateRunResponse:
         else [request.search_engine]
     )
 
+    target_provider = request.provider or settings.LLM_PROVIDER
+    if request.base_url:
+        target_base = request.base_url
+    elif target_provider == "hosted":
+        target_base = settings.HOSTED_OLLAMA_BASE_URL
+    elif target_provider == "local":
+        target_base = settings.LOCAL_OLLAMA_BASE_URL
+    else:
+        target_base = settings.OLLAMA_BASE_URL
+
+    if request.model:
+        target_model = request.model
+    elif target_provider == "hosted":
+        target_model = settings.HOSTED_OLLAMA_MODEL
+    elif target_provider == "local":
+        target_model = settings.LOCAL_OLLAMA_MODEL
+    else:
+        target_model = settings.OLLAMA_MODEL
+
     agent = AutonomousAgent(
+        model=target_model,
+        base_url=target_base,
         enable_web_search=request.enable_web_search,
         search_engines=engines,
     )
 
-    orchestrator = Orchestrator(agent=agent)
+    orchestrator = Orchestrator(
+        agent=agent,
+        model=target_model,
+        base_url=target_base,
+    )
 
     result = orchestrator.run(
 

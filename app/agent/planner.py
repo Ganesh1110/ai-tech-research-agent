@@ -33,10 +33,14 @@ IMPORTANT: Return ONLY valid JSON. No markdown, no code blocks, no explanatory t
 
 class Planner:
 
-    def __init__(self, model: Optional[str] = None):
-
+    def __init__(
+        self,
+        model: Optional[str] = None,
+        base_url: Optional[str] = None,
+    ):
         self.model = model or settings.OLLAMA_MODEL
-        self.client = OllamaClient(model=self.model)
+        self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
+        self.client = OllamaClient(model=self.model, base_url=self.base_url)
 
     def plan(
         self,

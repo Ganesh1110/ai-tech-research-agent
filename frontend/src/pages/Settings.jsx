@@ -1,6 +1,26 @@
-import React, { useState } from "react"
-import { SettingsIcon, CheckCircleIcon, PlayIcon, SquareIcon, RefreshIcon, ShieldCheckIcon } from "../components/common/Icons"
-import { runAgent, runWorkflow, runOrchestrate, runEvaluate, getStoredApiKey, setStoredApiKey } from "../services/api"
+import React, { useState, useEffect } from "react"
+import {
+  SettingsIcon,
+  CheckCircleIcon,
+  PlayIcon,
+  SquareIcon,
+  RefreshIcon,
+  ShieldCheckIcon,
+  BrainIcon,
+  GlobeIcon,
+  CubeIcon,
+  BoltIcon,
+} from "../components/common/Icons"
+import {
+  runAgent,
+  runWorkflow,
+  runOrchestrate,
+  runEvaluate,
+  getStoredApiKey,
+  setStoredApiKey,
+  getLLMStatus,
+  switchLLMProfile,
+} from "../services/api"
 
 export function Settings({
   healthData,
@@ -15,6 +35,57 @@ export function Settings({
 
   const [apiKeyInput, setApiKeyInput] = useState(getStoredApiKey())
   const [authMsg, setAuthMsg] = useState("")
+
+  // Dual LLM Provider state
+  const [llmStatus, setLlmStatus] = useState(null)
+  const [isSwitchingLlm, setIsSwitchingLlm] = useState(false)
+  const [llmMsg, setLlmMsg] = useState("")
+  const [selectedHostedModel, setSelectedHostedModel] = useState("qwen2.5:14b")
+  const [selectedLocalModel, setSelectedLocalModel] = useState("llama3.1:8b")
+  const [customBaseUrl, setCustomBaseUrl] = useState("")
+  const [customModel, setCustomModel] = useState("")
+
+  const refreshLLMInfo = async () => {
+    try {
+      const res = await getLLMStatus()
+      if (res) {
+        setLlmStatus(res)
+        if (res.profiles?.hosted?.model) setSelectedHostedModel(res.profiles.hosted.model)
+        if (res.profiles?.local?.model) setSelectedLocalModel(res.profiles.local.model)
+      }
+    } catch (e) {
+      console.warn("Failed to query LLM status:", e)
+    }
+  }
+
+  useEffect(() => {
+    refreshLLMInfo()
+  }, [])
+
+  async function handleSwitchProvider(provider, modelOverride, baseOverride) {
+    setIsSwitchingLlm(true)
+    setLlmMsg("")
+    try {
+      const updated = await switchLLMProfile({
+        provider,
+        model: modelOverride,
+        baseUrl: baseOverride,
+      })
+      setLlmStatus(updated)
+      setLlmMsg(`Active AI provider changed to ${provider === "hosted" ? "Infospica Cloud" : provider === "local" ? "Local System Ollama" : "Custom Endpoint"} (${updated.active_model})`)
+      if (onRefreshHealth) onRefreshHealth()
+      setTimeout(() => setLlmMsg(""), 6000)
+    } catch (err) {
+      const errStr = err.message || String(err)
+      if (errStr.toLowerCase().includes("not found") || errStr.includes("404")) {
+        setLlmMsg("Backend server needs a restart to register the new /api/llm/switch route. Please restart your backend server: uvicorn app.api.server:app --reload")
+      } else {
+        setLlmMsg(`Failed to switch provider: ${errStr}`)
+      }
+    } finally {
+      setIsSwitchingLlm(false)
+    }
+  }
 
   function handleSaveApiKey(e) {
     e.preventDefault()
@@ -173,45 +244,336 @@ export function Settings({
             </div>
           </div>
 
-          {/* Backend & Ollama Diagnostics */}
+          {/* AI LLM Runtime & Dual Provider Configuration */}
           <div className="glass-panel" style={{ padding: "24px" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
               <div>
-                <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-bright)" }}>
-                  Inference & Backend Health
+                <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-bright)", display: "flex", alignItems: "center", gap: 8 }}>
+                  <BrainIcon size={18} color="#a855f7" />
+                  <span>AI Model & Runtime Setup</span>
                 </h3>
                 <p style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>
-                  FastAPI service and local Ollama model runtime diagnostics
+                  Switch between Infospica Cloud AI and your local system's Ollama runtime anytime.
                 </p>
               </div>
 
-              <button onClick={onRefreshHealth} className="btn-secondary" style={{ padding: "6px 12px", fontSize: 12 }}>
-                <RefreshIcon size={13} />
-                <span>Probe Health</span>
-              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                {llmMsg && (
+                  <span style={{ fontSize: 12, color: "#10b981", fontWeight: 600 }}>
+                    {llmMsg}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    refreshLLMInfo()
+                    if (onRefreshHealth) onRefreshHealth()
+                  }}
+                  className="btn-secondary"
+                  style={{ padding: "6px 12px", fontSize: 12 }}
+                >
+                  <RefreshIcon size={13} />
+                  <span>Probe Endpoints</span>
+                </button>
+              </div>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
-              <div style={{ background: "rgba(255, 255, 255, 0.02)", padding: "12px 16px", borderRadius: 10, border: "1px solid var(--border-subtle)" }}>
-                <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Ollama Model</div>
-                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-bright)", marginTop: 2 }}>
-                  {healthData?.ollama_model || "qwen2.5:14b"}
+            {/* Active Provider Banner */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "12px 16px",
+                borderRadius: 10,
+                background: "rgba(124, 58, 237, 0.12)",
+                border: "1px solid rgba(124, 58, 237, 0.3)",
+                marginBottom: 20,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ fontSize: 18 }}>
+                  {llmStatus?.active_provider === "hosted" ? "☁️" : llmStatus?.active_provider === "local" ? "💻" : "⚙️"}
+                </span>
+                <div>
+                  <div style={{ fontSize: 11, color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.5px" }}>
+                    Currently Active AI Runtime
+                  </div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "#f8fafc", marginTop: 1 }}>
+                    {llmStatus?.active_provider === "hosted"
+                      ? "Infospica Cloud AI (Remote Endpoint)"
+                      : llmStatus?.active_provider === "local"
+                      ? "Local System Ollama (localhost:11434)"
+                      : "Custom AI Endpoint"}
+                    {" — "}
+                    <span style={{ color: "#38bdf8" }}>
+                      {llmStatus?.active_model || healthData?.ollama_model || "qwen2.5:14b"}
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              <div style={{ background: "rgba(255, 255, 255, 0.02)", padding: "12px 16px", borderRadius: 10, border: "1px solid var(--border-subtle)" }}>
-                <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Ollama Endpoint</div>
-                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-bright)", marginTop: 2 }}>
-                  {healthData?.ollama_base_url || "http://localhost:11434"}
-                </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: "50%",
+                    background: (llmStatus?.is_available ?? healthData?.ollama_available) ? "#10b981" : "#ef4444",
+                    boxShadow: (llmStatus?.is_available ?? healthData?.ollama_available) ? "0 0 8px #10b981" : "0 0 8px #ef4444",
+                  }}
+                />
+                <span style={{ fontSize: 12, fontWeight: 600, color: (llmStatus?.is_available ?? healthData?.ollama_available) ? "#10b981" : "#ef4444" }}>
+                  {(llmStatus?.is_available ?? healthData?.ollama_available) ? "Online & Serving" : "Offline"}
+                </span>
               </div>
+            </div>
 
-              <div style={{ background: "rgba(255, 255, 255, 0.02)", padding: "12px 16px", borderRadius: 10, border: "1px solid var(--border-subtle)" }}>
-                <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Ollama Status</div>
-                <div style={{ fontSize: 14, fontWeight: 600, color: healthData?.ollama_available ? "var(--accent-emerald)" : "var(--accent-rose)", marginTop: 2 }}>
-                  {healthData?.ollama_available ? "Available (Online)" : "Offline"}
-                </div>
-              </div>
+            {/* Dual Provider Setup Cards */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16 }}>
+              {/* Option 1: Infospica Cloud AI */}
+              {(() => {
+                const profile = llmStatus?.profiles?.hosted
+                const isCurrent = llmStatus?.active_provider === "hosted"
+                const isOnline = profile?.available ?? false
+                const rawModels = profile?.models && profile.models.length > 0 ? profile.models : [profile?.model || "qwen2.5:14b"]
+                const models = rawModels.filter((m) => !m.toLowerCase().includes("embed"))
+
+                return (
+                  <div
+                    style={{
+                      background: isCurrent ? "rgba(30, 41, 59, 0.7)" : "rgba(15, 23, 42, 0.6)",
+                      border: isCurrent ? "2px solid #7c3aed" : "1px solid var(--border-subtle)",
+                      borderRadius: 12,
+                      padding: "18px",
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "space-between",
+                      gap: 14,
+                      position: "relative",
+                      transition: "all 0.2s ease",
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 8 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span style={{ fontSize: 20 }}>☁️</span>
+                          <div>
+                            <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--text-bright)" }}>
+                              Infospica Cloud AI
+                            </div>
+                            <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
+                              {profile?.base_url || "https://chatbot.infospica.in"}
+                            </div>
+                          </div>
+                        </div>
+
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 600,
+                            padding: "3px 8px",
+                            borderRadius: 6,
+                            background: isOnline ? "rgba(16, 185, 129, 0.15)" : "rgba(239, 68, 68, 0.15)",
+                            color: isOnline ? "#10b981" : "#ef4444",
+                            border: `1px solid ${isOnline ? "rgba(16, 185, 129, 0.3)" : "rgba(239, 68, 68, 0.3)"}`,
+                          }}
+                        >
+                          {isOnline ? "● Reachable" : "● Unreachable"}
+                        </span>
+                      </div>
+
+                      <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12, lineHeight: 1.4 }}>
+                        Hosted remote Ollama server with high-throughput inference models preloaded.
+                      </p>
+
+                      <div style={{ marginBottom: 10 }}>
+                        <label style={{ fontSize: 11, color: "var(--text-dim)", fontWeight: 600, display: "block", marginBottom: 4 }}>
+                          Select Cloud Model:
+                        </label>
+                        <select
+                          value={selectedHostedModel}
+                          onChange={(e) => setSelectedHostedModel(e.target.value)}
+                          style={{
+                            width: "100%",
+                            padding: "8px 10px",
+                            background: "var(--bg-secondary)",
+                            border: "1px solid var(--border-subtle)",
+                            borderRadius: 6,
+                            color: "var(--text-primary)",
+                            fontSize: 12.5,
+                          }}
+                        >
+                          {models.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isSwitchingLlm || isCurrent}
+                      onClick={() => handleSwitchProvider("hosted", selectedHostedModel, profile?.base_url)}
+                      style={{
+                        padding: "8px 16px",
+                        borderRadius: 8,
+                        background: isCurrent ? "rgba(124, 58, 237, 0.25)" : "linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)",
+                        border: isCurrent ? "1px solid #7c3aed" : "none",
+                        color: isCurrent ? "#a78bfa" : "#ffffff",
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        cursor: isCurrent ? "default" : "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 6,
+                      }}
+                    >
+                      {isCurrent ? (
+                        <>
+                          <CheckCircleIcon size={14} color="#a78bfa" />
+                          <span>Active Provider</span>
+                        </>
+                      ) : (
+                        <span>Use Infospica Cloud</span>
+                      )}
+                    </button>
+                  </div>
+                )
+              })()}
+
+              {/* Option 2: Local System Ollama */}
+              {(() => {
+                const profile = llmStatus?.profiles?.local
+                const isCurrent = llmStatus?.active_provider === "local"
+                const isOnline = profile?.available ?? false
+                const rawModels = profile?.models && profile.models.length > 0 ? profile.models : [profile?.model || "llama3.1:8b"]
+                const models = rawModels.filter((m) => !m.toLowerCase().includes("embed"))
+
+                return (
+                  <div
+                    style={{
+                      background: isCurrent ? "rgba(30, 41, 59, 0.7)" : "rgba(15, 23, 42, 0.6)",
+                      border: isCurrent ? "2px solid #10b981" : "1px solid var(--border-subtle)",
+                      borderRadius: 12,
+                      padding: "18px",
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "space-between",
+                      gap: 14,
+                      position: "relative",
+                      transition: "all 0.2s ease",
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 8 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span style={{ fontSize: 20 }}>💻</span>
+                          <div>
+                            <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--text-bright)" }}>
+                              Local System Ollama
+                            </div>
+                            <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
+                              {profile?.base_url || "http://127.0.0.1:11434"}
+                            </div>
+                          </div>
+                        </div>
+
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 600,
+                            padding: "3px 8px",
+                            borderRadius: 6,
+                            background: isOnline ? "rgba(16, 185, 129, 0.15)" : "rgba(239, 68, 68, 0.15)",
+                            color: isOnline ? "#10b981" : "#ef4444",
+                            border: `1px solid ${isOnline ? "rgba(16, 185, 129, 0.3)" : "rgba(239, 68, 68, 0.3)"}`,
+                          }}
+                        >
+                          {isOnline ? "● Running Locally" : "● Not Detected"}
+                        </span>
+                      </div>
+
+                      <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12, lineHeight: 1.4 }}>
+                        Runs private inference locally on your machine with zero internet data transfer.
+                      </p>
+
+                      {!isOnline && (
+                        <div
+                          style={{
+                            padding: "8px 10px",
+                            borderRadius: 6,
+                            background: "rgba(245, 158, 11, 0.1)",
+                            border: "1px solid rgba(245, 158, 11, 0.25)",
+                            fontSize: 11.5,
+                            color: "#fbbf24",
+                            marginBottom: 10,
+                          }}
+                        >
+                          Tip: Run <code style={{ color: "#ffffff", background: "rgba(0,0,0,0.3)", padding: "1px 4px", borderRadius: 4 }}>ollama serve</code> in terminal to start your local Ollama.
+                        </div>
+                      )}
+
+                      <div style={{ marginBottom: 10 }}>
+                        <label style={{ fontSize: 11, color: "var(--text-dim)", fontWeight: 600, display: "block", marginBottom: 4 }}>
+                          Select Local Model:
+                        </label>
+                        <select
+                          value={selectedLocalModel}
+                          onChange={(e) => setSelectedLocalModel(e.target.value)}
+                          style={{
+                            width: "100%",
+                            padding: "8px 10px",
+                            background: "var(--bg-secondary)",
+                            border: "1px solid var(--border-subtle)",
+                            borderRadius: 6,
+                            color: "var(--text-primary)",
+                            fontSize: 12.5,
+                          }}
+                        >
+                          {models.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isSwitchingLlm || isCurrent}
+                      onClick={() => handleSwitchProvider("local", selectedLocalModel, profile?.base_url)}
+                      style={{
+                        padding: "8px 16px",
+                        borderRadius: 8,
+                        background: isCurrent ? "rgba(16, 185, 129, 0.2)" : "linear-gradient(135deg, #10b981 0%, #059669 100%)",
+                        border: isCurrent ? "1px solid #10b981" : "none",
+                        color: isCurrent ? "#34d399" : "#ffffff",
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        cursor: isCurrent ? "default" : "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 6,
+                      }}
+                    >
+                      {isCurrent ? (
+                        <>
+                          <CheckCircleIcon size={14} color="#34d399" />
+                          <span>Active Provider</span>
+                        </>
+                      ) : (
+                        <span>Use Local Ollama</span>
+                      )}
+                    </button>
+                  </div>
+                )
+              })()}
             </div>
           </div>
 

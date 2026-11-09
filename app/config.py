@@ -29,15 +29,53 @@ class Settings:
 
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
-    OLLAMA_BASE_URL = os.getenv(
-        "OLLAMA_BASE_URL",
-        "http://localhost:11434",
+    # LLM Profiles (Infospica Cloud vs Local System Ollama)
+    HOSTED_OLLAMA_BASE_URL = os.getenv(
+        "HOSTED_OLLAMA_BASE_URL",
+        "https://chatbot.infospica.in",
+    )
+    HOSTED_OLLAMA_MODEL = os.getenv(
+        "HOSTED_OLLAMA_MODEL",
+        "qwen2.5:14b",
     )
 
-    OLLAMA_MODEL = os.getenv(
-        "OLLAMA_MODEL",
+    LOCAL_OLLAMA_BASE_URL = os.getenv(
+        "LOCAL_OLLAMA_BASE_URL",
+        "http://127.0.0.1:11434",
+    )
+    LOCAL_OLLAMA_MODEL = os.getenv(
+        "LOCAL_OLLAMA_MODEL",
         "llama3.1:8b",
     )
+
+    # Active Provider: "hosted" | "local" | "custom"
+    # Auto-detected from OLLAMA_BASE_URL if LLM_PROVIDER is not explicitly specified
+    _raw_base = os.getenv("OLLAMA_BASE_URL", "")
+    _explicit_provider = os.getenv("LLM_PROVIDER", "").strip().lower()
+
+    if _explicit_provider in ("hosted", "local", "custom"):
+        LLM_PROVIDER = _explicit_provider
+    elif "infospica" in _raw_base.lower():
+        LLM_PROVIDER = "hosted"
+    elif _raw_base and _raw_base not in ("http://localhost:11434", "http://127.0.0.1:11434"):
+        LLM_PROVIDER = "custom"
+    else:
+        # Default to hosted if infospica is in standard env, otherwise local
+        LLM_PROVIDER = "hosted" if "infospica" in HOSTED_OLLAMA_BASE_URL.lower() and _raw_base != "http://localhost:11434" else "local"
+
+    # Default Base URL and Model based on selected provider
+    if LLM_PROVIDER == "hosted":
+        _default_base = HOSTED_OLLAMA_BASE_URL
+        _default_model = HOSTED_OLLAMA_MODEL
+    elif LLM_PROVIDER == "local":
+        _default_base = LOCAL_OLLAMA_BASE_URL
+        _default_model = LOCAL_OLLAMA_MODEL
+    else:
+        _default_base = HOSTED_OLLAMA_BASE_URL
+        _default_model = HOSTED_OLLAMA_MODEL
+
+    OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", _default_base).rstrip("/")
+    OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", _default_model)
 
     API_KEY = os.getenv("API_KEY", "")
 
@@ -60,6 +98,39 @@ class Settings:
     SERPAPI_API_KEY = os.getenv("SERPAPI_API_KEY", "")
     ENABLE_WEB_SEARCH = os.getenv("ENABLE_WEB_SEARCH", "true").lower() in ("true", "1", "yes")
     DEFAULT_SEARCH_ENGINES = os.getenv("DEFAULT_SEARCH_ENGINES", "google,bing")
+
+    def set_llm_profile(
+        self,
+        provider: str,
+        base_url: str | None = None,
+        model: str | None = None,
+        api_key: str | None = None,
+    ) -> dict:
+        """Switch active LLM runtime profile dynamically."""
+        provider_norm = provider.lower().strip()
+        if provider_norm == "local":
+            self.LLM_PROVIDER = "local"
+            self.OLLAMA_BASE_URL = (base_url or self.LOCAL_OLLAMA_BASE_URL).rstrip("/")
+            self.OLLAMA_MODEL = model or self.LOCAL_OLLAMA_MODEL
+        elif provider_norm == "hosted":
+            self.LLM_PROVIDER = "hosted"
+            self.OLLAMA_BASE_URL = (base_url or self.HOSTED_OLLAMA_BASE_URL).rstrip("/")
+            self.OLLAMA_MODEL = model or self.HOSTED_OLLAMA_MODEL
+        else:
+            self.LLM_PROVIDER = "custom"
+            if base_url:
+                self.OLLAMA_BASE_URL = base_url.rstrip("/")
+            if model:
+                self.OLLAMA_MODEL = model
+
+        if api_key is not None:
+            self.API_KEY = api_key
+
+        return {
+            "provider": self.LLM_PROVIDER,
+            "base_url": self.OLLAMA_BASE_URL,
+            "model": self.OLLAMA_MODEL,
+        }
 
 
 settings = Settings()

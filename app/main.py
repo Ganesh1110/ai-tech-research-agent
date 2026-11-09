@@ -1,5 +1,7 @@
 import argparse
 import logging
+import subprocess
+import sys
 
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -61,6 +63,156 @@ logging.basicConfig(
 )
 
 logger = logging.getLogger(__name__)
+
+
+def list_ollama_models(base_url: str | None = None) -> list[str]:
+    """Return available Ollama models via HTTP /api/tags or local `ollama list` CLI."""
+    target_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
+    import httpx
+
+    try:
+        with httpx.Client(timeout=4) as client:
+            res = client.get(f"{target_url}/api/tags")
+            if res.status_code == 200:
+                data = res.json()
+                models = [m.get("name") for m in data.get("models", []) if m.get("name")]
+                if models:
+                    return models
+    except Exception:
+        pass
+
+    # Fallback to local ollama CLI if probing localhost
+    if "localhost" in target_url or "127.0.0.1" in target_url:
+        try:
+            result = subprocess.run(
+                ["ollama", "list"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if result.returncode == 0:
+                lines = result.stdout.strip().splitlines()
+                if len(lines) > 1:
+                    return [p.split()[0] for p in lines[1:] if p.split()]
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+            pass
+
+    return []
+
+
+def ollama_is_available(base_url: str | None = None) -> bool:
+    """Check whether target Ollama server is reachable."""
+    import httpx
+
+    target_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
+    try:
+        with httpx.Client(timeout=4) as client:
+            response = client.get(f"{target_url}/api/tags")
+            return response.status_code == 200
+    except Exception:
+        return False
+
+
+def select_llm_provider(
+    provider: str | None = None,
+    model: str | None = None,
+    base_url: str | None = None,
+) -> str:
+    """Choose or configure the active LLM provider (Infospica Cloud vs Local System Ollama).
+
+    Returns the chosen provider ("hosted", "local", or "custom").
+    Updates ``settings`` in place.
+    """
+    if provider is None and not (model or base_url) and sys.stdin.isatty():
+        print("\n=======================================================")
+        print("         AI Tech Research Agent — LLM Runtime          ")
+        print("=======================================================")
+        print(f"  1. [Cloud]  Infospica Hosted AI ({settings.HOSTED_OLLAMA_BASE_URL})")
+        print(f"              Default Model: {settings.HOSTED_OLLAMA_MODEL}")
+        print(f"  2. [Local]  System Ollama ({settings.LOCAL_OLLAMA_BASE_URL})")
+        print(f"              Default Model: {settings.LOCAL_OLLAMA_MODEL}")
+        print(f"  3. [Custom] Custom Ollama / Cloud endpoint")
+        print("-------------------------------------------------------")
+        curr_key = "1" if settings.LLM_PROVIDER == "hosted" else "2"
+        choice = input(f"Choose LLM Runtime [1/2/3, Enter for {curr_key}]: ").strip() or curr_key
+        if choice == "1":
+            provider = "hosted"
+        elif choice == "2":
+            provider = "local"
+        elif choice == "3":
+            provider = "custom"
+        else:
+            provider = settings.LLM_PROVIDER
+
+    chosen = (provider or settings.LLM_PROVIDER or "hosted").lower()
+
+    if chosen == "local":
+        target_base = (base_url or settings.LOCAL_OLLAMA_BASE_URL).rstrip("/")
+        target_model = model or settings.LOCAL_OLLAMA_MODEL
+
+        is_avail = ollama_is_available(target_base)
+        if not is_avail:
+            print(
+                f"\n[WARN] Local Ollama not reachable at {target_base}.\n"
+                "       Make sure Ollama is running (`ollama serve`)."
+            )
+        else:
+            models = list_ollama_models(target_base)
+            if models and sys.stdin.isatty() and not model:
+                print(f"\nAvailable Local Ollama models ({target_base}):")
+                for idx, m in enumerate(models, 1):
+                    marker = " (default)" if m == target_model else ""
+                    print(f"  {idx}. {m}{marker}")
+                sel = input(f"Select model [1-{len(models)}] or press Enter to keep {target_model}: ").strip()
+                if sel and sel.isdigit() and 1 <= int(sel) <= len(models):
+                    target_model = models[int(sel) - 1]
+
+        settings.set_llm_profile("local", base_url=target_base, model=target_model)
+        print(f"[OK] Configured Local System Ollama (base: {target_base}, model: {target_model})")
+        return "local"
+
+    if chosen == "hosted":
+        target_base = (base_url or settings.HOSTED_OLLAMA_BASE_URL).rstrip("/")
+        target_model = model or settings.HOSTED_OLLAMA_MODEL
+
+        is_avail = ollama_is_available(target_base)
+        if is_avail:
+            models = list_ollama_models(target_base)
+            if models and sys.stdin.isatty() and not model:
+                print(f"\nAvailable Infospica Cloud models ({target_base}):")
+                for idx, m in enumerate(models, 1):
+                    marker = " (default)" if m == target_model else ""
+                    print(f"  {idx}. {m}{marker}")
+                sel = input(f"Select model [1-{len(models)}] or press Enter to keep {target_model}: ").strip()
+                if sel and sel.isdigit() and 1 <= int(sel) <= len(models):
+                    target_model = models[int(sel) - 1]
+        else:
+            print(f"[WARN] Infospica Cloud endpoint not responding at {target_base}. Will retry during execution.")
+
+        settings.set_llm_profile("hosted", base_url=target_base, model=target_model)
+        print(f"[OK] Configured Infospica Cloud AI (base: {target_base}, model: {target_model})")
+        return "hosted"
+
+    # Custom endpoint flow
+    print("\n=== Custom LLM Endpoint ===")
+    custom_base = base_url or (input(f"Base URL [{settings.OLLAMA_BASE_URL}]: ").strip() or settings.OLLAMA_BASE_URL)
+    custom_model = model or (input(f"Model name [{settings.OLLAMA_MODEL}]: ").strip() or settings.OLLAMA_MODEL)
+    custom_api_key = input("API key (optional, leave empty for none): ").strip() if sys.stdin.isatty() else None
+
+    settings.set_llm_profile("custom", base_url=custom_base, model=custom_model, api_key=custom_api_key)
+    print(f"[OK] Custom LLM configured (base: {custom_base}, model: {custom_model})")
+    return "custom"
+
+
+LLM_REQUIRED_COMMANDS = {
+    "agent",
+    "workflow",
+    "orchestrate",
+    "intelligence",
+    "evaluate",
+    "autonomous",
+    "report",
+}
 
 
 def run_collection():
@@ -340,7 +492,30 @@ def main():
     parser.add_argument(
         "--kb-stats",
         action="store_true",
-        help="Show knowledge base statistics"
+        help="Show knowledge base statistics",
+    )
+
+    parser.add_argument(
+        "--provider",
+        type=str,
+        choices=["local", "hosted", "custom"],
+        default=None,
+        help="LLM provider: 'hosted' (Infospica Cloud AI) or 'local' (System Ollama) or 'custom'. "
+        "Prompts interactively if omitted.",
+    )
+
+    parser.add_argument(
+        "--model",
+        type=str,
+        default=None,
+        help="LLM model name override (e.g. qwen2.5:14b, llama3.1:8b)",
+    )
+
+    parser.add_argument(
+        "--base-url",
+        type=str,
+        default=None,
+        help="LLM base URL override (e.g. https://chatbot.infospica.in or http://localhost:11434)",
     )
 
     parser.add_argument(
@@ -352,6 +527,25 @@ def main():
     args = parser.parse_args()
 
     create_tables()
+
+    # ---- LLM provider selection (local Ollama vs hosted endpoint) ----
+    active_llm_command = any(
+        getattr(args, cmd, False)
+        for cmd in LLM_REQUIRED_COMMANDS
+    )
+
+    if active_llm_command or args.provider or args.model or args.base_url:
+        selected = select_llm_provider(
+            provider=args.provider,
+            model=args.model,
+            base_url=args.base_url,
+        )
+        logger.info(
+            "LLM provider active: %s (model=%s, base=%s)",
+            selected,
+            settings.OLLAMA_MODEL,
+            settings.OLLAMA_BASE_URL,
+        )
 
     if args.once:
 

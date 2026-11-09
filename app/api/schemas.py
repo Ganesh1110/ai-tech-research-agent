@@ -16,6 +16,9 @@ class AgentRunRequest(BaseModel):
     objective: str = Field(..., description="Research objective")
     enable_web_search: bool = Field(True, description="Enable live web research via Google & Bing")
     search_engine: Optional[str] = Field("all", description="Search engine to use: all, google, or bing")
+    provider: Optional[str] = Field(None, description="Provider override: 'local', 'hosted', or 'custom'")
+    model: Optional[str] = Field(None, description="Model override (e.g. qwen2.5:14b or llama3.1:8b)")
+    base_url: Optional[str] = Field(None, description="Ollama endpoint override")
 
 
 class AgentRunResponse(BaseModel):
@@ -29,6 +32,9 @@ class AgentRunResponse(BaseModel):
     search_queries: Optional[List[str]] = None
     search_activity: Optional[List[Dict[str, Any]]] = None
     suggested_followups: Optional[List[str]] = None
+    model_used: Optional[str] = None
+    provider_used: Optional[str] = None
+    base_url_used: Optional[str] = None
 
 
 # ---- Workflow --------------------------------------------------------
@@ -60,6 +66,9 @@ class OrchestrateRunRequest(BaseModel):
     parallel: bool = True
     enable_web_search: bool = Field(True, description="Enable live web research via Google & Bing")
     search_engine: Optional[str] = Field("all", description="Search engine to use: all, google, or bing")
+    provider: Optional[str] = Field(None, description="'local', 'hosted', or 'custom'")
+    model: Optional[str] = Field(None, description="Model override")
+    base_url: Optional[str] = Field(None, description="Base URL override")
 
 
 class OrchestrateRunResponse(BaseModel):
@@ -233,6 +242,36 @@ class HealthResponse(BaseModel):
     ollama_available: bool
     ollama_model: str
     ollama_base_url: str
+    llm_provider: Optional[str] = None
+    available_models: Optional[List[str]] = None
+
+
+# ---- LLM Profiles & Runtime Management --------------------------------
+
+class LLMProfileInfo(BaseModel):
+    name: str  # "hosted" | "local" | "custom"
+    label: str
+    base_url: str
+    model: str
+    available: bool
+    models: List[str] = Field(default_factory=list)
+    error: Optional[str] = None
+
+
+class LLMStatusResponse(BaseModel):
+    active_provider: str
+    active_base_url: str
+    active_model: str
+    is_available: bool
+    active_models: List[str] = Field(default_factory=list)
+    profiles: Dict[str, LLMProfileInfo]
+
+
+class LLMSwitchRequest(BaseModel):
+    provider: str = Field(..., description="'hosted', 'local', or 'custom'")
+    model: Optional[str] = None
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
 
 
 # ---- Autonomous ------------------------------------------------------

@@ -67,6 +67,24 @@ export async function health() {
   return apiFetch("/health")
 }
 
+// LLM Runtime & Provider Management (Infospica Cloud vs Local System Ollama)
+export async function getLLMStatus() {
+  return apiFetch("/llm/status")
+}
+
+export async function switchLLMProfile({ provider, model, baseUrl, apiKey } = {}) {
+  return apiFetch("/llm/switch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      provider,
+      model,
+      base_url: baseUrl,
+      api_key: apiKey,
+    }),
+  })
+}
+
 // Autonomous Engine
 export async function autonomousStatus() {
   return apiFetch("/autonomous/status")
@@ -125,6 +143,9 @@ export async function runAgent(objective, options = {}) {
       objective: payload.objective,
       enable_web_search: payload.enableWebSearch !== undefined ? payload.enableWebSearch : (payload.enable_web_search !== undefined ? payload.enable_web_search : true),
       search_engine: payload.searchEngine || payload.search_engine || "all",
+      provider: payload.provider,
+      model: payload.model,
+      base_url: payload.baseUrl || payload.base_url,
     }),
   })
 }
@@ -137,7 +158,7 @@ export async function runWorkflow({ workflowType, objective, criteria }) {
   })
 }
 
-export async function runOrchestrate({ objective, specialists, parallel, enableWebSearch = true, searchEngine = "all" }) {
+export async function runOrchestrate({ objective, specialists, parallel, enableWebSearch = true, searchEngine = "all", provider, model, baseUrl }) {
   return apiFetch("/orchestrate/run", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -147,6 +168,9 @@ export async function runOrchestrate({ objective, specialists, parallel, enableW
       parallel,
       enable_web_search: enableWebSearch,
       search_engine: searchEngine,
+      provider,
+      model,
+      base_url: baseUrl,
     }),
   })
 }

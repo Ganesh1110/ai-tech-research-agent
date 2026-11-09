@@ -18,6 +18,7 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
   const [input, setInput] = useState("")
   const [isSending, setIsSending] = useState(false)
   const [mode, setMode] = useState("agent")
+  const [runtimeProvider, setRuntimeProvider] = useState("hosted") // "hosted" | "local"
   const [webSearchEnabled, setWebSearchEnabled] = useState(true)
   const [searchEngine, setSearchEngine] = useState("all") // "all" | "google" | "bing"
   const messagesEndRef = useRef(null)
@@ -102,6 +103,9 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
       let searchActivity = []
       let suggestedFollowups = []
 
+      let modelUsed = null
+      let providerUsed = runtimeProvider
+
       if (mode === "orchestrate") {
         const data = await runOrchestrate({
           objective: text.trim(),
@@ -109,6 +113,7 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
           parallel: true,
           enableWebSearch: webSearchEnabled,
           searchEngine: searchEngine,
+          provider: runtimeProvider,
         })
         responseText = data.final_answer || "Orchestration synthesis complete."
         sourcesCount = data.sources || 0
@@ -116,10 +121,13 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
         searchQueries = data.search_queries || []
         searchActivity = data.search_activity || []
         suggestedFollowups = data.suggested_followups || []
+        modelUsed = data.model_used
+        providerUsed = data.provider_used || runtimeProvider
       } else {
         const data = await runAgent(text.trim(), {
           enableWebSearch: webSearchEnabled,
           searchEngine: searchEngine,
+          provider: runtimeProvider,
         })
         responseText = data.final_answer || "Research analysis complete."
         sourcesCount = data.sources || 0
@@ -127,6 +135,8 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
         searchQueries = data.search_queries || []
         searchActivity = data.search_activity || []
         suggestedFollowups = data.suggested_followups || []
+        modelUsed = data.model_used
+        providerUsed = data.provider_used || runtimeProvider
       }
 
       const agentMsg = {
@@ -140,6 +150,8 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
         searchActivity,
         suggestedFollowups,
         searchEngine: webSearchEnabled ? searchEngine : "disabled",
+        modelUsed,
+        providerUsed,
       }
 
       setMessages((prev) => [...prev, agentMsg])
@@ -243,6 +255,45 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
             )}
           </div>
 
+          {/* AI Runtime Selector */}
+          <div style={{ display: "flex", alignItems: "center", background: "var(--bg-card)", padding: "3px 6px", borderRadius: 8, border: "1px solid var(--color-border)", gap: 4 }}>
+            <span style={{ fontSize: 11, color: "var(--text-muted)", paddingLeft: 4, fontWeight: 600 }}>AI:</span>
+            <button
+              type="button"
+              onClick={() => setRuntimeProvider("hosted")}
+              title="Use Infospica Cloud AI (https://chatbot.infospica.in)"
+              style={{
+                background: runtimeProvider === "hosted" ? "rgba(124, 58, 237, 0.25)" : "transparent",
+                color: runtimeProvider === "hosted" ? "#a78bfa" : "var(--text-dim)",
+                border: runtimeProvider === "hosted" ? "1px solid #7c3aed" : "1px solid transparent",
+                padding: "3px 8px",
+                borderRadius: 4,
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              ☁️ Infospica
+            </button>
+            <button
+              type="button"
+              onClick={() => setRuntimeProvider("local")}
+              title="Use Local System Ollama (http://localhost:11434)"
+              style={{
+                background: runtimeProvider === "local" ? "rgba(16, 185, 129, 0.25)" : "transparent",
+                color: runtimeProvider === "local" ? "#34d399" : "var(--text-dim)",
+                border: runtimeProvider === "local" ? "1px solid #10b981" : "1px solid transparent",
+                padding: "3px 8px",
+                borderRadius: 4,
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              💻 Local Ollama
+            </button>
+          </div>
+
           {/* Mode Switcher */}
           <div style={{ display: "flex", background: "var(--bg-card)", padding: 3, borderRadius: 8, border: "1px solid var(--color-border)" }}>
             <button
@@ -314,6 +365,23 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
                 <span>{isUser ? "You" : "AI Research Agent"}</span>
                 <span>•</span>
                 <span>{m.timestamp}</span>
+
+                {!isUser && (m.providerUsed || m.modelUsed) && (
+                  <span
+                    style={{
+                      background: m.providerUsed === "hosted" ? "rgba(124, 58, 237, 0.15)" : "rgba(16, 185, 129, 0.15)",
+                      color: m.providerUsed === "hosted" ? "#a78bfa" : "#34d399",
+                      border: `1px solid ${m.providerUsed === "hosted" ? "rgba(124, 58, 237, 0.3)" : "rgba(16, 185, 129, 0.3)"}`,
+                      padding: "1px 6px",
+                      borderRadius: 4,
+                      fontSize: 10,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {m.providerUsed === "hosted" ? "☁️ Infospica" : "💻 Local"}
+                    {m.modelUsed ? ` (${m.modelUsed})` : ""}
+                  </span>
+                )}
 
                 {m.searchEngine && m.searchEngine !== "disabled" && (
                   <span
