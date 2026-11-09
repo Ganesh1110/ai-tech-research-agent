@@ -17,6 +17,7 @@ from app.database.models import (
     DiscoveredItem,
     DiscoveryScore,
 )
+from app.services.feedback_learning import discovery_weights
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,8 @@ class DiscoveryManager:
     def __init__(self):
 
         self.seen_keys: set = set()
+
+        self.weights = discovery_weights()
 
     # ---- dedup ---------------------------------------------------------
 
@@ -123,15 +126,15 @@ class DiscoveryManager:
 
         overall = round(
 
-            (relevance * WEIGHT_RELEVANCE
+            (relevance * self.weights["relevance"]
 
-             + novelty * WEIGHT_NOVELTY
+             + novelty * self.weights["novelty"]
 
-             + technical * WEIGHT_TECHNICAL_USEFULNESS
+             + technical * self.weights["technical_usefulness"]
 
-             + maturity * WEIGHT_MATURITY
+             + maturity * self.weights["maturity"]
 
-             + application * WEIGHT_APPLICATION_VALUE)
+             + application * self.weights["application_value"])
 
             / 100.0,
 
@@ -384,6 +387,7 @@ class DiscoveryManager:
                     "overall_score": r.overall_score,
 
                     "recommendation_level": r.recommendation_level,
+                    "feedback_vote": r.feedback_vote,
 
                     "first_seen_at": r.first_seen_at.isoformat()
 

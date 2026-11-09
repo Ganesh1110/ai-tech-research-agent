@@ -1,8 +1,7 @@
-"""Phase 5.2 — Embedding provider using Ollama (nomic-embed-text).
+"""Phase 5.2 — Embedding provider supporting Ollama and OpenAI-compatible endpoints.
 
-Reuses the existing Ollama infrastructure instead of pulling a heavy
-sentence-transformers/torch dependency. Defaults to the
-nomic-embed-text model already available on the remote instance.
+Reuses local Ollama (nomic-embed-text) or remote OpenAI embedding endpoints
+without requiring a heavy torch / sentence-transformers dependency.
 """
 
 import json
@@ -14,91 +13,93 @@ from app.config import settings
 
 
 class OllamaEmbeddingProvider:
-
-    """Generates embeddings via Ollama's /api/embed endpoint."""
+    """Generates embeddings via OpenAI /v1/embeddings or Ollama /api/embed endpoints."""
 
     def __init__(
-
         self,
-
         base_url: Optional[str] = None,
-
         model: str = "nomic-embed-text",
-
     ):
-
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
-
         self.model = model
 
     def embed(self, text: str, timeout: Optional[float] = None) -> List[float]:
+        """Return the embedding vector for a single text, with local fallback."""
+        urls_to_try = [self.base_url]
+        local_base = settings.LOCAL_OLLAMA_BASE_URL.rstrip("/")
+        if self.base_url != local_base:
+            urls_to_try.append(local_base)
 
-        """Return the embedding vector for a single text."""
+        last_error = None
+        for u in urls_to_try:
+            api_key = settings.ollama_api_key_for(u)
+            headers = {"Content-Type": "application/json"}
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
 
-        payload: Dict[str, Any] = {
+            # 1. Try OpenAI-compatible /v1/embeddings if endpoint is hosted or /v1
+            if "infospica" in u.lower() or u.endswith("/v1"):
+                endpoint = f"{u}/embeddings" if u.endswith("/v1") else f"{u}/v1/embeddings"
+                try:
+                    with httpx.Client(timeout=timeout or 30) as client:
+                        resp = client.post(
+                            endpoint,
+                            json={"model": self.model, "input": text},
+                            headers=headers,
+                        )
+                        if resp.status_code == 200:
+                            data = resp.json()
+                            items = data.get("data", [])
+                            if items and "embedding" in items[0]:
+                                return [float(x) for x in items[0]["embedding"]]
+                except Exception as exc:
+                    last_error = exc
 
-            "model": self.model,
+            # 2. Try Ollama /api/embed
+            model_to_use = "nomic-embed-text" if u == local_base else self.model
+            try:
+                with httpx.Client(timeout=timeout or 30) as client:
+                    resp = client.post(
+                        f"{u}/api/embed",
+                        json={"model": model_to_use, "input": text},
+                        headers=headers,
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        embeddings = data.get("embeddings")
+                        if not embeddings:
+                            single = data.get("embedding")
+                            if single:
+                                return [float(x) for x in single]
+                        elif embeddings and embeddings[0]:
+                            return [float(x) for x in embeddings[0]]
+            except Exception as exc:
+                last_error = exc
 
-            "input": text,
-
-        }
-
-        with httpx.Client(timeout=timeout or 60) as client:
-            api_key = settings.ollama_api_key_for(self.base_url)
-            headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-
-            response = client.post(
-
-                f"{self.base_url}/api/embed",
-
-                json=payload,
-
-                headers=headers,
-
-            )
-
-            response.raise_for_status()
-
-            data = response.json()
-
-        embeddings = data.get("embeddings")
-
-        if not embeddings:
-
-            # Some Ollama versions return a single embedding under "embedding"
-
-            single = data.get("embedding")
-
-            if single:
-
-                return [float(x) for x in single]
-
-            raise ValueError(f"No embeddings in Ollama response: {data}")
-
-        return [float(x) for x in embeddings[0]]
+        raise ValueError(f"Failed to generate embeddings from {self.base_url} (and local fallback): {last_error}")
 
     def embed_batch(self, texts: List[str]) -> List[List[float]]:
-
         """Return embeddings for multiple texts (one call per text)."""
-
         return [self.embed(t) for t in texts]
 
     def is_available(self) -> bool:
-
-        try:
-
-            api_key = settings.ollama_api_key_for(self.base_url)
-            headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-
-            with httpx.Client(timeout=10) as client:
-
-                response = client.get(f"{self.base_url}/api/tags", headers=headers)
-
-                return response.status_code == 200
-
-        except Exception:
-
-            return False
+        """Check if active base URL or local Ollama is available to generate embeddings."""
+        for u in [self.base_url, settings.LOCAL_OLLAMA_BASE_URL.rstrip("/")]:
+            try:
+                api_key = settings.ollama_api_key_for(u)
+                headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+                with httpx.Client(timeout=4) as client:
+                    if "infospica" in u.lower() or u.endswith("/v1"):
+                        models_url = f"{u}/models" if u.endswith("/v1") else f"{u}/v1/models"
+                        r = client.get(models_url, headers=headers)
+                        if r.status_code == 200:
+                            return True
+                    r = client.get(f"{u}/api/tags", headers=headers)
+                    if r.status_code == 200:
+                        return True
+            except Exception:
+                continue
+        return False
 
 
 __all__ = ["OllamaEmbeddingProvider"]

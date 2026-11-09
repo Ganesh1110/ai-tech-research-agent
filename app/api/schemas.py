@@ -6,6 +6,7 @@ Request/response models for the research platform API.
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -254,6 +255,7 @@ class LLMProfileInfo(BaseModel):
     base_url: str
     model: str
     available: bool
+    protocol: Optional[str] = "ollama"
     models: List[str] = Field(default_factory=list)
     error: Optional[str] = None
 
@@ -262,6 +264,7 @@ class LLMStatusResponse(BaseModel):
     active_provider: str
     active_base_url: str
     active_model: str
+    active_protocol: Optional[str] = "ollama"
     is_available: bool
     active_models: List[str] = Field(default_factory=list)
     profiles: Dict[str, LLMProfileInfo]
@@ -317,6 +320,7 @@ class DiscoveryItemResponse(BaseModel):
     overall_score: Optional[float] = None
     recommendation_level: Optional[str] = None
     first_seen_at: Optional[str] = None
+    feedback_vote: Optional[int] = None
 
 
 class DiscoveriesResponse(BaseModel):
@@ -381,6 +385,19 @@ class StartupOpportunityResponse(BaseModel):
     metadata_json: Dict[str, Any] = Field(default_factory=dict)
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+    feedback_vote: Optional[int] = None
+
+
+class FeedbackRequest(BaseModel):
+    vote: Optional[Literal[-1, 1]] = None
+
+
+class FeedbackResponse(BaseModel):
+    item_id: int
+    vote: Optional[int] = None
+    weights: Dict[str, float]
+    feedback_count: int
+    score: Optional[float] = None
 
 
 class StartupOpportunityListResponse(BaseModel):
@@ -391,6 +408,71 @@ class StartupOpportunityListResponse(BaseModel):
 class UpdateOpportunityStatusRequest(BaseModel):
     status: str
     notes: Optional[str] = None
+
+
+class MvpTaskCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=300)
+    description: str = ""
+    status: Literal["todo", "in_progress", "done", "blocked"] = "todo"
+    priority: Literal["low", "medium", "high"] = "medium"
+    due_date: Optional[str] = None
+
+
+class MvpTaskUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=300)
+    description: Optional[str] = None
+    status: Optional[Literal["todo", "in_progress", "done", "blocked"]] = None
+    priority: Optional[Literal["low", "medium", "high"]] = None
+    due_date: Optional[str] = None
+
+
+class MvpTaskResponse(BaseModel):
+    id: int
+    milestone_id: int
+    title: str
+    description: str = ""
+    status: str = "todo"
+    priority: str = "medium"
+    due_date: Optional[str] = None
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class MvpMilestoneCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=300)
+    description: str = ""
+    status: Literal["planned", "in_progress", "completed", "blocked"] = "planned"
+    position: int = 0
+    due_date: Optional[str] = None
+
+
+class MvpMilestoneUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=300)
+    description: Optional[str] = None
+    status: Optional[Literal["planned", "in_progress", "completed", "blocked"]] = None
+    position: Optional[int] = None
+    due_date: Optional[str] = None
+
+
+class MvpMilestoneResponse(BaseModel):
+    id: int
+    idea_id: int
+    title: str
+    description: str = ""
+    status: str = "planned"
+    position: int = 0
+    due_date: Optional[str] = None
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+    tasks: List[MvpTaskResponse] = Field(default_factory=list)
+
+
+class MvpMilestoneListResponse(BaseModel):
+    idea_id: int
+    idea_title: str
+    idea_status: str
+    milestones: List[MvpMilestoneResponse]
+    total: int
 
 
 class WeeklyBriefingResponse(BaseModel):

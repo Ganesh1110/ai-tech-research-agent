@@ -13,8 +13,11 @@ import {
   scanStartupOpportunities,
   updateOpportunityStatus,
   createProductBlueprint,
+  submitOpportunityFeedback,
 } from "../services/api"
 import { Pagination } from "../components/common/Pagination"
+import { FeedbackButtons } from "../components/common/FeedbackButtons"
+import { MvpMilestoneTracker } from "./MvpMilestoneTracker"
 
 export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }) {
   const [opportunities, setOpportunities] = useState([])
@@ -26,6 +29,7 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
   const [minScore, setMinScore] = useState(0)
   const [selectedOpp, setSelectedOpp] = useState(null)
   const [statusMessage, setStatusMessage] = useState("")
+  const [feedbackBusyId, setFeedbackBusyId] = useState(null)
   const [page, setPage] = useState(1)
   const PAGE_SIZE = 10
 
@@ -87,6 +91,23 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
       )
     } catch (err) {
       console.error("Failed to update status:", err)
+    }
+  }
+
+  const handleFeedback = async (opp, vote) => {
+    setFeedbackBusyId(opp.id)
+    try {
+      const result = await submitOpportunityFeedback(opp.id, vote)
+      setOpportunities((items) => items.map((item) => item.id === opp.id
+        ? { ...item, feedback_vote: result.vote, overall_score: result.score }
+        : item))
+      setStatusMessage(result.feedback_count >= 5
+        ? `Feedback saved. Adaptive scoring uses at least 5 ratings with both positive and negative votes.`
+        : `Feedback saved. ${result.feedback_count}/5 ratings collected; adaptive scoring also needs both vote types.`)
+    } catch (err) {
+      setStatusMessage(`Could not save feedback: ${err.message}`)
+    } finally {
+      setFeedbackBusyId(null)
     }
   }
 
@@ -514,6 +535,11 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
                     borderTop: "1px solid var(--border-subtle)",
                   }}
                 >
+                  <FeedbackButtons
+                    value={opp.feedback_vote}
+                    disabled={feedbackBusyId === opp.id}
+                    onVote={(vote) => handleFeedback(opp, vote)}
+                  />
                   <button
                     onClick={() => handleConvertToBlueprint(opp)}
                     className="btn"
@@ -560,6 +586,9 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
           )}
         </div>
       )}
+      <div style={{ marginTop: 24 }}>
+        <MvpMilestoneTracker />
+      </div>
     </div>
   )
 }

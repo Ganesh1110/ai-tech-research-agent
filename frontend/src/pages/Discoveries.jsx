@@ -15,12 +15,14 @@ import {
   PaperIcon,
   RefreshIcon,
 } from "../components/common/Icons"
+import { FeedbackButtons } from "../components/common/FeedbackButtons"
 
 export function Discoveries({
   discoveries = [],
   rawItems = [],
   onSelectCategory,
   onNavigateToBrainstorm,
+  onFeedback,
 }) {
   const [filterCategory, setFilterCategory] = useState("all")
   const [filterSource, setFilterSource] = useState("all")
@@ -32,6 +34,7 @@ export function Discoveries({
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(12)
   const [copiedId, setCopiedId] = useState(null)
+  const [feedbackBusyId, setFeedbackBusyId] = useState(null)
 
   // Close modal on Escape key
   useEffect(() => {
@@ -77,6 +80,8 @@ export function Discoveries({
           (score >= 90 ? "breakthrough" : score >= 82 ? "high" : "keep"),
         first_seen_at:
           r.first_seen_at || r.discovered_at || r.published_at || new Date().toISOString(),
+        feedback_vote: r.feedback_vote ?? null,
+        feedbackEnabled: discoveries.length > 0,
       }
     })
   }, [discoveries, rawItems])
@@ -198,6 +203,18 @@ export function Discoveries({
     if (onNavigateToBrainstorm) {
       const prompt = `Brainstorm practical architecture, tech stack, and execution roadmap for: ${item.title}. Context: ${item.description}`
       onNavigateToBrainstorm(prompt)
+    }
+  }
+
+  const handleFeedback = async (item, vote) => {
+    if (!onFeedback || !item.feedbackEnabled) return
+    setFeedbackBusyId(item.id)
+    try {
+      await onFeedback(item.id, vote)
+    } catch (error) {
+      console.error("Could not save discovery feedback:", error)
+    } finally {
+      setFeedbackBusyId(null)
     }
   }
 
@@ -841,6 +858,14 @@ export function Discoveries({
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    {item.feedbackEnabled && (
+                      <FeedbackButtons
+                        value={item.feedback_vote}
+                        disabled={feedbackBusyId === item.id}
+                        compact
+                        onVote={(vote) => handleFeedback(item, vote)}
+                      />
+                    )}
                     {onNavigateToBrainstorm && (
                       <button
                         type="button"
@@ -1004,6 +1029,14 @@ export function Discoveries({
                     </td>
                     <td style={{ padding: "12px 16px", verticalAlign: "top", textAlign: "right", whiteSpace: "nowrap" }}>
                       <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        {item.feedbackEnabled && (
+                          <FeedbackButtons
+                            value={item.feedback_vote}
+                            disabled={feedbackBusyId === item.id}
+                            compact
+                            onVote={(vote) => handleFeedback(item, vote)}
+                          />
+                        )}
                         {onNavigateToBrainstorm && (
                           <button
                             type="button"

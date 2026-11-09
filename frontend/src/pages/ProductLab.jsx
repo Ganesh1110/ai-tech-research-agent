@@ -10,13 +10,13 @@ import {
   XIcon,
   CheckCircleIcon,
   CopyIcon,
-  DownloadIcon,
   ExternalLinkIcon,
 } from "../components/common/Icons"
 import {
   getProductBlueprints,
   createProductBlueprint,
 } from "../services/api"
+import { ReportExportButtons, blueprintMarkdown } from "../components/common/ReportExportButtons"
 
 const ARCHITECTURE_PRESETS = [
   {
@@ -396,38 +396,6 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
     setTimeout(() => setCopiedCodeKey(null), 2000)
   }
 
-  const downloadMarkdownReport = (bp) => {
-    if (!bp) return
-    const content = `# Architectural Review & Systems Spec: ${bp.name}
-> Tagline: ${bp.tagline}
-> Date: ${new Date().toLocaleDateString()}
-> Status: ${bp.status || "Draft"}
-
-## 1. System Architecture Summary
-${bp.architecture_summary || "No summary provided."}
-
-## 2. Technology Stack Matrix
-- Frontend: ${bp.tech_stack?.frontend || "N/A"}
-- Backend: ${bp.tech_stack?.backend || "N/A"}
-- AI Engine: ${bp.tech_stack?.ai_engine || "N/A"}
-- Database / Storage: ${bp.tech_stack?.database || "N/A"}
-
-## 3. MVP Implementation Roadmap
-${(bp.mvp_roadmap || []).map((step, i) => `${i + 1}. ${step}`).join("\n")}
-
-## 4. Scalability & Security Assessment
-- Production Feasibility Rating: 94 / 100
-- Recommended Pattern: Asynchronous worker queue with streaming WebSocket responses and pgvector partitioning.
-`
-    const blob = new Blob([content], { type: "text/markdown" })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement("a")
-    a.href = url
-    a.download = `${bp.name.toLowerCase().replace(/[^a-z0-9]/g, "-")}-architecture-spec.md`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
       {/* Header */}
@@ -594,15 +562,11 @@ ${(bp.mvp_roadmap || []).map((step, i) => `${i + 1}. ${step}`).join("\n")}
                     <span>AI Architectural Review</span>
                   </button>
 
-                  <button
-                    onClick={() => downloadMarkdownReport(selectedBlueprint)}
-                    className="btn btn-secondary"
-                    title="Export Markdown Spec"
-                    style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, padding: "8px 12px" }}
-                  >
-                    <DownloadIcon size={14} />
-                    <span>Export</span>
-                  </button>
+                  <ReportExportButtons
+                    title={selectedBlueprint.name}
+                    filename={`${selectedBlueprint.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-blueprint`}
+                    markdown={blueprintMarkdown(selectedBlueprint)}
+                  />
                 </div>
               </div>
 
@@ -1666,15 +1630,12 @@ ${(bp.mvp_roadmap || []).map((step, i) => `${i + 1}. ${step}`).join("\n")}
                 background: "#0b1120",
               }}
             >
-              <button
-                type="button"
-                onClick={() => downloadMarkdownReport(selectedBlueprint)}
-                className="btn btn-secondary"
-                style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, minHeight: 38 }}
-              >
-                <DownloadIcon size={14} />
-                <span>Download Markdown Spec</span>
-              </button>
+              <ReportExportButtons
+                title={selectedBlueprint.name}
+                filename={`${selectedBlueprint.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-blueprint`}
+                markdown={blueprintMarkdown(selectedBlueprint)}
+                compact
+              />
 
               <div style={{ display: "flex", gap: 10 }}>
                 {onNavigateToBrainstorm && (

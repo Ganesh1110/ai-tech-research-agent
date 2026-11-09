@@ -1,7 +1,8 @@
 import json
 import logging
+import re
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 
@@ -14,35 +15,60 @@ OLLAMA_BASE_URL = settings.OLLAMA_BASE_URL
 DEFAULT_MODEL = "llama3.1:8b"
 
 
+def _extract_json_text(raw_text: str) -> str:
+    """Extract valid JSON from raw LLM output, stripping markdown codeblocks if present."""
+    text = (raw_text or "").strip()
+    match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text)
+    if match:
+        return match.group(1).strip()
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return text[start : end + 1]
+    return text
+
+
 class OllamaClient:
+    """Client for both OpenAI-compatible (v1) and native Ollama model endpoints."""
 
     def __init__(
         self,
         base_url: Optional[str] = None,
         model: Optional[str] = None,
         timeout: int = 120,
+        protocol: Optional[str] = None,
     ):
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
         self.model = model or settings.OLLAMA_MODEL
         self.timeout = timeout
+        if protocol:
+            self.protocol = protocol.lower()
+        elif "infospica" in self.base_url.lower() or "/v1" in self.base_url:
+            self.protocol = "openai"
+        elif hasattr(settings, "LLM_PROTOCOL"):
+            self.protocol = settings.LLM_PROTOCOL
+        else:
+            self.protocol = "ollama"
 
     def is_available(self) -> bool:
         probe = self.probe_endpoint(self.base_url, timeout=4)
         if probe.get("available"):
             if probe.get("base_url") and probe.get("base_url") != self.base_url:
                 self.base_url = probe.get("base_url")
+            if probe.get("protocol"):
+                self.protocol = probe.get("protocol")
             return True
         return False
 
-    def list_models(self) -> list[str]:
-        """Fetch list of available model tags from the configured Ollama endpoint."""
+    def list_models(self) -> List[str]:
+        """Fetch list of available model tags/names from the configured endpoint."""
         probe = self.probe_endpoint(self.base_url, timeout=5)
         return probe.get("models", [])
 
     def _post(
         self, path: str, json_payload: Dict[str, Any], timeout: Optional[float] = None
     ) -> httpx.Response:
-        """Post to Ollama with automatic fallback between localhost and 127.0.0.1 on macOS."""
+        """Post request with protocol negotiation and localhost/127.0.0.1 fallback."""
         budget = timeout or self.timeout
         started = time.monotonic()
         urls_to_try = [self.base_url]
@@ -51,18 +77,53 @@ class OllamaClient:
         elif "127.0.0.1" in self.base_url:
             urls_to_try.append(self.base_url.replace("127.0.0.1", "localhost"))
 
+        is_openai = (self.protocol == "openai") or ("infospica" in self.base_url.lower()) or ("/v1" in self.base_url)
+
+        target_path = path
+        out_payload = dict(json_payload)
+
+        # Adapt Ollama /api/chat requests for OpenAI endpoints
+        if is_openai and path in ("/api/chat", "/chat"):
+            target_path = "/chat/completions" if self.base_url.endswith("/v1") else "/v1/chat/completions"
+            if out_payload.pop("format", None) == "json":
+                out_payload["response_format"] = {"type": "json_object"}
+
         last_error = None
         for u in urls_to_try:
             try:
                 remaining = budget - (time.monotonic() - started)
                 if remaining <= 0:
-                    raise httpx.TimeoutException("Ollama request deadline exceeded")
+                    raise httpx.TimeoutException("LLM request deadline exceeded")
                 with httpx.Client(timeout=remaining) as client:
                     api_key = settings.ollama_api_key_for(u)
-                    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-                    resp = client.post(f"{u}{path}", json=json_payload, headers=headers)
+                    headers = {"Content-Type": "application/json"}
+                    if api_key:
+                        headers["Authorization"] = f"Bearer {api_key}"
+                    resp = client.post(f"{u}{target_path}", json=out_payload, headers=headers)
                     resp.raise_for_status()
-                    self.base_url = u  # Persist working URL
+                    self.base_url = u
+
+                    # Normalize OpenAI chat completion response for callers expecting Ollama schema
+                    if is_openai and "chat/completions" in target_path:
+                        try:
+                            data = resp.json()
+                            if "choices" in data and "message" not in data:
+                                choices = data.get("choices") or []
+                                first_msg = choices[0].get("message", {}) if choices else {}
+                                content = first_msg.get("content") or first_msg.get("reasoning_content") or ""
+                                data["message"] = {"role": "assistant", "content": content}
+                                if "created" in data and "created_at" not in data:
+                                    data["created_at"] = str(data["created"])
+                                new_bytes = json.dumps(data).encode("utf-8")
+                                resp = httpx.Response(
+                                    status_code=resp.status_code,
+                                    headers=resp.headers,
+                                    content=new_bytes,
+                                    request=resp.request,
+                                )
+                        except Exception:
+                            pass
+
                     return resp
             except Exception as e:
                 last_error = e
@@ -72,17 +133,17 @@ class OllamaClient:
 
     @classmethod
     def probe_endpoint(cls, base_url: str, timeout: int = 5) -> Dict[str, Any]:
-        """Safely probe an endpoint to determine if it is online and retrieve model tags."""
+        """Safely probe an endpoint to determine if it is online (OpenAI or Ollama) and retrieve model tags."""
         clean_url = (base_url or "").rstrip("/")
         if not clean_url:
             return {
                 "available": False,
                 "base_url": "",
+                "protocol": "unknown",
                 "models": [],
                 "error": "Empty endpoint URL",
             }
 
-        # Candidate URLs to test (crucial for macOS where localhost vs 127.0.0.1 behaves differently)
         candidate_urls = [clean_url]
         if "localhost" in clean_url:
             candidate_urls.append(clean_url.replace("localhost", "127.0.0.1"))
@@ -91,10 +152,37 @@ class OllamaClient:
 
         last_err = None
         for url in candidate_urls:
+            api_key = settings.ollama_api_key_for(url)
+            headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+            # 1. Probe OpenAI endpoint (/v1/models or /models)
+            models_url = f"{url}/models" if url.endswith("/v1") else f"{url}/v1/models"
             try:
                 with httpx.Client(timeout=timeout) as client:
-                    api_key = settings.ollama_api_key_for(url)
-                    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+                    response = client.get(models_url, headers=headers)
+                    if response.status_code == 200:
+                        data = response.json()
+                        models = []
+                        for item in data.get("data", []):
+                            if isinstance(item, dict) and item.get("id"):
+                                models.append(item["id"])
+                        if not models:
+                            for item in data.get("models", []):
+                                if isinstance(item, dict) and (item.get("name") or item.get("model")):
+                                    models.append(item.get("name") or item.get("model"))
+                        return {
+                            "available": True,
+                            "base_url": url,
+                            "protocol": "openai",
+                            "models": models,
+                            "status_code": 200,
+                        }
+            except Exception as error:
+                last_err = error
+
+            # 2. Probe Ollama endpoint (/api/tags)
+            try:
+                with httpx.Client(timeout=timeout) as client:
                     response = client.get(f"{url}/api/tags", headers=headers)
                     if response.status_code == 200:
                         data = response.json()
@@ -106,13 +194,14 @@ class OllamaClient:
                         return {
                             "available": True,
                             "base_url": url,
+                            "protocol": "ollama",
                             "models": models,
                             "status_code": 200,
                         }
             except Exception as error:
                 last_err = error
 
-        # CLI subprocess fallback for local machine when HTTP probe fails
+        # 3. CLI subprocess fallback for local machine when HTTP probe fails
         if any(h in clean_url for h in ("localhost", "127.0.0.1")):
             try:
                 import subprocess
@@ -129,6 +218,7 @@ class OllamaClient:
                         return {
                             "available": True,
                             "base_url": "http://127.0.0.1:11434",
+                            "protocol": "ollama",
                             "models": models,
                             "status_code": 200,
                         }
@@ -138,6 +228,7 @@ class OllamaClient:
         return {
             "available": False,
             "base_url": clean_url,
+            "protocol": "unknown",
             "models": [],
             "error": str(last_err) if last_err else "Unreachable",
         }
@@ -182,23 +273,17 @@ class OllamaClient:
         content = data.get("message", {}).get("content", "")
 
         if not content:
-
-            raise ValueError("Empty response from Ollama")
+            raise ValueError("Empty response from LLM")
 
         try:
-
-            analysis_data = json.loads(content)
-
+            analysis_data = json.loads(_extract_json_text(content))
             analysis = ResearchAnalysis(**analysis_data)
-
         except (json.JSONDecodeError, ValueError) as error:
-
             logger.warning(
                 "Failed to parse structured response: %s. Raw content: %s",
                 error,
                 content[:500],
             )
-
             analysis = ResearchAnalysis(
                 summary=content[:500],
                 category=category,
@@ -244,10 +329,10 @@ class OllamaClient:
                 data = response.json()
                 content = data.get("message", {}).get("content", "").strip()
                 if not content:
-                    raise ValueError("Empty response from Ollama")
-                result = json.loads(content)
+                    raise ValueError("Empty response from LLM")
+                result = json.loads(_extract_json_text(content))
                 if not isinstance(result, dict):
-                    raise ValueError("Ollama JSON response must be an object")
+                    raise ValueError("LLM JSON response must be an object")
                 return result
             except (json.JSONDecodeError, ValueError, httpx.HTTPError) as exc:
                 last_error = exc
@@ -256,4 +341,4 @@ class OllamaClient:
                         "role": "user",
                         "content": "The previous response was invalid JSON. Return one valid JSON object only, with no markdown or surrounding text.",
                     })
-        raise ValueError(f"Ollama failed to return valid JSON after 2 attempts: {last_error}")
+        raise ValueError(f"LLM failed to return valid JSON after 2 attempts: {last_error}")

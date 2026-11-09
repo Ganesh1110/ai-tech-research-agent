@@ -206,6 +206,10 @@ def migrate_database():
 
         IdeaVaultItem,
 
+        MvpMilestone,
+
+        MvpTask,
+
         GlobalProblem,
 
     )
@@ -213,6 +217,23 @@ def migrate_database():
     Base.metadata.create_all(bind=engine)
 
     _ensure_founder_database_invariants()
+
+    feedback_columns = (
+        ("discovered_items", "feedback_vote", "INTEGER"),
+        ("discovered_items", "feedback_updated_at", "TIMESTAMP"),
+        ("startup_opportunities", "feedback_vote", "INTEGER"),
+        ("startup_opportunities", "feedback_updated_at", "TIMESTAMP"),
+    )
+
+    with engine.begin() as connection:
+        for table_name, column_name, column_type in feedback_columns:
+            if not _column_exists(connection, table_name, column_name):
+                connection.execute(
+                    text(
+                        f"ALTER TABLE {table_name} "
+                        f"ADD COLUMN {column_name} {column_type}"
+                    )
+                )
 
     # Seed all catalog content from JSON seed files (idempotent — skips if present)
 

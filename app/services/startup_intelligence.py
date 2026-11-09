@@ -24,6 +24,7 @@ from app.database.models import (
 )
 from app.llm.ollama_client import OllamaClient
 from app.config import settings
+from app.services.feedback_learning import opportunity_weights
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,7 @@ class StartupIntelligenceService:
     def __init__(self, model: Optional[str] = None):
         self.model = model or settings.OLLAMA_MODEL
         self.llm = OllamaClient(model=self.model)
+        self.opportunity_weights = opportunity_weights()
 
     def scan_research_for_opportunities(
         self,
@@ -156,9 +158,12 @@ class StartupIntelligenceService:
         cost_score = int(data.get("cost_feasibility", 80))
         diff_score = int(data.get("differentiation", 70))
 
-        # Weighted score: 35% market + 30% tech + 20% diff + 15% cost
+        # Adaptive factor weights follow founder votes while remaining bounded.
         overall = int(round(
-            (0.35 * mkt_score) + (0.30 * tech_score) + (0.20 * diff_score) + (0.15 * cost_score)
+            (self.opportunity_weights["market_opportunity"] * mkt_score
+             + self.opportunity_weights["technical_feasibility"] * tech_score
+             + self.opportunity_weights["differentiation"] * diff_score
+             + self.opportunity_weights["cost_feasibility"] * cost_score) / 100.0
         ))
 
         opp = StartupOpportunity(

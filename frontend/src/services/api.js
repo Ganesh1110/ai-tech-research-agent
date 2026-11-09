@@ -140,6 +140,14 @@ export async function autonomousDiscoveries(limit = 50, minScore = 0.0, options 
   return apiFetch(`/autonomous/discoveries?limit=${limit}&min_score=${minScore}`, options)
 }
 
+export async function submitDiscoveryFeedback(itemId, vote) {
+  return apiFetch(`/autonomous/discoveries/${itemId}/feedback`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ vote }),
+  })
+}
+
 export async function autonomousRecommendations(level = null, limit = 50, options = {}) {
   const query = new URLSearchParams()
   if (level) query.append("level", level)
@@ -289,6 +297,14 @@ export async function getStartupOpportunities(params = {}) {
   return apiFetch(`/startup/opportunities${qs}`)
 }
 
+export async function submitOpportunityFeedback(opportunityId, vote) {
+  return apiFetch(`/startup/opportunities/${opportunityId}/feedback`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ vote }),
+  })
+}
+
 export async function scanStartupOpportunities(limit = 10, minScore = 65) {
   return apiFetch(`/startup/opportunities/scan?limit=${limit}&min_score=${minScore}`, {
     method: "POST",
@@ -351,6 +367,50 @@ export async function updateSkill(skillId, skillData) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(skillData),
   })
+}
+
+export async function getIdeaMilestones(ideaId) {
+  return apiFetch(`/ideas/${ideaId}/milestones`)
+}
+
+export async function createIdeaMilestone(ideaId, data) {
+  return apiFetch(`/ideas/${ideaId}/milestones`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+}
+
+export async function updateMvpMilestone(milestoneId, data) {
+  return apiFetch(`/mvp/milestones/${milestoneId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+}
+
+export async function deleteMvpMilestone(milestoneId) {
+  return apiFetch(`/mvp/milestones/${milestoneId}`, { method: "DELETE" })
+}
+
+export async function createMvpTask(milestoneId, data) {
+  return apiFetch(`/mvp/milestones/${milestoneId}/tasks`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+}
+
+export async function updateMvpTask(taskId, data) {
+  return apiFetch(`/mvp/tasks/${taskId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+}
+
+export async function deleteMvpTask(taskId) {
+  return apiFetch(`/mvp/tasks/${taskId}`, { method: "DELETE" })
 }
 
 // ---- Idea Vault & Global Problem Radar --------------------------------

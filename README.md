@@ -16,6 +16,8 @@ It combines a **Technology Research Analyst**, **AI Startup Co-Founder**, **Prod
 | Capability | Description |
 |---|---|
 | **Founder Idea Vault & Validation Engine** | Persistent idea capture with multi-dimensional AI scoring (Demand, Technical Feasibility, Market Competition, Founder Fit), verdicts, MVP action plans, and 1-click promotion to Startup Studio. |
+| **Founder Feedback & MVP Execution** | Rate discoveries and startup opportunities to adapt ranking weights; plan validated ideas with milestone and task tracking in Startup Studio. |
+| **Founder Report Exports** | Export weekly briefings, product blueprints, and feasibility reports as Markdown or print-ready PDF. |
 | **Global Problem & Pain-Point Radar** | Live scanner collecting customer friction from Hacker News, Reddit, GitHub Issues, App Store reviews, Stack Overflow, and Dev.to, classified into real-world domains with composite pain scores. |
 | **Startup Opportunity Intelligence** | Scans research discoveries to extract commercial opportunities with 4-axis scoring (Technical Feasibility, Market Opportunity, Cost Feasibility, Differentiation), ICP targeting, and MVP feature lists. |
 | **Weekly "What Should I Build Next?" Briefing** | Scheduled autonomous synthesis: 3 technologies to explore, 3 startup opportunities, 1 recommended MVP architecture, and 1 high-leverage skill to develop (every Monday 08:00). |
@@ -189,22 +191,24 @@ Copy `.env.example` to `.env` and adjust as needed.
 | `TIMEZONE` | `Asia/Kolkata` | Application timezone (scheduler + weekly briefing) |
 | `LOG_LEVEL` | `INFO` | Logging level |
 | `LLM_PROVIDER` | `hosted` | Default active runtime (`hosted` for Infospica Cloud, `local` for System Ollama) |
-| `HOSTED_OLLAMA_BASE_URL` | `https://chatbot.infospica.in` | Infospica Cloud Ollama endpoint |
-| `HOSTED_OLLAMA_MODEL` | `qwen2.5:14b` | Default model on Infospica Cloud |
-| `LOCAL_OLLAMA_BASE_URL` | `http://localhost:11434` | Local machine Ollama endpoint |
+| `HOSTED_OLLAMA_BASE_URL` | `https://chatbot.infospica.in` | Infospica Cloud endpoint (OpenAI `/v1` capability) |
+| `HOSTED_OLLAMA_MODEL` | `gemma-4-12b-it` | Default model on Infospica Cloud |
+| `HOSTED_PROTOCOL` | `openai` | Protocol for cloud runtime (`openai` or `ollama`) |
+| `LOCAL_OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Local machine Ollama endpoint |
 | `LOCAL_OLLAMA_MODEL` | `llama3.1:8b` | Default model on Local System Ollama |
-| `OLLAMA_BASE_URL` | `https://chatbot.infospica.in` | Active Ollama endpoint |
-| `OLLAMA_MODEL` | `qwen2.5:14b` | Active Ollama model |
-| `OLLAMA_API_KEY` | `""` | Optional Bearer token for the configured Ollama-compatible endpoint; separate from the app's `API_KEY` |
+| `LOCAL_PROTOCOL` | `ollama` | Protocol for local runtime (`ollama` or `openai`) |
+| `OLLAMA_BASE_URL` | `https://chatbot.infospica.in` | Active LLM endpoint |
+| `OLLAMA_MODEL` | `gemma-4-12b-it` | Active LLM model |
+| `OLLAMA_API_KEY` | `""` | Optional Bearer token for the configured endpoint; separate from the app's `API_KEY` |
 | `HOSTED_OLLAMA_API_KEY` / `LOCAL_OLLAMA_API_KEY` / `CUSTOM_OLLAMA_API_KEY` | `""` | Optional endpoint-specific Bearer tokens; preferred over the shared `OLLAMA_API_KEY` |
 
 > **Security:** Never commit real secrets. Do not include actual `GITHUB_TOKEN` or `API_KEY` values in version control. `.env` is gitignored.
 
-### Dual LLM Setup: Infospica Cloud vs Local System Ollama
+### Dual LLM Setup: Infospica Cloud (OpenAI v1) vs Local System Ollama
 
-The system natively supports two configured Ollama-compatible profiles:
-1. **Infospica Cloud AI (`https://chatbot.infospica.in`)**: High-throughput cloud inference (e.g. `qwen2.5:14b`).
-2. **Local System Ollama (`http://localhost:11434`)**: Completely local, private, and offline inference (e.g. `llama3.1:8b`, `qwen2.5:14b`, `mistral`).
+The system natively supports two configured profiles with protocol auto-detection:
+1. **Infospica Cloud AI (`https://chatbot.infospica.in`)**: High-throughput cloud inference via standard OpenAI API (`/v1/models`, `/v1/chat/completions`) with `gemma-4-12b-it`.
+2. **Local System Ollama (`http://localhost:11434`)**: Completely local, private, and offline inference (`llama3.1:8b`) with local embeddings (`nomic-embed-text`).
 
 You can choose your provider in three ways:
 - **In `.env`**: Set `LLM_PROVIDER=hosted` or `LLM_PROVIDER=local`.
@@ -597,11 +601,19 @@ API: `POST /api/autonomous/start`, `GET /api/autonomous/status`, etc.
 - Heuristic fallback validator when Ollama is unavailable
 - Matches ideas against global problems; 1-click promotion to `StartupOpportunity`
 - Endpoints: `/api/ideas`, `/api/ideas/{id}/validate`, `/api/ideas/{id}/promote`
+- Validated and promoted ideas can own MVP milestones and tasks through `/api/ideas/{id}/milestones`, `/api/mvp/milestones/{id}`, and `/api/mvp/tasks/{id}`.
+- Startup Studio includes an MVP execution tracker; milestones and tasks have status, priority (tasks), and optional due dates.
+
+### Discovery Feedback & Report Exports
+- Discoveries and startup opportunities support thumbs-up/down feedback, persisted on their records.
+- Scoring weights begin with documented baseline factors and adapt conservatively after at least five ratings containing both vote types; each factor's adjustment is bounded.
+- Feedback endpoints: `PUT /api/autonomous/discoveries/{id}/feedback` and `PUT /api/startup/opportunities/{id}/feedback`.
+- Weekly briefings, Product Lab blueprints, and Feasibility reports provide Markdown download and a print dialog for saving as PDF.
 
 ### Global Problem Radar
 - Live crawler across Hacker News (Algolia), Reddit RSS, GitHub Issues, Apple App Store reviews, Stack Overflow, Dev.to
 - Pain-language severity heuristics and engagement-based frequency signals (votes, comments, views, and review volume where exposed by the source), plus cross-domain category detection (Healthcare, Fintech, Real Estate, Education, Retail, AI Workflow, DevTools, SaaS, Consumer)
-- Composite pain score = (severity×0.4 + frequency×0.3 + commercial×0.3) × 10; the heuristic weights are not calibrated against user feedback yet
+- Composite pain score = (severity×0.4 + frequency×0.3 + commercial×0.3) × 10; this remains a heuristic and is not yet calibrated against feedback.
 - Strict URL/title deduplication; offline fallback dataset for sandbox testing
 - Endpoints: `/api/problems`, `/api/problems/scan`
 

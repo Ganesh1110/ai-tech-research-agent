@@ -6,9 +6,10 @@ and evaluation as REST endpoints.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from fastapi import APIRouter, HTTPException
@@ -28,6 +29,8 @@ from app.api.schemas import (
     CycleResponse,
     DiscoveriesResponse,
     DiscoveryItemResponse,
+    FeedbackRequest,
+    FeedbackResponse,
     DocumentsResponse,
     DocumentSummary,
     EvaluationResponse,
@@ -84,6 +87,13 @@ from app.api.schemas import (
     GlobalProblemListResponse,
     CreateProblemRequest,
     UpdateProblemRequest,
+    MvpMilestoneCreateRequest,
+    MvpMilestoneUpdateRequest,
+    MvpMilestoneResponse,
+    MvpMilestoneListResponse,
+    MvpTaskCreateRequest,
+    MvpTaskUpdateRequest,
+    MvpTaskResponse,
 
 
     SystemConfigCreate,
@@ -98,6 +108,8 @@ from app.api.schemas import (
 from app.config import settings
 from app.database.db import SessionLocal
 from app.database.models import (
+    DiscoveredItem,
+    DiscoveryScore,
     StartupOpportunity,
     WeeklyBriefing,
     ProductBlueprint,
@@ -105,6 +117,15 @@ from app.database.models import (
     SkillAssessment,
     IdeaVaultItem,
     GlobalProblem,
+    MvpMilestone,
+    MvpTask,
+)
+from app.services.feedback_learning import (
+    discovery_weights,
+    opportunity_weights,
+    recalculate_discovery_scores,
+    recalculate_opportunity_scores,
+    feedback_counts,
 )
 from app.services.startup_intelligence import StartupIntelligenceService
 from app.services.idea_validation import IdeaValidationService
@@ -200,6 +221,7 @@ def get_llm_status() -> LLMStatusResponse:
         base_url=settings.HOSTED_OLLAMA_BASE_URL,
         model=settings.HOSTED_OLLAMA_MODEL,
         available=hosted_probe.get("available", False),
+        protocol=hosted_probe.get("protocol", "openai"),
         models=hosted_probe.get("models", []),
         error=hosted_probe.get("error"),
     )
@@ -210,6 +232,7 @@ def get_llm_status() -> LLMStatusResponse:
         base_url=settings.LOCAL_OLLAMA_BASE_URL,
         model=settings.LOCAL_OLLAMA_MODEL,
         available=local_probe.get("available", False),
+        protocol=local_probe.get("protocol", "ollama"),
         models=local_probe.get("models", []),
         error=local_probe.get("error"),
     )
@@ -227,6 +250,7 @@ def get_llm_status() -> LLMStatusResponse:
             base_url=settings.OLLAMA_BASE_URL,
             model=settings.OLLAMA_MODEL,
             available=custom_probe.get("available", False),
+            protocol=custom_probe.get("protocol", "openai" if "/v1" in settings.OLLAMA_BASE_URL else "ollama"),
             models=custom_probe.get("models", []),
             error=custom_probe.get("error"),
         )
@@ -235,6 +259,7 @@ def get_llm_status() -> LLMStatusResponse:
         active_provider=settings.LLM_PROVIDER,
         active_base_url=settings.OLLAMA_BASE_URL,
         active_model=settings.OLLAMA_MODEL,
+        active_protocol=getattr(active_client, "protocol", getattr(settings, "LLM_PROTOCOL", "ollama")),
         is_available=is_active_online,
         active_models=active_models,
         profiles=profiles,
@@ -252,10 +277,12 @@ def switch_llm_profile(request: LLMSwitchRequest) -> LLMStatusResponse:
     ).rstrip("/")
     if request.base_url and request.base_url.rstrip("/") != configured_url:
         raise HTTPException(status_code=400, detail="base_url must match the selected configured profile")
+    protocol = "openai" if request.provider == "hosted" else "ollama"
     settings.set_llm_profile(
         provider=request.provider,
         base_url=configured_url,
         model=request.model,
+        protocol=protocol,
     )
     return get_llm_status()
 
@@ -1848,6 +1875,30 @@ def autonomous_discoveries(
     )
 
 
+@router.put(
+    "/autonomous/discoveries/{item_id}/feedback",
+    response_model=FeedbackResponse,
+)
+def set_discovery_feedback(item_id: int, req: FeedbackRequest) -> FeedbackResponse:
+    with SessionLocal() as db:
+        item = db.get(DiscoveredItem, item_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Discovery not found")
+        item.feedback_vote = req.vote
+        item.feedback_updated_at = datetime.now(timezone.utc) if req.vote is not None else None
+        db.flush()
+        weights = discovery_weights(db)
+        recalculate_discovery_scores(db, weights)
+        db.commit()
+        return FeedbackResponse(
+            item_id=item.id,
+            vote=item.feedback_vote,
+            weights=weights,
+            feedback_count=feedback_counts(db, DiscoveredItem)["total"],
+            score=item.overall_score,
+        )
+
+
 @router.get("/autonomous/recommendations", response_model=RecommendationsResponse)
 def autonomous_recommendations(
 
@@ -1910,6 +1961,7 @@ def _opp_to_response(opp: StartupOpportunity) -> StartupOpportunityResponse:
         metadata_json=opp.metadata_json or {},
         created_at=opp.created_at.isoformat() if opp.created_at else None,
         updated_at=opp.updated_at.isoformat() if opp.updated_at else None,
+        feedback_vote=opp.feedback_vote,
     )
 
 
@@ -1997,6 +2049,30 @@ def get_startup_opportunity(opp_id: int) -> StartupOpportunityResponse:
         if not opp:
             raise HTTPException(status_code=404, detail="Startup opportunity not found")
         return _opp_to_response(opp)
+
+
+@router.put(
+    "/startup/opportunities/{opp_id}/feedback",
+    response_model=FeedbackResponse,
+)
+def set_opportunity_feedback(opp_id: int, req: FeedbackRequest) -> FeedbackResponse:
+    with SessionLocal() as db:
+        opportunity = db.get(StartupOpportunity, opp_id)
+        if opportunity is None:
+            raise HTTPException(status_code=404, detail="Startup opportunity not found")
+        opportunity.feedback_vote = req.vote
+        opportunity.feedback_updated_at = datetime.now(timezone.utc) if req.vote is not None else None
+        db.flush()
+        weights = opportunity_weights(db)
+        recalculate_opportunity_scores(db, weights)
+        db.commit()
+        return FeedbackResponse(
+            item_id=opportunity.id,
+            vote=opportunity.feedback_vote,
+            weights=weights,
+            feedback_count=feedback_counts(db, StartupOpportunity)["total"],
+            score=opportunity.overall_score,
+        )
 
 
 @router.patch("/startup/opportunities/{opp_id}/status", response_model=StartupOpportunityResponse)
@@ -2382,6 +2458,12 @@ def delete_idea(idea_id: int):
         item = db.get(IdeaVaultItem, idea_id)
         if not item:
             raise HTTPException(status_code=404, detail="Idea not found")
+        milestone_ids = db.scalars(
+            select(MvpMilestone.id).where(MvpMilestone.idea_id == idea_id)
+        ).all()
+        if milestone_ids:
+            db.execute(delete(MvpTask).where(MvpTask.milestone_id.in_(milestone_ids)))
+            db.execute(delete(MvpMilestone).where(MvpMilestone.id.in_(milestone_ids)))
         db.delete(item)
         db.commit()
         return {"deleted": True, "id": idea_id}
@@ -2420,6 +2502,191 @@ def promote_idea_endpoint(idea_id: int) -> StartupOpportunityResponse:
         if not opp:
             raise HTTPException(status_code=404, detail="Idea not found")
         return _opp_to_response(opp)
+
+
+def _require_trackable_idea(db, idea_id: int) -> IdeaVaultItem:
+    idea = db.get(IdeaVaultItem, idea_id)
+    if idea is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    if idea.status not in ("validated", "promoted"):
+        raise HTTPException(status_code=409, detail="Validate this idea before tracking its MVP")
+    return idea
+
+
+def _parse_mvp_due_date(value: Optional[str]):
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail="due_date must be an ISO date or datetime") from error
+
+
+def _mvp_task_response(task: MvpTask) -> MvpTaskResponse:
+    return MvpTaskResponse(
+        id=task.id,
+        milestone_id=task.milestone_id,
+        title=task.title,
+        description=task.description or "",
+        status=task.status,
+        priority=task.priority,
+        due_date=task.due_date.isoformat() if task.due_date else None,
+        created_at=task.created_at.isoformat() if task.created_at else None,
+        updated_at=task.updated_at.isoformat() if task.updated_at else None,
+    )
+
+
+def _mvp_milestone_response(db, milestone: MvpMilestone) -> MvpMilestoneResponse:
+    tasks = db.scalars(
+        select(MvpTask).where(MvpTask.milestone_id == milestone.id).order_by(MvpTask.id)
+    ).all()
+    return MvpMilestoneResponse(
+        id=milestone.id,
+        idea_id=milestone.idea_id,
+        title=milestone.title,
+        description=milestone.description or "",
+        status=milestone.status,
+        position=milestone.position,
+        due_date=milestone.due_date.isoformat() if milestone.due_date else None,
+        created_at=milestone.created_at.isoformat() if milestone.created_at else None,
+        updated_at=milestone.updated_at.isoformat() if milestone.updated_at else None,
+        tasks=[_mvp_task_response(task) for task in tasks],
+    )
+
+
+@router.get("/ideas/{idea_id}/milestones", response_model=MvpMilestoneListResponse)
+def list_idea_milestones(idea_id: int) -> MvpMilestoneListResponse:
+    with SessionLocal() as db:
+        idea = _require_trackable_idea(db, idea_id)
+        milestones = db.scalars(
+            select(MvpMilestone)
+            .where(MvpMilestone.idea_id == idea_id)
+            .order_by(MvpMilestone.position, MvpMilestone.id)
+        ).all()
+        return MvpMilestoneListResponse(
+            idea_id=idea.id,
+            idea_title=idea.title,
+            idea_status=idea.status,
+            milestones=[_mvp_milestone_response(db, item) for item in milestones],
+            total=len(milestones),
+        )
+
+
+@router.post("/ideas/{idea_id}/milestones", response_model=MvpMilestoneResponse)
+def create_idea_milestone(
+    idea_id: int, req: MvpMilestoneCreateRequest
+) -> MvpMilestoneResponse:
+    with SessionLocal() as db:
+        _require_trackable_idea(db, idea_id)
+        position = req.position
+        if position <= 0:
+            position = (db.scalar(
+                select(MvpMilestone.position)
+                .where(MvpMilestone.idea_id == idea_id)
+                .order_by(MvpMilestone.position.desc())
+                .limit(1)
+            ) or 0) + 1
+        milestone = MvpMilestone(
+            idea_id=idea_id,
+            title=req.title,
+            description=req.description,
+            status=req.status,
+            position=position,
+            due_date=_parse_mvp_due_date(req.due_date),
+        )
+        db.add(milestone)
+        db.commit()
+        db.refresh(milestone)
+        return _mvp_milestone_response(db, milestone)
+
+
+@router.patch("/mvp/milestones/{milestone_id}", response_model=MvpMilestoneResponse)
+def update_mvp_milestone(
+    milestone_id: int, req: MvpMilestoneUpdateRequest
+) -> MvpMilestoneResponse:
+    with SessionLocal() as db:
+        milestone = db.get(MvpMilestone, milestone_id)
+        if milestone is None:
+            raise HTTPException(status_code=404, detail="Milestone not found")
+        _require_trackable_idea(db, milestone.idea_id)
+        changes = req.model_dump(exclude_unset=True)
+        if "due_date" in changes:
+            changes["due_date"] = _parse_mvp_due_date(changes["due_date"])
+        for field, value in changes.items():
+            setattr(milestone, field, value)
+        db.commit()
+        db.refresh(milestone)
+        return _mvp_milestone_response(db, milestone)
+
+
+@router.delete("/mvp/milestones/{milestone_id}")
+def delete_mvp_milestone(milestone_id: int) -> Dict[str, Any]:
+    with SessionLocal() as db:
+        milestone = db.get(MvpMilestone, milestone_id)
+        if milestone is None:
+            raise HTTPException(status_code=404, detail="Milestone not found")
+        _require_trackable_idea(db, milestone.idea_id)
+        db.execute(delete(MvpTask).where(MvpTask.milestone_id == milestone_id))
+        db.delete(milestone)
+        db.commit()
+        return {"deleted": True, "id": milestone_id}
+
+
+@router.post("/mvp/milestones/{milestone_id}/tasks", response_model=MvpTaskResponse)
+def create_mvp_task(milestone_id: int, req: MvpTaskCreateRequest) -> MvpTaskResponse:
+    with SessionLocal() as db:
+        milestone = db.get(MvpMilestone, milestone_id)
+        if milestone is None:
+            raise HTTPException(status_code=404, detail="Milestone not found")
+        _require_trackable_idea(db, milestone.idea_id)
+        task = MvpTask(
+            milestone_id=milestone.id,
+            title=req.title,
+            description=req.description,
+            status=req.status,
+            priority=req.priority,
+            due_date=_parse_mvp_due_date(req.due_date),
+        )
+        db.add(task)
+        db.commit()
+        db.refresh(task)
+        return _mvp_task_response(task)
+
+
+@router.patch("/mvp/tasks/{task_id}", response_model=MvpTaskResponse)
+def update_mvp_task(task_id: int, req: MvpTaskUpdateRequest) -> MvpTaskResponse:
+    with SessionLocal() as db:
+        task = db.get(MvpTask, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="MVP task not found")
+        milestone = db.get(MvpMilestone, task.milestone_id)
+        if milestone is None:
+            raise HTTPException(status_code=404, detail="Milestone not found")
+        _require_trackable_idea(db, milestone.idea_id)
+        changes = req.model_dump(exclude_unset=True)
+        if "due_date" in changes:
+            changes["due_date"] = _parse_mvp_due_date(changes["due_date"])
+        for field, value in changes.items():
+            setattr(task, field, value)
+        db.commit()
+        db.refresh(task)
+        return _mvp_task_response(task)
+
+
+@router.delete("/mvp/tasks/{task_id}")
+def delete_mvp_task(task_id: int) -> Dict[str, Any]:
+    with SessionLocal() as db:
+        task = db.get(MvpTask, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="MVP task not found")
+        milestone = db.get(MvpMilestone, task.milestone_id)
+        if milestone is None:
+            raise HTTPException(status_code=404, detail="Milestone not found")
+        _require_trackable_idea(db, milestone.idea_id)
+        db.delete(task)
+        db.commit()
+        return {"deleted": True, "id": task_id}
 
 
 # ---- Global Problem Radar Endpoints ----------------------------------

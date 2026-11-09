@@ -36,9 +36,10 @@ class Settings:
     )
     HOSTED_OLLAMA_MODEL = os.getenv(
         "HOSTED_OLLAMA_MODEL",
-        "qwen2.5:14b",
+        "gemma-4-12b-it",
     )
     HOSTED_OLLAMA_API_KEY = os.getenv("HOSTED_OLLAMA_API_KEY", "")
+    HOSTED_PROTOCOL = os.getenv("HOSTED_PROTOCOL", "openai")
 
     LOCAL_OLLAMA_BASE_URL = os.getenv(
         "LOCAL_OLLAMA_BASE_URL",
@@ -49,6 +50,7 @@ class Settings:
         "llama3.1:8b",
     )
     LOCAL_OLLAMA_API_KEY = os.getenv("LOCAL_OLLAMA_API_KEY", "")
+    LOCAL_PROTOCOL = os.getenv("LOCAL_PROTOCOL", "ollama")
     CUSTOM_OLLAMA_API_KEY = os.getenv("CUSTOM_OLLAMA_API_KEY", "")
 
     # Active Provider: "hosted" | "local" | "custom"
@@ -66,20 +68,24 @@ class Settings:
         # Default to hosted if infospica is in standard env, otherwise local
         LLM_PROVIDER = "hosted" if "infospica" in HOSTED_OLLAMA_BASE_URL.lower() and _raw_base != "http://localhost:11434" else "local"
 
-    # Default Base URL and Model based on selected provider
+    # Default Base URL, Model, and Protocol based on selected provider
     if LLM_PROVIDER == "hosted":
         _default_base = HOSTED_OLLAMA_BASE_URL
         _default_model = HOSTED_OLLAMA_MODEL
+        _default_protocol = HOSTED_PROTOCOL
     elif LLM_PROVIDER == "local":
         _default_base = LOCAL_OLLAMA_BASE_URL
         _default_model = LOCAL_OLLAMA_MODEL
+        _default_protocol = LOCAL_PROTOCOL
     else:
         _default_base = HOSTED_OLLAMA_BASE_URL
         _default_model = HOSTED_OLLAMA_MODEL
+        _default_protocol = "openai" if "infospica" in _default_base.lower() else "ollama"
 
     OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", _default_base).rstrip("/")
     OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", _default_model)
     OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY", "")
+    LLM_PROTOCOL = os.getenv("LLM_PROTOCOL", _default_protocol)
 
     API_KEY = os.getenv("API_KEY", "")
 
@@ -109,6 +115,7 @@ class Settings:
         base_url: str | None = None,
         model: str | None = None,
         api_key: str | None = None,
+        protocol: str | None = None,
     ) -> dict:
         """Switch active LLM runtime profile dynamically."""
         provider_norm = provider.lower().strip()
@@ -117,16 +124,19 @@ class Settings:
             self.LLM_PROVIDER = "local"
             self.OLLAMA_BASE_URL = (base_url or self.LOCAL_OLLAMA_BASE_URL).rstrip("/")
             self.OLLAMA_MODEL = model or self.LOCAL_OLLAMA_MODEL
+            self.LLM_PROTOCOL = protocol or self.LOCAL_PROTOCOL
         elif provider_norm == "hosted":
             self.LLM_PROVIDER = "hosted"
             self.OLLAMA_BASE_URL = (base_url or self.HOSTED_OLLAMA_BASE_URL).rstrip("/")
             self.OLLAMA_MODEL = model or self.HOSTED_OLLAMA_MODEL
+            self.LLM_PROTOCOL = protocol or self.HOSTED_PROTOCOL
         else:
             self.LLM_PROVIDER = "custom"
             if base_url:
                 self.OLLAMA_BASE_URL = base_url.rstrip("/")
             if model:
                 self.OLLAMA_MODEL = model
+            self.LLM_PROTOCOL = protocol or ("openai" if "infospica" in self.OLLAMA_BASE_URL.lower() or "/v1" in self.OLLAMA_BASE_URL else "ollama")
 
         if api_key is not None:
             self.OLLAMA_API_KEY = api_key
@@ -147,6 +157,7 @@ class Settings:
             "provider": self.LLM_PROVIDER,
             "base_url": self.OLLAMA_BASE_URL,
             "model": self.OLLAMA_MODEL,
+            "protocol": self.LLM_PROTOCOL,
         }
 
     def ollama_api_key_for(self, base_url: str) -> str:

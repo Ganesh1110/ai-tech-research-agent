@@ -31,6 +31,7 @@ class TestLLMProviderSetup(unittest.TestCase):
         self.assertEqual(settings.OLLAMA_BASE_URL, settings.LOCAL_OLLAMA_BASE_URL)
         self.assertEqual(settings.OLLAMA_MODEL, settings.LOCAL_OLLAMA_MODEL)
         self.assertEqual(result["provider"], "local")
+        self.assertEqual(result["protocol"], "ollama")
 
         # Switch to hosted
         result = settings.set_llm_profile("hosted")
@@ -38,6 +39,7 @@ class TestLLMProviderSetup(unittest.TestCase):
         self.assertEqual(settings.OLLAMA_BASE_URL, settings.HOSTED_OLLAMA_BASE_URL)
         self.assertEqual(settings.OLLAMA_MODEL, settings.HOSTED_OLLAMA_MODEL)
         self.assertEqual(result["provider"], "hosted")
+        self.assertEqual(result["protocol"], "openai")
 
         # Switch to custom with overrides
         result = settings.set_llm_profile("custom", base_url="http://custom-ai:8000", model="custom-model:7b")
@@ -46,21 +48,82 @@ class TestLLMProviderSetup(unittest.TestCase):
         self.assertEqual(settings.OLLAMA_MODEL, "custom-model:7b")
 
     @patch("httpx.Client")
-    def test_probe_endpoint(self, mock_client_cls):
+    def test_probe_endpoint_openai(self, mock_client_cls):
         mock_client = MagicMock()
         mock_client_cls.return_value.__enter__.return_value = mock_client
 
-        # Mock successful /api/tags response
+        # Mock successful /v1/models response
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
-            "models": [{"name": "qwen2.5:14b"}, {"name": "llama3.1:8b"}]
+            "object": "list",
+            "data": [{"id": "gemma-4-12b-it"}],
         }
         mock_client.get.return_value = mock_response
 
         probe = OllamaClient.probe_endpoint("https://chatbot.infospica.in")
         self.assertTrue(probe["available"])
-        self.assertEqual(probe["models"], ["qwen2.5:14b", "llama3.1:8b"])
+        self.assertEqual(probe["protocol"], "openai")
+        self.assertEqual(probe["models"], ["gemma-4-12b-it"])
+
+    @patch("httpx.Client")
+    def test_probe_endpoint_ollama_fallback(self, mock_client_cls):
+        mock_client = MagicMock()
+        mock_client_cls.return_value.__enter__.return_value = mock_client
+
+        # First request (/v1/models) fails with 404, second (/api/tags) succeeds with 200
+        mock_openai_fail = MagicMock()
+        mock_openai_fail.status_code = 404
+
+        mock_ollama_success = MagicMock()
+        mock_ollama_success.status_code = 200
+        mock_ollama_success.json.return_value = {
+            "models": [{"name": "llama3.1:8b"}]
+        }
+
+        mock_client.get.side_effect = [mock_openai_fail, mock_ollama_success]
+
+        probe = OllamaClient.probe_endpoint("http://127.0.0.1:11434")
+        self.assertTrue(probe["available"])
+        self.assertEqual(probe["protocol"], "ollama")
+        self.assertEqual(probe["models"], ["llama3.1:8b"])
+
+    @patch("httpx.Client.post")
+    def test_openai_chat_post_and_normalization(self, mock_post):
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.headers = {"content-type": "application/json"}
+        mock_resp.request = MagicMock()
+        mock_resp.json.return_value = {
+            "choices": [{
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": "{\"result\": \"success\"}",
+                }
+            }],
+            "created": 1794222000,
+            "model": "gemma-4-12b-it",
+        }
+        mock_resp.raise_for_status = MagicMock()
+        mock_post.return_value = mock_resp
+
+        client = OllamaClient(
+            base_url="https://chatbot.infospica.in",
+            model="gemma-4-12b-it",
+            protocol="openai",
+        )
+        resp = client._post("/api/chat", {
+            "model": "gemma-4-12b-it",
+            "messages": [{"role": "user", "content": "hi"}],
+            "format": "json",
+        })
+        data = resp.json()
+        # Normalized for Ollama callers
+        self.assertIn("message", data)
+        self.assertEqual(data["message"]["content"], "{\"result\": \"success\"}")
+        # Standard OpenAI still present
+        self.assertIn("choices", data)
 
     def test_api_llm_status(self):
         response = self.client.get("/api/llm/status")
@@ -88,12 +151,12 @@ class TestLLMProviderSetup(unittest.TestCase):
         # Switch back to hosted via API
         response = self.client.post("/api/llm/switch", json={
             "provider": "hosted",
-            "model": "qwen2.5:14b",
+            "model": "gemma-4-12b-it",
         })
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["active_provider"], "hosted")
-        self.assertEqual(data["active_model"], "qwen2.5:14b")
+        self.assertEqual(data["active_model"], "gemma-4-12b-it")
         self.assertEqual(settings.LLM_PROVIDER, "hosted")
 
 

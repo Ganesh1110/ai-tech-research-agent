@@ -55,6 +55,19 @@ class TestFounderOS(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        settings.DATABASE_URL = f"sqlite:///{_test_db_path}"
+        db_module.engine = create_engine(
+            settings.DATABASE_URL,
+            connect_args={"check_same_thread": False},
+        )
+        db_module.SessionLocal = sessionmaker(
+            bind=db_module.engine,
+            autoflush=False,
+            expire_on_commit=False,
+        )
+        import app.api.routes as routes_module
+        routes_module.SessionLocal = db_module.SessionLocal
+
         create_tables()
         cls.client = TestClient(app)
 

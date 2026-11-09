@@ -50,6 +50,7 @@ from app.api.server import app
 class TestIdeaValidationAndProblemRadar(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        settings.DATABASE_URL = f"sqlite:///{_test_db_path}"
         db_module.engine = create_engine(
             settings.DATABASE_URL,
             connect_args={"check_same_thread": False},

@@ -1,5 +1,6 @@
 import React from "react"
 import { RefreshIcon } from "../common/Icons"
+import { ReportExportButtons, weeklyBriefingMarkdown } from "../common/ReportExportButtons"
 
 export function WeeklyBriefingHero({
   briefing,
@@ -85,6 +86,12 @@ export function WeeklyBriefingHero({
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <ReportExportButtons
+            title={briefing.title || "Weekly Founder Briefing"}
+            filename={`weekly-briefing-${briefing.week_identifier || "latest"}`}
+            markdown={weeklyBriefingMarkdown(briefing)}
+            compact
+          />
           <button
             onClick={onRegenerate}
             disabled={loading}

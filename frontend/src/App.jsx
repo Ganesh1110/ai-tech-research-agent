@@ -29,6 +29,7 @@ import {
   autonomousStart,
   autonomousStop,
   autonomousDiscoveries,
+  submitDiscoveryFeedback,
   autonomousRecommendations,
   autonomousCycles,
   autonomousJobs,
@@ -195,6 +196,13 @@ export default function App() {
     }
   }
 
+  async function handleDiscoveryFeedback(itemId, vote) {
+    const result = await submitDiscoveryFeedback(itemId, vote)
+    const refreshed = await autonomousDiscoveries(50)
+    if (refreshed?.items) setDiscoveries(refreshed.items)
+    return result
+  }
+
   // Process next job
   async function handleTriggerProcess() {
     setIsProcessing(true)
@@ -356,6 +364,7 @@ export default function App() {
             <Discoveries
               discoveries={discoveries}
               rawItems={kbDocs}
+              onFeedback={handleDiscoveryFeedback}
               onSelectCategory={(cat) => console.log(cat)}
               onNavigateToBrainstorm={(prompt) => {
                 setBrainstormPrompt(prompt)

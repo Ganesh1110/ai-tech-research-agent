@@ -553,6 +553,12 @@ class DiscoveredItem(Base):
         String(50), nullable=True
     )
 
+    feedback_vote: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    feedback_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
 
 class DiscoveryScore(Base):
 
@@ -852,6 +858,12 @@ class StartupOpportunity(Base):
 
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    feedback_vote: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    feedback_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
 
     created_at: Mapped[datetime] = mapped_column(
@@ -1047,6 +1059,80 @@ class IdeaVaultItem(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+class MvpMilestone(Base):
+    """Milestone for the MVP execution plan of a validated founder idea."""
+
+    __tablename__ = "mvp_milestones"
+
+    __table_args__ = (
+        Index("idx_mvp_milestone_idea", "idea_id"),
+        Index("idx_mvp_milestone_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+
+    idea_id: Mapped[int] = mapped_column(
+        ForeignKey("idea_vault_items.id", ondelete="CASCADE"), nullable=False
+    )
+
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+
+    description: Mapped[str] = mapped_column(Text, default="")
+
+    status: Mapped[str] = mapped_column(String(30), default="planned", nullable=False)
+
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+class MvpTask(Base):
+    """Trackable task belonging to an MVP milestone."""
+
+    __tablename__ = "mvp_tasks"
+
+    __table_args__ = (
+        Index("idx_mvp_task_milestone", "milestone_id"),
+        Index("idx_mvp_task_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+
+    milestone_id: Mapped[int] = mapped_column(
+        ForeignKey("mvp_milestones.id", ondelete="CASCADE"), nullable=False
+    )
+
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+
+    description: Mapped[str] = mapped_column(Text, default="")
+
+    status: Mapped[str] = mapped_column(String(30), default="todo", nullable=False)
+
+    priority: Mapped[str] = mapped_column(String(20), default="medium", nullable=False)
+
+    due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
 
     updated_at: Mapped[datetime] = mapped_column(

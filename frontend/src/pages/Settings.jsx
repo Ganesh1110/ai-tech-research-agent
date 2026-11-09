@@ -40,7 +40,7 @@ export function Settings({
   const [llmStatus, setLlmStatus] = useState(null)
   const [isSwitchingLlm, setIsSwitchingLlm] = useState(false)
   const [llmMsg, setLlmMsg] = useState("")
-  const [selectedHostedModel, setSelectedHostedModel] = useState("qwen2.5:14b")
+  const [selectedHostedModel, setSelectedHostedModel] = useState("gemma-4-12b-it")
   const [selectedLocalModel, setSelectedLocalModel] = useState("llama3.1:8b")
   const [customBaseUrl, setCustomBaseUrl] = useState("")
   const [customModel, setCustomModel] = useState("")
@@ -336,7 +336,7 @@ export function Settings({
                 const profile = llmStatus?.profiles?.hosted
                 const isCurrent = llmStatus?.active_provider === "hosted"
                 const isOnline = profile?.available ?? false
-                const rawModels = profile?.models && profile.models.length > 0 ? profile.models : [profile?.model || "qwen2.5:14b"]
+                const rawModels = profile?.models && profile.models.length > 0 ? profile.models : [profile?.model || "gemma-4-12b-it"]
                 const models = rawModels.filter((m) => !m.toLowerCase().includes("embed"))
 
                 return (
@@ -359,8 +359,23 @@ export function Settings({
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                           <span style={{ fontSize: 20 }}>☁️</span>
                           <div>
-                            <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--text-bright)" }}>
-                              Infospica Cloud AI
+                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                              <span style={{ fontSize: 14.5, fontWeight: 700, color: "var(--text-bright)" }}>
+                                Infospica Cloud AI
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: 600,
+                                  padding: "1px 6px",
+                                  borderRadius: 4,
+                                  background: "rgba(56, 189, 248, 0.15)",
+                                  color: "#38bdf8",
+                                  border: "1px solid rgba(56, 189, 248, 0.3)",
+                                }}
+                              >
+                                OpenAI API (v1)
+                              </span>
                             </div>
                             <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
                               {profile?.base_url || "https://chatbot.infospica.in"}
@@ -384,7 +399,7 @@ export function Settings({
                       </div>
 
                       <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12, lineHeight: 1.4 }}>
-                        Hosted remote Ollama server with high-throughput inference models preloaded.
+                        Hosted remote AI with OpenAI-compatible API and high-throughput inference models preloaded.
                       </p>
 
                       <div style={{ marginBottom: 10 }}>
@@ -473,8 +488,23 @@ export function Settings({
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                           <span style={{ fontSize: 20 }}>💻</span>
                           <div>
-                            <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--text-bright)" }}>
-                              Local System Ollama
+                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                              <span style={{ fontSize: 14.5, fontWeight: 700, color: "var(--text-bright)" }}>
+                                Local System Ollama
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: 600,
+                                  padding: "1px 6px",
+                                  borderRadius: 4,
+                                  background: "rgba(16, 185, 129, 0.15)",
+                                  color: "#10b981",
+                                  border: "1px solid rgba(16, 185, 129, 0.3)",
+                                }}
+                              >
+                                Ollama API
+                              </span>
                             </div>
                             <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
                               {profile?.base_url || "http://127.0.0.1:11434"}

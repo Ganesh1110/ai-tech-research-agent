@@ -42,7 +42,7 @@ export const NAV_ITEMS = [
 
 export function Sidebar({ currentTab, onSelectTab, healthData }) {
   const isOnline = healthData?.ollama_available ?? true
-  const modelName = healthData?.ollama_model || "qwen2.5:14b"
+  const modelName = healthData?.ollama_model || "gemma-4-12b-it"
   const [sidebarMetrics, setSidebarMetrics] = React.useState([
     10, 12, 14, 18, 16, 20, 24, 22, 28,
   ])

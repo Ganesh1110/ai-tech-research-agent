@@ -8,6 +8,7 @@ import {
   RefreshIcon,
 } from "../components/common/Icons"
 import { runOrchestrate } from "../services/api"
+import { ReportExportButtons, feasibilityMarkdown } from "../components/common/ReportExportButtons"
 
 const DEFAULT_SPECIALISTS = "developer_tools,ai_llm,general"
 
@@ -143,6 +144,12 @@ export function Feasibility() {
               <span style={{ color: "var(--accent-cyan)" }}>{report.duration?.toFixed(1) || 0}s</span>
               <span style={{ color: "var(--text-dim)" }}>{report.sources} sources</span>
             </div>
+            <ReportExportButtons
+              title={`Feasibility Report - ${report.idea}`}
+              filename={`${report.idea.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-feasibility-report`}
+              markdown={feasibilityMarkdown(report)}
+              compact
+            />
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
