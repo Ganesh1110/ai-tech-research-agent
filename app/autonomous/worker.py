@@ -13,7 +13,13 @@ from app.autonomous.job_queue import JobQueue
 from app.autonomous.recommendation import RecommendationEngine
 from app.collectors.github import fetch_github_repositories
 from app.collectors.arxiv import fetch_arxiv_papers
-from app.collectors.rss import fetch_rss_feeds
+from app.collectors.autonomous_sources import (
+    fetch_ai_automation_feeds,
+    fetch_ai_models,
+    fetch_datasets,
+    fetch_github_category,
+)
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -291,55 +297,28 @@ class JobWorker:
 
         }
 
-    # ---- placeholder collectors (expandable) --------------------------
+    # ---- live category collectors -------------------------------------
 
     def _collect_mcp(self) -> list:
-
-        return self._placeholder_items("mcp_skills", [
-
-            {"title": "MCP Server Registry", "description": "Registry of MCP servers", "url": "https://github.com/modelcontextprotocol/servers"},
-
-        ])
+        return fetch_github_category("mcp_skills", "topic:mcp-server OR topic:model-context-protocol")
 
     def _collect_ai_models(self) -> list:
-
-        return self._placeholder_items("ai_models", [
-
-            {"title": "Qwen2.5-14B", "description": "14B parameter LLM", "url": "https://huggingface.co/Qwen/Qwen2.5-14B"},
-
-        ])
+        return fetch_ai_models(limit=max(settings.GITHUB_RESULTS_PER_TOPIC, 1))
 
     def _collect_datasets(self) -> list:
-
-        return self._placeholder_items("datasets", [])
+        return fetch_datasets(limit=max(settings.GITHUB_RESULTS_PER_TOPIC, 1))
 
     def _collect_developer_tools(self) -> list:
-
-        return self._placeholder_items("developer_tools", [])
+        return fetch_github_category("developer_tools", "topic:developer-tools OR topic:devtools")
 
     def _collect_react_native(self) -> list:
-
-        return self._placeholder_items("react_native", [])
+        return fetch_github_category("react_native", "topic:react-native")
 
     def _collect_open_source(self) -> list:
-
-        return self._placeholder_items("open_source", [])
+        return fetch_github_category("open_source", "is:public stars:>=25")
 
     def _collect_ai_automation(self) -> list:
-
-        return self._placeholder_items("ai_automation", [])
-
-    @staticmethod
-
-    def _placeholder_items(category: str, items: list) -> list:
-
-        for it in items:
-
-            it.setdefault("source", category)
-
-            it.setdefault("external_id", it.get("url", it.get("title", "")))
-
-        return items
+        return fetch_ai_automation_feeds()
 
 
 __all__ = [

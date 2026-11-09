@@ -5,6 +5,7 @@ relevance scores, and persist new discoveries to the database.
 """
 
 import logging
+import math
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -195,8 +196,14 @@ class DiscoveryManager:
         ]
 
         hits = sum(1 for t in new_terms if t in text)
-
-        return min(hits / 4.0 * 100.0, 100.0)
+        text_score = min(hits / 4.0 * 100.0, 100.0)
+        metadata = data.get("metadata") or {}
+        try:
+            stars_per_day = max(float(metadata.get("average_stars_per_day_since_creation") or 0), 0.0)
+        except (TypeError, ValueError):
+            stars_per_day = 0.0
+        velocity_score = min(100.0, 18.0 * math.log1p(stars_per_day))
+        return max(text_score, velocity_score)
 
     @staticmethod
 

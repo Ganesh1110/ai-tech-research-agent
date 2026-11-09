@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import html
 import logging
+import math
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import feedparser
 import httpx
+from app.collectors.github import get_headers
 
 logger = logging.getLogger(__name__)
 
@@ -38,13 +40,41 @@ HIGH_PAIN_KEYWORDS = {
 
 
 def _calculate_severity(text: str) -> float:
-    """Calculates sentiment severity (1.0 - 10.0) based on detected pain signals."""
-    lower = text.lower()
-    score = 5.0
-    for kw, weight in HIGH_PAIN_KEYWORDS.items():
-        if kw in lower:
-            score += weight
-    return min(10.0, round(score, 1))
+    """Estimate pain language intensity; zero detected signals stays low."""
+    lower = f" {text.lower()} "
+    weighted_hits = sum(
+        weight * min(len(re.findall(rf"\b{re.escape(keyword)}\b", lower)), 3)
+        for keyword, weight in HIGH_PAIN_KEYWORDS.items()
+    )
+    intensity = 2.0 + (2.0 * math.log1p(weighted_hits))
+    return min(10.0, round(intensity, 1))
+
+
+def _calculate_frequency(
+    *, score: float = 0, comments: float = 0, views: float = 0
+) -> float:
+    """Map observed engagement and repo growth to a bounded 1-10 signal."""
+    signal = (
+        math.log1p(max(score, 0))
+        + 1.5 * math.log1p(max(comments, 0))
+        + 0.2 * math.log1p(max(views, 0))
+    )
+    return min(10.0, round(1.0 + 2.0 * math.log1p(signal), 1))
+
+
+def _fetch_rss_feed(url: str, timeout: float = 8.0):
+    """Fetch RSS bytes with a bounded network timeout before parsing locally."""
+    with httpx.Client(
+        timeout=httpx.Timeout(timeout, connect=min(timeout, 3.0)),
+        follow_redirects=True,
+        headers={"User-Agent": "AI-Founder-OS-Radar/3.0"},
+    ) as client:
+        response = client.get(url)
+        response.raise_for_status()
+    parsed = feedparser.parse(response.content)
+    if parsed.bozo and not parsed.entries:
+        raise ValueError(f"Could not parse RSS feed {url}: {parsed.bozo_exception}")
+    return parsed
 
 
 def _calculate_composite_score(severity: float, frequency: float, commercial: float) -> float:
@@ -108,19 +138,20 @@ def fetch_hacker_news_problems(limit: int = 10) -> List[Dict[str, Any]]:
                     break
                 try:
                     resp = client.get(url, params={"query": q, "tags": "story", "hitsPerPage": 4}, headers=headers)
+                    resp.raise_for_status()
                     if resp.status_code == 200:
                         for hit in resp.json().get("hits", []):
                             title = clean_html(hit.get("title", ""))
                             if not title or len(title) < 12:
                                 continue
                             text_content = clean_html(hit.get("story_text") or title)
-                            points = hit.get("points") or 1
+                            points = hit.get("points") or 0
                             num_comments = hit.get("num_comments") or 0
                             hn_id = hit.get("objectID")
 
                             category = detect_cross_domain_category(title, text_content)
                             severity = _calculate_severity(title + " " + text_content)
-                            frequency = min(10.0, round(3.5 + (num_comments / 20.0) + (points / 40.0), 1))
+                            frequency = _calculate_frequency(score=points, comments=num_comments)
                             commercial = 9.0 if category in ["Healthcare & Medical", "Fintech & Finance", "Real Estate & Housing"] else 7.5
                             composite = _calculate_composite_score(severity, frequency, commercial)
 
@@ -138,9 +169,9 @@ def fetch_hacker_news_problems(limit: int = 10) -> List[Dict[str, Any]]:
                                 "suggested_tech_stack": ["FastAPI", "React", "Domain Automation"],
                             })
                 except Exception as inner_exc:
-                    logger.debug(f"HN query {q} issue: {inner_exc}")
+                    logger.warning("Hacker News query failed (%s): %s", q, inner_exc)
     except Exception as exc:
-        logger.debug(f"HN live scraper: {exc}")
+        logger.warning("Hacker News source failed: %s", exc)
 
     return problems[:limit]
 
@@ -164,7 +195,7 @@ def fetch_reddit_problems(limit: int = 12) -> List[Dict[str, Any]]:
         if len(problems) >= limit:
             break
         try:
-            feed = feedparser.parse(feed_url)
+            feed = _fetch_rss_feed(feed_url)
             for entry in feed.entries[:3]:
                 raw_title = entry.get("title", "")
                 title = clean_html(raw_title)
@@ -178,7 +209,9 @@ def fetch_reddit_problems(limit: int = 12) -> List[Dict[str, Any]]:
                 full_text = f"{title} {summary}"
                 cat = detect_cross_domain_category(title, summary) or default_cat
                 severity = _calculate_severity(full_text)
-                frequency = 8.0
+                score = float(entry.get("score") or entry.get("ups") or 0)
+                comments = float(entry.get("num_comments") or entry.get("slash_comments") or 0)
+                frequency = _calculate_frequency(score=score, comments=comments)
                 commercial = 8.8 if cat in ["Healthcare & Medical", "Fintech & Finance"] else 7.5
                 composite = _calculate_composite_score(severity, frequency, commercial)
 
@@ -193,10 +226,11 @@ def fetch_reddit_problems(limit: int = 12) -> List[Dict[str, Any]]:
                     "commercial_viability": commercial,
                     "composite_pain_score": composite,
                     "sentiment_quotes": [title[:140]],
+                    "engagement": {"score": score, "comments": comments},
                     "suggested_tech_stack": ["Web App", "FastAPI", "Database", "Notification Engine"],
                 })
         except Exception as exc:
-            logger.debug(f"Reddit RSS scraper for {feed_url}: {exc}")
+            logger.warning("Reddit RSS source failed (%s): %s", feed_url, exc)
 
     return problems[:limit]
 
@@ -214,12 +248,14 @@ def fetch_github_problems(limit: int = 6) -> List[Dict[str, Any]]:
         "order": "desc",
         "per_page": limit,
     }
-    headers = {"User-Agent": "AI-Founder-OS-Radar/3.0", "Accept": "application/vnd.github.v3+json"}
+    headers = get_headers()
+    headers["User-Agent"] = "AI-Founder-OS-Radar/3.0"
     problems = []
 
     try:
         with httpx.Client(timeout=8, follow_redirects=True) as client:
             resp = client.get(url, params=params, headers=headers)
+            resp.raise_for_status()
             if resp.status_code == 200:
                 data = resp.json()
                 for item in data.get("items", []):
@@ -229,7 +265,11 @@ def fetch_github_problems(limit: int = 6) -> List[Dict[str, Any]]:
                     html_url = item.get("html_url", "")
 
                     severity = _calculate_severity(title + " " + body)
-                    frequency = min(10.0, round(4.5 + (comments / 20.0), 1))
+                    reactions = item.get("reactions") or {}
+                    frequency = _calculate_frequency(
+                        score=int(reactions.get("+1") or 0),
+                        comments=comments,
+                    )
                     commercial = 8.8
                     composite = _calculate_composite_score(severity, frequency, commercial)
 
@@ -247,7 +287,7 @@ def fetch_github_problems(limit: int = 6) -> List[Dict[str, Any]]:
                         "suggested_tech_stack": ["C++", "Python", "FastAPI", "DevTools"],
                     })
     except Exception as exc:
-        logger.debug(f"GitHub search issues: {exc}")
+        logger.warning("GitHub Issues source failed: %s", exc)
 
     return problems
 
@@ -273,6 +313,7 @@ def fetch_app_store_problems(limit: int = 8) -> List[Dict[str, Any]]:
         try:
             with httpx.Client(timeout=8, follow_redirects=True) as client:
                 resp = client.get(url, headers={"User-Agent": "Mozilla/5.0"})
+                resp.raise_for_status()
                 if resp.status_code == 200:
                     entries = resp.json().get("feed", {}).get("entry", [])
                     for e in entries[1:]:  # First item is app metadata
@@ -287,8 +328,14 @@ def fetch_app_store_problems(limit: int = 8) -> List[Dict[str, Any]]:
 
                                 full_title = f"{app_name} Review: {title}"
                                 cat = detect_cross_domain_category(full_title, content) or default_cat
-                                severity = _calculate_severity(title + " " + content)
-                                frequency = 8.5
+                                severity = min(10.0, _calculate_severity(title + " " + content) + max(0, 3 - rating) * 0.3)
+                                low_rating_count = sum(
+                                    1 for review in entries[1:]
+                                    if int(review.get("im:rating", {}).get("label", 5)) <= 2
+                                )
+                                frequency = _calculate_frequency(
+                                    score=max(0, 5 - rating), comments=low_rating_count
+                                )
                                 commercial = 8.5 if cat in ["Real Estate & Housing", "Healthcare & Medical"] else 7.0
                                 composite = _calculate_composite_score(severity, frequency, commercial)
 
@@ -312,7 +359,7 @@ def fetch_app_store_problems(limit: int = 8) -> List[Dict[str, Any]]:
                         except Exception:
                             continue
         except Exception as exc:
-            logger.debug(f"App Store scraper for app {app_id}: {exc}")
+            logger.warning("App Store source failed for app %s: %s", app_id, exc)
 
     return problems[:limit]
 
@@ -337,6 +384,7 @@ def fetch_stackoverflow_problems(limit: int = 5) -> List[Dict[str, Any]]:
     try:
         with httpx.Client(timeout=8, follow_redirects=True) as client:
             resp = client.get(url, params=params, headers=headers)
+            resp.raise_for_status()
             if resp.status_code == 200:
                 for item in resp.json().get("items", []):
                     title = clean_html(item.get("title", ""))
@@ -345,7 +393,11 @@ def fetch_stackoverflow_problems(limit: int = 5) -> List[Dict[str, Any]]:
                     answer_count = item.get("answer_count", 0)
 
                     severity = _calculate_severity(title)
-                    frequency = min(10.0, round(4.0 + (score / 15.0), 1))
+                    frequency = _calculate_frequency(
+                        score=score,
+                        comments=answer_count,
+                        views=item.get("view_count", 0),
+                    )
                     commercial = 8.0
                     composite = _calculate_composite_score(severity, frequency, commercial)
 
@@ -363,7 +415,7 @@ def fetch_stackoverflow_problems(limit: int = 5) -> List[Dict[str, Any]]:
                         "suggested_tech_stack": ["TypeScript", "Python", "Profiling Tools"],
                     })
     except Exception as exc:
-        logger.debug(f"StackOverflow search: {exc}")
+        logger.warning("Stack Overflow source failed: %s", exc)
 
     return problems
 
@@ -381,6 +433,7 @@ def fetch_devto_problems(limit: int = 5) -> List[Dict[str, Any]]:
     try:
         with httpx.Client(timeout=8, follow_redirects=True) as client:
             resp = client.get(url, params=params, headers={"User-Agent": "AI-Founder-OS-Radar/3.0"})
+            resp.raise_for_status()
             if resp.status_code == 200:
                 for art in resp.json():
                     title = clean_html(art.get("title", ""))
@@ -389,7 +442,10 @@ def fetch_devto_problems(limit: int = 5) -> List[Dict[str, Any]]:
                     reactions = art.get("public_reactions_count", 0)
 
                     severity = _calculate_severity(title + " " + desc)
-                    frequency = min(10.0, round(4.0 + (reactions / 15.0), 1))
+                    frequency = _calculate_frequency(
+                        score=reactions,
+                        comments=art.get("comments_count", 0),
+                    )
                     commercial = 8.0
                     composite = _calculate_composite_score(severity, frequency, commercial)
 
@@ -407,7 +463,7 @@ def fetch_devto_problems(limit: int = 5) -> List[Dict[str, Any]]:
                         "suggested_tech_stack": ["Full-Stack", "Web Frameworks"],
                     })
     except Exception as exc:
-        logger.debug(f"Dev.to scraper: {exc}")
+        logger.warning("Dev.to source failed: %s", exc)
 
     return problems
 

@@ -23,7 +23,7 @@ It combines a **Technology Research Analyst**, **AI Startup Co-Founder**, **Prod
 | **Personal Self-Growth & Skill Matrix** | Tracks competencies across AI/LLM, Agentic AI, Backend Systems, Frontend, and Startup Strategy, with target levels and actionable micro-learning exercises. |
 | **Multi-Agent Research Orchestration** | Coordinates specialist agents (`ai_llm`, `agentic_ai`, `react_native`, `developer_tools`, `open_source`, `general`) with shared memory, traceable citations, and evidence validation. |
 | **Hybrid Knowledge Base & Vector Store** | Hybrid search (BM25 + vector embeddings + RRF reranking) with entity knowledge graphs and stale-document refresh. |
-| **Autonomous Execution Engine** | Background APScheduler cron jobs (5-min discovery cycles), persistent SQLite job queue, atomic worker claims, retry logic, and stale-job recovery. |
+| **Autonomous Execution Engine** | Background APScheduler cycles with live GitHub, Hugging Face, arXiv, and RSS collection, persistent database-backed jobs, retry logic, and stale-job recovery. |
 | **React Cyber-Telemetry Command Center** | High-density OLED-dark dashboard with Command Center, Startup Studio, Product Lab, Growth Center, Tech Radar, Knowledge Graph, and live system telemetry. |
 
 ---
@@ -569,8 +569,8 @@ CLI: `python -m app.main --kb-stats`
   - Discovery cycle every 300 seconds (5 minutes) — enqueues 9 category collection jobs
   - Weekly Founder Briefing every Monday at 08:00 (timezone-aware)
 - **Job Queue** (`JobQueue`): `agent_jobs` table in the configured database. Claims use row locking where supported and a conditional status update; retries are capped at 3, and workers periodically recover jobs running longer than 600 seconds.
-- **Worker** (`JobWorker`): Runs GitHub and arXiv collectors. MCP and AI-model handlers currently return fixed sample records; dataset, developer-tool, React Native, open-source, and AI-automation handlers currently return no records.
-- **Discovery Manager**: Dedup by `external_id` + `source`, 5-factor scoring (relevance 30% / novelty 20% / technical usefulness 20% / maturity 15% / application value 15%), recommendation levels (`high_priority` ≥85, `worth_investigating` ≥70, `keep_in_kb` ≥50, `low_priority` <50)
+- **Worker** (`JobWorker`): Uses GitHub search for MCP servers, developer tools, React Native, and active open-source repositories; Hugging Face Hub APIs for text-generation models and datasets; arXiv for papers; and n8n/LangChain RSS feeds for AI automation. Public source APIs may return empty results or rate-limit requests.
+- **Discovery Manager**: Dedup by `external_id` + `source`, 5-factor scoring (relevance 30% / novelty 20% / technical usefulness 20% / maturity 15% / application value 15%); novelty uses an age-normalized GitHub star-count proxy, not a time-series star-growth measurement. Recommendation levels: `high_priority` ≥85, `worth_investigating` ≥70, `keep_in_kb` ≥50, `low_priority` <50.
 - **Coordinator**: `DiscoveryCoordinator` aggregates cycle counts and marks the cycle complete after all nine category jobs reach a terminal state.
 
 CLI: `python -m app.main --autonomous`
@@ -596,8 +596,8 @@ API: `POST /api/autonomous/start`, `GET /api/autonomous/status`, etc.
 
 ### Global Problem Radar
 - Live crawler across Hacker News (Algolia), Reddit RSS, GitHub Issues, Apple App Store reviews, Stack Overflow, Dev.to
-- Keyword-based severity scoring, cross-domain category detection (Healthcare, Fintech, Real Estate, Education, Retail, AI Workflow, DevTools, SaaS, Consumer)
-- Composite pain score = (severity×0.4 + frequency×0.3 + commercial×0.3) × 10
+- Pain-language severity heuristics and engagement-based frequency signals (votes, comments, views, and review volume where exposed by the source), plus cross-domain category detection (Healthcare, Fintech, Real Estate, Education, Retail, AI Workflow, DevTools, SaaS, Consumer)
+- Composite pain score = (severity×0.4 + frequency×0.3 + commercial×0.3) × 10; the heuristic weights are not calibrated against user feedback yet
 - Strict URL/title deduplication; offline fallback dataset for sandbox testing
 - Endpoints: `/api/problems`, `/api/problems/scan`
 
