@@ -25,6 +25,8 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
   const [searchPhase, setSearchPhase] = useState(0)
   const [expandedActivity, setExpandedActivity] = useState({}) // msgId -> boolean
 
+  const engineLabel = searchEngine === "google" ? "Google" : searchEngine === "bing" ? "Bing" : "Google & Bing"
+
   useEffect(() => {
     let interval
     if (isSending) {
@@ -184,8 +186,6 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
       localStorage.setItem("ai_brainstorm_history", JSON.stringify(initial))
     }
   }
-
-  const engineLabel = searchEngine === "google" ? "Google" : searchEngine === "bing" ? "Bing" : "Google & Bing"
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 170px)", gap: 16 }}>
