@@ -1,7 +1,7 @@
 import React, { useState } from "react"
 import { CopyIcon, CheckCircleIcon, ExternalLinkIcon } from "./Icons"
 
-export function FormattedMessage({ content, isUser = false, onFollowUp }) {
+export function FormattedMessage({ content, isUser = false, onFollowUp, sources = [] }) {
   const [copied, setCopied] = useState(false)
   const [expandedSources, setExpandedSources] = useState(false)
 
@@ -15,12 +15,29 @@ export function FormattedMessage({ content, isUser = false, onFollowUp }) {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  // Split into main content and sources section if present
+  // Split into main content, related questions, and sources section
   let mainText = content || ""
   let sourcesText = ""
+  let relatedText = ""
+
+  const relatedKeywords = [
+    "## Related Research Inquiries:",
+    "## Related Inquiries:",
+    "## Related Questions:",
+  ]
+
+  for (const rk of relatedKeywords) {
+    if (mainText.includes(rk)) {
+      const parts = mainText.split(rk)
+      mainText = parts[0]
+      relatedText = parts.slice(1).join(rk)
+      break
+    }
+  }
 
   const sourcesKeywords = [
     "## 6. Curated Technical References",
+    "## Consulted Sources & Literature:",
     "## Consulted Sources",
     "## Sources & Literature",
     "Sources:",
@@ -37,6 +54,152 @@ export function FormattedMessage({ content, isUser = false, onFollowUp }) {
 
   // Parse lines for markdown formatting
   const lines = mainText.split("\n")
+
+  // Parse sources section into clean cards
+  const sourceLines = sourcesText ? sourcesText.split("\n").filter((l) => l.trim()) : []
+  const parsedSources = []
+  let currentSource = null
+
+  for (const sLine of sourceLines) {
+    const trimmed = sLine.trim()
+    if (trimmed.startsWith("- **[") || trimmed.startsWith("[") || /^\d+\./.test(trimmed)) {
+      if (currentSource) parsedSources.push(currentSource)
+      currentSource = { title: trimmed, url: "" }
+    } else if (trimmed.startsWith("http") || trimmed.startsWith("<http")) {
+      if (currentSource) {
+        currentSource.url = trimmed.replace(/[<>]/g, "")
+      }
+    } else if (currentSource && !currentSource.title.includes(trimmed)) {
+      currentSource.title += ` • ${trimmed}`
+    }
+  }
+  if (currentSource) parsedSources.push(currentSource)
+
+  const activeSources = sources && sources.length > 0 ? sources : parsedSources
+
+  // Parse follow-up inquiry suggestions
+  const followUpLines = relatedText
+    ? relatedText
+        .split("\n")
+        .map((l) => l.replace(/^[-*•\d.]+\s*/, "").trim())
+        .filter((l) => l.length > 5)
+    : []
+
+  const renderInlineElements = (text) => {
+    if (!text) return text
+
+    const parts = []
+    let remaining = text
+
+    // Regex for inline code `code`, **bold**, citations [1], or URLs
+    const regex = /(\*\*[^*]+\*\*|`[^`]+`|\[\d+\]|<https?:\/\/[^>]+>|https?:\/\/[^\s]+)/g
+    let match
+    let lastIndex = 0
+
+    while ((match = regex.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        parts.push(text.substring(lastIndex, match.index))
+      }
+
+      const matchText = match[0]
+
+      if (matchText.startsWith("**") && matchText.endsWith("**")) {
+        parts.push(
+          <strong key={match.index} style={{ color: "#ffffff", fontWeight: 700 }}>
+            {matchText.slice(2, -2)}
+          </strong>
+        )
+      } else if (matchText.startsWith("`") && matchText.endsWith("`")) {
+        parts.push(
+          <code
+            key={match.index}
+            style={{
+              background: "rgba(255, 255, 255, 0.08)",
+              padding: "1px 5px",
+              borderRadius: 4,
+              fontFamily: "monospace",
+              color: "#38bdf8",
+              fontSize: 12,
+            }}
+          >
+            {matchText.slice(1, -1)}
+          </code>
+        )
+      } else if (/^\[\d+\]$/.test(matchText)) {
+        // Perplexity & Gemini inline superscript citation pill [1]
+        const num = parseInt(matchText.slice(1, -1))
+        const matchedSrc = activeSources[num - 1]
+        const targetUrl = matchedSrc?.url || ""
+        const targetTitle = matchedSrc?.title || `Source ${num}`
+        const targetDomain = matchedSrc?.domain || ""
+
+        parts.push(
+          <span
+            key={match.index}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (targetUrl) window.open(targetUrl, "_blank", "noopener,noreferrer")
+            }}
+            title={targetUrl ? `${targetTitle}\n${targetDomain || targetUrl}` : `Citation [${num}]`}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: "0.72rem",
+              fontWeight: 700,
+              color: "#38bdf8",
+              background: "rgba(56, 189, 248, 0.16)",
+              border: "1px solid rgba(56, 189, 248, 0.4)",
+              borderRadius: 6,
+              padding: "0 5px",
+              margin: "0 2px",
+              cursor: targetUrl ? "pointer" : "default",
+              verticalAlign: "super",
+              lineHeight: "14px",
+              transition: "all 0.15s ease",
+            }}
+            onMouseEnter={(e) => {
+              if (targetUrl) e.currentTarget.style.background = "rgba(56, 189, 248, 0.3)"
+            }}
+            onMouseLeave={(e) => {
+              if (targetUrl) e.currentTarget.style.background = "rgba(56, 189, 248, 0.16)"
+            }}
+          >
+            {num}
+          </span>
+        )
+      } else if (matchText.startsWith("<http") || matchText.startsWith("http")) {
+        const cleanUrl = matchText.replace(/[<>]/g, "")
+        parts.push(
+          <a
+            key={match.index}
+            href={cleanUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              color: "#38bdf8",
+              textDecoration: "underline",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 3,
+              fontSize: 12,
+            }}
+          >
+            {cleanUrl.length > 40 ? cleanUrl.substring(0, 37) + "..." : cleanUrl}
+            <ExternalLinkIcon size={11} />
+          </a>
+        )
+      }
+
+      lastIndex = regex.lastIndex
+    }
+
+    if (lastIndex < text.length) {
+      parts.push(text.substring(lastIndex))
+    }
+
+    return parts.length > 0 ? parts : text
+  }
 
   const renderFormattedLine = (line, idx) => {
     const trimmed = line.trim()
@@ -267,26 +430,6 @@ export function FormattedMessage({ content, isUser = false, onFollowUp }) {
     return parts.length > 0 ? parts : text
   }
 
-  // Parse sources section into clean cards
-  const sourceLines = sourcesText ? sourcesText.split("\n").filter((l) => l.trim()) : []
-  const parsedSources = []
-  let currentSource = null
-
-  for (const sLine of sourceLines) {
-    const trimmed = sLine.trim()
-    if (trimmed.startsWith("- **[") || trimmed.startsWith("[") || /^\d+\./.test(trimmed)) {
-      if (currentSource) parsedSources.push(currentSource)
-      currentSource = { title: trimmed, url: "" }
-    } else if (trimmed.startsWith("http") || trimmed.startsWith("<http")) {
-      if (currentSource) {
-        currentSource.url = trimmed.replace(/[<>]/g, "")
-      }
-    } else if (currentSource && !currentSource.title.includes(trimmed)) {
-      currentSource.title += ` • ${trimmed}`
-    }
-  }
-  if (currentSource) parsedSources.push(currentSource)
-
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}>
       {/* Top Action Bar */}
@@ -437,6 +580,40 @@ export function FormattedMessage({ content, isUser = false, onFollowUp }) {
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Perplexity / Gemini Style Related Questions */}
+      {followUpLines.length > 0 && onFollowUp && (
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid rgba(255, 255, 255, 0.08)" }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted, #94a3b8)", marginBottom: 6 }}>
+            Related Research Questions:
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {followUpLines.slice(0, 3).map((item, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => onFollowUp(item)}
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 6,
+                  background: "rgba(30, 41, 59, 0.6)",
+                  border: "1px solid rgba(56, 189, 248, 0.25)",
+                  color: "#38bdf8",
+                  fontSize: 11,
+                  fontWeight: 500,
+                  cursor: "pointer",
+                  textAlign: "left",
+                  transition: "all 0.15s ease",
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(56, 189, 248, 0.18)" }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(30, 41, 59, 0.6)" }}
+              >
+                + {item}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>

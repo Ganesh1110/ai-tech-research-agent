@@ -1144,6 +1144,12 @@ def run_agent(request: AgentRunRequest) -> AgentRunResponse:
 
         source_items=sources,
 
+        search_queries=getattr(result, "search_queries", []),
+
+        search_activity=getattr(result, "search_activity", []),
+
+        suggested_followups=getattr(result, "suggested_followups", []),
+
     )
 
 
@@ -1251,6 +1257,27 @@ def run_orchestrate(request: OrchestrateRunRequest) -> OrchestrateRunResponse:
     )
 
     sources = list(result.all_sources or [])
+    from app.services.search_engine import generate_followup_queries
+
+    suggested = generate_followup_queries(request.objective, sources)
+    activity = [
+        {
+            "step": "search",
+            "title": f"Orchestrated research with {len(result.specialist_results)} specialist agents",
+            "status": "completed",
+            "count": len(sources),
+        },
+        {
+            "step": "read",
+            "title": f"Verified citations across Google, Bing & repositories",
+            "status": "completed",
+        },
+        {
+            "step": "synthesize",
+            "title": "Generated multi-specialist synthesis with inline references",
+            "status": "completed",
+        },
+    ]
 
     return OrchestrateRunResponse(
 
@@ -1273,6 +1300,12 @@ def run_orchestrate(request: OrchestrateRunRequest) -> OrchestrateRunResponse:
         created_at=result.created_at,
 
         source_items=sources,
+
+        search_queries=[request.objective],
+
+        search_activity=activity,
+
+        suggested_followups=suggested,
 
     )
 

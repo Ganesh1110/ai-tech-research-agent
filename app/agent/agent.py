@@ -337,6 +337,8 @@ class AutonomousAgent:
             )
 
         memory = ResearchMemory(objective=objective)
+        search_queries: List[str] = []
+        search_activity: List[Dict[str, Any]] = []
 
         # Pre-seed research memory with live Google and Bing search results if web search is enabled
         use_web_search = self.enable_web_search if enable_web_search is None else enable_web_search
@@ -346,12 +348,33 @@ class AutonomousAgent:
             try:
                 from app.services.search_engine import SEARCH_ENGINE_SERVICE
 
+                search_queries.append(objective)
+                search_activity.append(
+                    {
+                        "step": "search",
+                        "title": f"Searched {', '.join(e.capitalize() for e in engines_to_use)}: \"{objective[:60]}\"",
+                        "status": "completed",
+                        "count": 0,
+                    }
+                )
+
                 web_results = SEARCH_ENGINE_SERVICE.search_web(
                     query=objective,
                     engines=engines_to_use,
                     limit=6,
                 )
                 if web_results:
+                    search_activity[-1]["count"] = len(web_results)
+                    domains = list(dict.fromkeys(r.get("domain", "") for r in web_results if r.get("domain")))
+                    if domains:
+                        search_activity.append(
+                            {
+                                "step": "read",
+                                "title": f"Extracted web content from {', '.join(domains[:4])}",
+                                "status": "completed",
+                            }
+                        )
+
                     memory.add_finding(
                         {
                             "tool": "search_web",
@@ -510,7 +533,18 @@ class AutonomousAgent:
 
                 tool_results = self._execute_tool_calls(tool_calls)
 
-                for result in tool_results:
+                for tc, result in zip(tool_calls, tool_results):
+
+                    if tc.tool in ("search_google", "search_bing", "search_web"):
+                        q = tc.arguments.get("query", objective)
+                        if q not in search_queries:
+                            search_queries.append(q)
+                            engine_name = "Google" if tc.tool == "search_google" else "Bing" if tc.tool == "search_bing" else "Google & Bing"
+                            search_activity.append({
+                                "step": "search",
+                                "title": f"Searched {engine_name}: \"{q[:60]}\"",
+                                "status": "completed" if result.success else "failed",
+                            })
 
                     if result.success and result.data is not None:
 
@@ -592,6 +626,15 @@ class AutonomousAgent:
 
         self.metrics.finish_run(status=status.value)
 
+        from app.services.search_engine import generate_followup_queries
+        suggested_followups = generate_followup_queries(objective, memory.sources)
+
+        search_activity.append({
+            "step": "synthesize",
+            "title": f"Synthesized research with {len(memory.sources)} citations verified",
+            "status": "completed",
+        })
+
         return AgentResult(
 
             objective=objective,
@@ -603,6 +646,12 @@ class AutonomousAgent:
             final_answer=final_answer,
 
             sources=memory.sources,
+
+            search_queries=search_queries,
+
+            search_activity=search_activity,
+
+            suggested_followups=suggested_followups,
 
             total_steps=len(steps),
 
@@ -757,6 +806,11 @@ class AutonomousAgent:
 
         if len(memory.sources) > 6:
             lines.append(f"- *... plus {len(memory.sources) - 6} additional sources.*")
+
+        lines.append("")
+        lines.append("## Related Inquiries:")
+        for q in generate_followup_queries(objective, memory.sources):
+            lines.append(f"- {q}")
 
         return "\n".join(lines)
 

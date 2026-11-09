@@ -51,10 +51,14 @@ class ResearchPlan(BaseModel):
 
 
 class SourceRecord(BaseModel):
-    id: Optional[int] = None
+    id: Optional[Any] = None
     title: str
     url: str
     source: Optional[str] = None
+    engine: Optional[str] = None
+    domain: Optional[str] = None
+    snippet: Optional[str] = None
+    favicon: Optional[str] = None
     relevance_score: Optional[int] = None
 
 
@@ -63,7 +67,10 @@ class AgentResult(BaseModel):
     status: AgentStatus
     steps: List[AgentStep] = Field(default_factory=list)
     final_answer: Optional[str] = None
-    sources: List[SourceRecord] = Field(default_factory=list)
+    sources: List[Any] = Field(default_factory=list)
+    search_queries: List[str] = Field(default_factory=list)
+    search_activity: List[Dict[str, Any]] = Field(default_factory=list)
+    suggested_followups: List[str] = Field(default_factory=list)
     total_steps: int = 0
     completed_at: Optional[str] = None
     metrics: Optional[Dict[str, Any]] = None

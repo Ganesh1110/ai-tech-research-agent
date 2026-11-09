@@ -26,6 +26,9 @@ class AgentRunResponse(BaseModel):
     final_answer: str
     completed_at: Optional[str] = None
     source_items: Optional[List[Dict[str, Any]]] = None
+    search_queries: Optional[List[str]] = None
+    search_activity: Optional[List[Dict[str, Any]]] = None
+    suggested_followups: Optional[List[str]] = None
 
 
 # ---- Workflow --------------------------------------------------------
@@ -69,6 +72,9 @@ class OrchestrateRunResponse(BaseModel):
     sources: int
     final_answer: str
     source_items: Optional[List[Dict[str, Any]]] = None
+    search_queries: Optional[List[str]] = None
+    search_activity: Optional[List[Dict[str, Any]]] = None
+    suggested_followups: Optional[List[str]] = None
     created_at: Optional[str] = None
 
 

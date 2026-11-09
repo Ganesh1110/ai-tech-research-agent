@@ -306,6 +306,10 @@ export default function App() {
               discoveries={discoveries}
               rawItems={kbDocs}
               onSelectCategory={(cat) => console.log(cat)}
+              onNavigateToBrainstorm={(prompt) => {
+                setBrainstormPrompt(prompt)
+                setActiveTab("brainstorming")
+              }}
             />
           )}
 

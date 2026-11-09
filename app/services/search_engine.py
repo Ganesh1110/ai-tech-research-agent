@@ -34,6 +34,73 @@ def _clean_html(raw_html: str) -> str:
     return re.sub(r"\s+", " ", clean).strip()
 
 
+def _extract_domain(url: str) -> str:
+    """Extract clean domain name (e.g. github.com, arxiv.org)."""
+    try:
+        parsed = urllib.parse.urlparse(url)
+        domain = parsed.netloc.lower()
+        if domain.startswith("www."):
+            domain = domain[4:]
+        return domain
+    except Exception:
+        return ""
+
+
+def _build_favicon_url(domain: str) -> str:
+    """Get high-res favicon URL via Google Favicon CDN."""
+    if not domain:
+        return ""
+    return f"https://www.google.com/s2/favicons?domain={domain}&sz=64"
+
+
+def _format_result_item(
+    item_id: str,
+    title: str,
+    url: str,
+    snippet: str,
+    source: str,
+    engine: str,
+    relevance_score: int = 88,
+    content: str = "",
+) -> Dict[str, Any]:
+    """Uniformly format web search citations like Perplexity and Gemini."""
+    domain = _extract_domain(url)
+    return {
+        "id": item_id,
+        "title": title,
+        "url": url,
+        "domain": domain,
+        "favicon": _build_favicon_url(domain),
+        "snippet": snippet,
+        "summary": snippet,
+        "content": content,
+        "source": source,
+        "engine": engine,
+        "relevance_score": relevance_score,
+    }
+
+
+def generate_followup_queries(objective: str, sources: Optional[List[Dict[str, Any]]] = None) -> List[str]:
+    """Generate 3 smart, Perplexity-style follow-up research questions."""
+    obj_clean = re.sub(
+        r"^(search|google|bing|what is|how to|compare|evaluate|review)\s*",
+        "",
+        objective,
+        flags=re.IGNORECASE,
+    ).strip()
+    words = [
+        w for w in re.findall(r"\b[A-Za-z0-9\-\_]{3,}\b", obj_clean)
+        if w.lower() not in ("with", "about", "using", "from", "into", "best", "some", "that", "this", "then", "and", "the", "for")
+    ]
+    topic = " ".join(words[:3]) if words else objective[:35]
+
+    return [
+        f"Compare performance benchmarks & latency overhead for {topic}",
+        f"What are the top architectural trade-offs and failure modes of {topic}?",
+        f"Best practices and security guardrails for deploying {topic} in production",
+    ]
+
+
 class SearchCache:
     """Thread-safe in-memory cache with TTL for search queries."""
 
@@ -135,16 +202,15 @@ class SearchEngineService:
             link = item.get("link", "")
             snippet = item.get("snippet", "")
             if link:
-                items.append({
-                    "id": f"google_{hashlib.md5(link.encode()).hexdigest()[:8]}",
-                    "title": title,
-                    "url": link,
-                    "snippet": snippet,
-                    "summary": snippet,
-                    "source": "Google Search",
-                    "engine": "google",
-                    "relevance_score": 90,
-                })
+                items.append(_format_result_item(
+                    item_id=f"google_{hashlib.md5(link.encode()).hexdigest()[:8]}",
+                    title=title,
+                    url=link,
+                    snippet=snippet,
+                    source="Google Search",
+                    engine="google",
+                    relevance_score=90,
+                ))
         return items
 
     def _serper_search(self, query: str, api_key: str, limit: int) -> List[Dict[str, Any]]:
@@ -160,16 +226,15 @@ class SearchEngineService:
         for item in data.get("organic", [])[:limit]:
             link = item.get("link", "")
             if link:
-                items.append({
-                    "id": f"google_{hashlib.md5(link.encode()).hexdigest()[:8]}",
-                    "title": item.get("title", "Google Result"),
-                    "url": link,
-                    "snippet": item.get("snippet", ""),
-                    "summary": item.get("snippet", ""),
-                    "source": "Google Search",
-                    "engine": "google",
-                    "relevance_score": 90,
-                })
+                items.append(_format_result_item(
+                    item_id=f"google_{hashlib.md5(link.encode()).hexdigest()[:8]}",
+                    title=item.get("title", "Google Result"),
+                    url=link,
+                    snippet=item.get("snippet", ""),
+                    source="Google Search",
+                    engine="google",
+                    relevance_score=90,
+                ))
         return items
 
     def _serpapi_search(self, query: str, api_key: str, limit: int) -> List[Dict[str, Any]]:
@@ -184,16 +249,15 @@ class SearchEngineService:
         for item in data.get("organic_results", [])[:limit]:
             link = item.get("link", "")
             if link:
-                items.append({
-                    "id": f"google_{hashlib.md5(link.encode()).hexdigest()[:8]}",
-                    "title": item.get("title", "Google Result"),
-                    "url": link,
-                    "snippet": item.get("snippet", ""),
-                    "summary": item.get("snippet", ""),
-                    "source": "Google Search",
-                    "engine": "google",
-                    "relevance_score": 90,
-                })
+                items.append(_format_result_item(
+                    item_id=f"google_{hashlib.md5(link.encode()).hexdigest()[:8]}",
+                    title=item.get("title", "Google Result"),
+                    url=link,
+                    snippet=item.get("snippet", ""),
+                    source="Google Search",
+                    engine="google",
+                    relevance_score=90,
+                ))
         return items
 
     def _google_scrape_and_rss(self, query: str, limit: int) -> List[Dict[str, Any]]:
@@ -225,16 +289,15 @@ class SearchEngineService:
                             continue
                         title = _clean_html(m.group(2))
                         if title and link:
-                            items.append({
-                                "id": f"google_{hashlib.md5(link.encode()).hexdigest()[:8]}",
-                                "title": title,
-                                "url": link,
-                                "snippet": f"Google web result for: {query}",
-                                "summary": f"Google web result for: {query}",
-                                "source": "Google Search",
-                                "engine": "google",
-                                "relevance_score": 88,
-                            })
+                            items.append(_format_result_item(
+                                item_id=f"google_{hashlib.md5(link.encode()).hexdigest()[:8]}",
+                                title=title,
+                                url=link,
+                                snippet=f"Google web result for: {query}",
+                                source="Google Search",
+                                engine="google",
+                                relevance_score=88,
+                            ))
                             if len(items) >= limit:
                                 break
 
@@ -250,16 +313,15 @@ class SearchEngineService:
                                 continue
                             title = _clean_html(m.group(2))
                             if title and raw_link and not any(it["url"] == raw_link for it in items):
-                                items.append({
-                                    "id": f"google_{hashlib.md5(raw_link.encode()).hexdigest()[:8]}",
-                                    "title": title,
-                                    "url": raw_link,
-                                    "snippet": f"Google web discovery for: {query}",
-                                    "summary": f"Google web discovery for: {query}",
-                                    "source": "Google Search",
-                                    "engine": "google",
-                                    "relevance_score": 85,
-                                })
+                                items.append(_format_result_item(
+                                    item_id=f"google_{hashlib.md5(raw_link.encode()).hexdigest()[:8]}",
+                                    title=title,
+                                    url=raw_link,
+                                    snippet=f"Google web discovery for: {query}",
+                                    source="Google Search",
+                                    engine="google",
+                                    relevance_score=85,
+                                ))
                                 if len(items) >= limit:
                                     break
         except Exception as e:
@@ -276,16 +338,15 @@ class SearchEngineService:
                     link = entry.get("link", "")
                     summary = _clean_html(entry.get("summary", "") or entry.get("description", ""))
                     if link and title and not any(it["url"] == link for it in items):
-                        items.append({
-                            "id": f"google_{hashlib.md5(link.encode()).hexdigest()[:8]}",
-                            "title": title,
-                            "url": link,
-                            "snippet": summary[:240] if summary else f"Google News coverage on {query}",
-                            "summary": summary[:240] if summary else f"Google News coverage on {query}",
-                            "source": "Google Search",
-                            "engine": "google",
-                            "relevance_score": 86,
-                        })
+                        items.append(_format_result_item(
+                            item_id=f"google_{hashlib.md5(link.encode()).hexdigest()[:8]}",
+                            title=title,
+                            url=link,
+                            snippet=summary[:240] if summary else f"Google News coverage on {query}",
+                            source="Google Search",
+                            engine="google",
+                            relevance_score=86,
+                        ))
             except Exception as e:
                 logger.debug("Google RSS search issue: %s", e)
 
@@ -342,16 +403,15 @@ class SearchEngineService:
         for val in data.get("webPages", {}).get("value", [])[:limit]:
             link = val.get("url", "")
             if link:
-                items.append({
-                    "id": f"bing_{hashlib.md5(link.encode()).hexdigest()[:8]}",
-                    "title": val.get("name", "Bing Result"),
-                    "url": link,
-                    "snippet": val.get("snippet", ""),
-                    "summary": val.get("snippet", ""),
-                    "source": "Bing Search",
-                    "engine": "bing",
-                    "relevance_score": 88,
-                })
+                items.append(_format_result_item(
+                    item_id=f"bing_{hashlib.md5(link.encode()).hexdigest()[:8]}",
+                    title=val.get("name", "Bing Result"),
+                    url=link,
+                    snippet=val.get("snippet", ""),
+                    source="Bing Search",
+                    engine="bing",
+                    relevance_score=88,
+                ))
         return items
 
     def _bing_scrape_and_rss(self, query: str, limit: int) -> List[Dict[str, Any]]:
@@ -371,7 +431,6 @@ class SearchEngineService:
                 resp = client.get(url, headers=headers)
                 if resp.status_code == 200:
                     html_text = resp.text
-                    # Bing results standard pattern: <li class="b_algo"><h2><a href="...">Title</a></h2>...<p>Snippet</p>
                     algo_pat = re.compile(
                         r'<li[^>]*class=[\'"][^\'"]*b_algo[^\'"]*[\'"][^>]*>.*?<h2[^>]*><a[^>]*href=[\'"](https?://[^\'"]+)[\'"][^>]*>(.*?)</a></h2>(?:.*?<p[^>]*>(.*?)</p>)?',
                         re.DOTALL | re.IGNORECASE,
@@ -383,16 +442,15 @@ class SearchEngineService:
                         title = _clean_html(m.group(2))
                         snippet = _clean_html(m.group(3) or "")
                         if title and link:
-                            items.append({
-                                "id": f"bing_{hashlib.md5(link.encode()).hexdigest()[:8]}",
-                                "title": title,
-                                "url": link,
-                                "snippet": snippet or f"Bing technical result for: {query}",
-                                "summary": snippet or f"Bing technical result for: {query}",
-                                "source": "Bing Search",
-                                "engine": "bing",
-                                "relevance_score": 88,
-                            })
+                            items.append(_format_result_item(
+                                item_id=f"bing_{hashlib.md5(link.encode()).hexdigest()[:8]}",
+                                title=title,
+                                url=link,
+                                snippet=snippet or f"Bing technical result for: {query}",
+                                source="Bing Search",
+                                engine="bing",
+                                relevance_score=88,
+                            ))
                             if len(items) >= limit:
                                 break
         except Exception as e:
@@ -409,16 +467,15 @@ class SearchEngineService:
                     link = entry.get("link", "")
                     summary = _clean_html(entry.get("summary", "") or entry.get("description", ""))
                     if link and title and not any(it["url"] == link for it in items):
-                        items.append({
-                            "id": f"bing_{hashlib.md5(link.encode()).hexdigest()[:8]}",
-                            "title": title,
-                            "url": link,
-                            "snippet": summary[:240] if summary else f"Bing News technical coverage on {query}",
-                            "summary": summary[:240] if summary else f"Bing News technical coverage on {query}",
-                            "source": "Bing Search",
-                            "engine": "bing",
-                            "relevance_score": 87,
-                        })
+                        items.append(_format_result_item(
+                            item_id=f"bing_{hashlib.md5(link.encode()).hexdigest()[:8]}",
+                            title=title,
+                            url=link,
+                            snippet=summary[:240] if summary else f"Bing News technical coverage on {query}",
+                            source="Bing Search",
+                            engine="bing",
+                            relevance_score=87,
+                        ))
             except Exception as e:
                 logger.debug("Bing RSS search issue: %s", e)
 
@@ -445,23 +502,21 @@ class SearchEngineService:
                     for m in pat.finditer(html_text):
                         link = m.group(1)
                         snippet = _clean_html(m.group(2))
-                        # DuckDuckGo wraps links in /l/?kh=-1&uddg=...
                         if "uddg=" in link:
                             match_uddg = re.search(r"uddg=([^&]+)", link)
                             if match_uddg:
                                 link = urllib.parse.unquote(match_uddg.group(1))
 
                         if "duckduckgo.com" not in link and link.startswith("http"):
-                            items.append({
-                                "id": f"web_{hashlib.md5(link.encode()).hexdigest()[:8]}",
-                                "title": f"Web: {query}",
-                                "url": link,
-                                "snippet": snippet,
-                                "summary": snippet,
-                                "source": engine_tag,
-                                "engine": "web",
-                                "relevance_score": 82,
-                            })
+                            items.append(_format_result_item(
+                                item_id=f"web_{hashlib.md5(link.encode()).hexdigest()[:8]}",
+                                title=f"Web: {query}",
+                                url=link,
+                                snippet=snippet,
+                                source=engine_tag,
+                                engine="web",
+                                relevance_score=82,
+                            ))
                             if len(items) >= limit:
                                 break
         except Exception as e:
@@ -470,15 +525,41 @@ class SearchEngineService:
         return items[:limit]
 
     # ------------------------------------------------------------------
-    # 4. Multi-Engine Unified Search
+    # 4. Page Reading (Deep Web Content Extraction)
+    # ------------------------------------------------------------------
+    def fetch_page_content(self, url: str, max_chars: int = 1200) -> str:
+        """Fetch and extract readable text from a web page like Perplexity / Gemini reading the source."""
+        try:
+            if not url or not url.startswith("http"):
+                return ""
+            headers = {"User-Agent": DEFAULT_USER_AGENT}
+            with httpx.Client(timeout=4, follow_redirects=True) as client:
+                resp = client.get(url, headers=headers)
+                if resp.status_code == 200:
+                    raw = resp.text
+                    raw = re.sub(
+                        r"<(script|style|nav|header|footer|aside|noscript)[^>]*>.*?</\1>",
+                        " ",
+                        raw,
+                        flags=re.DOTALL | re.IGNORECASE,
+                    )
+                    text = _clean_html(raw)
+                    return text[:max_chars].strip()
+        except Exception as e:
+            logger.debug("Failed to fetch page %s: %s", url, e)
+        return ""
+
+    # ------------------------------------------------------------------
+    # 5. Multi-Engine Unified Search
     # ------------------------------------------------------------------
     def search_web(
         self,
         query: str,
         engines: Optional[List[str]] = None,
         limit: int = 6,
+        fetch_content: bool = True,
     ) -> List[Dict[str, Any]]:
-        """Search both Google and Bing simultaneously, deduplicating and balancing results."""
+        """Search both Google and Bing simultaneously, deduplicating, balancing results, and extracting page excerpts."""
         query = query.strip()
         if not query:
             return []
@@ -525,10 +606,22 @@ class SearchEngineService:
 
         # Truncate to desired limit
         final_results = combined[:limit]
+
+        # Extract real text excerpt from top 2 pages for Perplexity-style deep reading
+        if fetch_content:
+            for item in final_results[:2]:
+                if not item.get("content"):
+                    try:
+                        content = self.fetch_page_content(item.get("url", ""))
+                        if content:
+                            item["content"] = content
+                    except Exception:
+                        pass
+
         self.cache.set(cache_key, final_results)
         return final_results
 
 
 SEARCH_ENGINE_SERVICE = SearchEngineService()
 
-__all__ = ["SearchEngineService", "SEARCH_ENGINE_SERVICE"]
+__all__ = ["SearchEngineService", "SEARCH_ENGINE_SERVICE", "generate_followup_queries"]

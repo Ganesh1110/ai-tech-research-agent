@@ -30,11 +30,17 @@ def _extract_source_records(data: Any) -> List[Dict[str, Any]]:
 
                         "url": url,
 
+                        "domain": item.get("domain"),
+
+                        "favicon": item.get("favicon"),
+
                         "source": item.get("source") or "Web Search",
 
                         "engine": item.get("engine"),
 
                         "snippet": item.get("snippet") or item.get("summary"),
+
+                        "content": item.get("content"),
 
                         "relevance_score": item.get("relevance_score"),
 
@@ -58,11 +64,17 @@ def _extract_source_records(data: Any) -> List[Dict[str, Any]]:
 
                     "url": url,
 
+                    "domain": data.get("domain"),
+
+                    "favicon": data.get("favicon"),
+
                     "source": data.get("source") or "Web Search",
 
                     "engine": data.get("engine"),
 
                     "snippet": data.get("snippet") or data.get("summary"),
+
+                    "content": data.get("content"),
 
                     "relevance_score": data.get("relevance_score"),
 

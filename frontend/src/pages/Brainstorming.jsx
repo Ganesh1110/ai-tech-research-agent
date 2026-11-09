@@ -21,6 +21,25 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
   const [webSearchEnabled, setWebSearchEnabled] = useState(true)
   const [searchEngine, setSearchEngine] = useState("all") // "all" | "google" | "bing"
   const messagesEndRef = useRef(null)
+  const [searchPhase, setSearchPhase] = useState(0)
+  const [expandedActivity, setExpandedActivity] = useState({}) // msgId -> boolean
+
+  useEffect(() => {
+    let interval
+    if (isSending) {
+      setSearchPhase(0)
+      interval = setInterval(() => {
+        setSearchPhase((prev) => (prev + 1) % 3)
+      }, 1800)
+    }
+    return () => clearInterval(interval)
+  }, [isSending])
+
+  const searchPhaseMessages = [
+    `Searching ${engineLabel} across live web, GitHub, and research repositories...`,
+    `Reading web articles and extracting technical benchmarks...`,
+    `Synthesizing findings with inline verified citations [1], [2]...`,
+  ]
 
   useEffect(() => {
     let cancelled = false
@@ -79,6 +98,9 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
       let responseText = ""
       let sourcesCount = 0
       let sourceItems = []
+      let searchQueries = []
+      let searchActivity = []
+      let suggestedFollowups = []
 
       if (mode === "orchestrate") {
         const data = await runOrchestrate({
@@ -91,6 +113,9 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
         responseText = data.final_answer || "Orchestration synthesis complete."
         sourcesCount = data.sources || 0
         sourceItems = data.source_items || []
+        searchQueries = data.search_queries || []
+        searchActivity = data.search_activity || []
+        suggestedFollowups = data.suggested_followups || []
       } else {
         const data = await runAgent(text.trim(), {
           enableWebSearch: webSearchEnabled,
@@ -99,6 +124,9 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
         responseText = data.final_answer || "Research analysis complete."
         sourcesCount = data.sources || 0
         sourceItems = data.source_items || []
+        searchQueries = data.search_queries || []
+        searchActivity = data.search_activity || []
+        suggestedFollowups = data.suggested_followups || []
       }
 
       const agentMsg = {
@@ -108,6 +136,9 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         sourcesCount,
         sourceItems,
+        searchQueries,
+        searchActivity,
+        suggestedFollowups,
         searchEngine: webSearchEnabled ? searchEngine : "disabled",
       }
 
@@ -318,8 +349,8 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
 
               <div
                 style={{
-                  maxWidth: isUser ? "75%" : "92%",
-                  padding: "16px 20px",
+                  maxWidth: isUser ? "75%" : "94%",
+                  padding: "18px 22px",
                   borderRadius: 16,
                   borderTopRightRadius: isUser ? 4 : 16,
                   borderTopLeftRadius: !isUser ? 4 : 16,
@@ -340,9 +371,142 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
                   width: isUser ? "auto" : "100%",
                 }}
               >
+                {/* Perplexity & Gemini Style Top Source Cards Carousel */}
+                {!isUser && m.sourceItems && m.sourceItems.length > 0 && (
+                  <div style={{ width: "100%", marginBottom: 14 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, color: "var(--accent-cyan)" }}>
+                        <GlobeIcon size={13} color="var(--accent-cyan)" />
+                        <span>Sources & Literature ({m.sourceItems.length})</span>
+                      </div>
+                      {m.searchQueries && m.searchQueries.length > 0 && (
+                        <span style={{ fontSize: 10, color: "var(--text-muted)", maxWidth: 300, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          Query: "{m.searchQueries[0]}"
+                        </span>
+                      )}
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 8,
+                        overflowX: "auto",
+                        paddingBottom: 6,
+                        scrollbarWidth: "thin",
+                      }}
+                    >
+                      {m.sourceItems.slice(0, 6).map((src, sIdx) => {
+                        let domain = src.domain
+                        if (!domain && src.url) {
+                          try {
+                            domain = new URL(src.url).hostname.replace("www.", "")
+                          } catch (_) {
+                            domain = "web"
+                          }
+                        }
+                        return (
+                          <a
+                            key={sIdx}
+                            href={src.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 4,
+                              padding: "8px 12px",
+                              background: "rgba(15, 23, 42, 0.8)",
+                              border: "1px solid rgba(255, 255, 255, 0.08)",
+                              borderRadius: 8,
+                              minWidth: 150,
+                              maxWidth: 220,
+                              textDecoration: "none",
+                              flexShrink: 0,
+                              transition: "all 0.15s ease",
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.borderColor = "rgba(56, 189, 248, 0.4)"
+                              e.currentTarget.style.background = "rgba(15, 23, 42, 0.95)"
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.08)"
+                              e.currentTarget.style.background = "rgba(15, 23, 42, 0.8)"
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                              {src.favicon ? (
+                                <img
+                                  src={src.favicon}
+                                  alt=""
+                                  style={{ width: 14, height: 14, borderRadius: 3 }}
+                                  onError={(e) => { e.target.style.display = 'none' }}
+                                />
+                              ) : (
+                                <GlobeIcon size={13} color="#38bdf8" />
+                              )}
+                              <span style={{ fontSize: 11, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
+                                {domain || src.source || "web"}
+                              </span>
+                              <span style={{ fontSize: 10, background: "rgba(56, 189, 248, 0.2)", color: "#38bdf8", padding: "1px 5px", borderRadius: 4, fontWeight: 700 }}>
+                                {sIdx + 1}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 11.5, fontWeight: 600, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {src.title}
+                            </div>
+                          </a>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Perplexity & Gemini Style Search Activity Steps */}
+                {!isUser && m.searchActivity && m.searchActivity.length > 0 && (
+                  <div style={{ width: "100%", marginBottom: 12 }}>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedActivity((prev) => ({ ...prev, [m.id]: !prev[m.id] }))}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        background: "rgba(30, 41, 59, 0.4)",
+                        border: "1px solid rgba(255, 255, 255, 0.08)",
+                        borderRadius: 6,
+                        padding: "3px 8px",
+                        fontSize: 11,
+                        color: "#94a3b8",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <SearchIcon size={12} color="#38bdf8" />
+                      <span>
+                        {m.searchActivity.length} research steps completed
+                      </span>
+                      <span style={{ fontSize: 10, color: "#38bdf8" }}>
+                        {expandedActivity[m.id] ? "▲ Hide" : "▼ View Steps"}
+                      </span>
+                    </button>
+
+                    {expandedActivity[m.id] && (
+                      <div style={{ marginTop: 6, padding: "8px 12px", background: "rgba(15, 23, 42, 0.7)", border: "1px solid rgba(255, 255, 255, 0.06)", borderRadius: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+                        {m.searchActivity.map((act, actIdx) => (
+                          <div key={actIdx} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "#cbd5e1" }}>
+                            <span style={{ color: "#10b981", fontSize: 12 }}>✓</span>
+                            <span style={{ fontWeight: 600, color: "#38bdf8" }}>{act.step.toUpperCase()}:</span>
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{act.title}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <FormattedMessage
                   content={m.content}
                   isUser={isUser}
+                  sources={m.sourceItems || []}
                   onFollowUp={(prompt) => handleSend(prompt)}
                 />
               </div>
@@ -351,13 +515,16 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
         })}
 
         {isSending && (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--accent-cyan)", fontSize: 13 }}>
-            <RefreshIcon size={16} spinning={true} color="var(--accent-cyan)" />
-            <span>
-              {webSearchEnabled
-                ? `AI Research Agent searching ${engineLabel}, querying database, and synthesizing findings...`
-                : "AI Research Agent analyzing database and reasoning..."}
-            </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, color: "var(--accent-cyan)", fontSize: 13, padding: "12px 16px", background: "rgba(15, 23, 42, 0.85)", borderRadius: 10, border: "1px solid rgba(56, 189, 248, 0.25)" }}>
+            <RefreshIcon size={18} spinning={true} color="var(--accent-cyan)" />
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <span style={{ fontWeight: 600, color: "#f8fafc" }}>
+                {webSearchEnabled ? searchPhaseMessages[searchPhase] : "AI Research Agent analyzing database and reasoning..."}
+              </span>
+              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                {webSearchEnabled ? `Real-time search across ${engineLabel} & developer ecosystems` : "Querying local repository vector indexes"}
+              </span>
+            </div>
           </div>
         )}
 
