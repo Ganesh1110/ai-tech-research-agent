@@ -207,6 +207,15 @@ body {
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
+/* Solid Surface Card */
+.card {
+  background: var(--bg-card-solid, #1e293b);
+  border: 1px solid var(--color-border, #334155);
+  border-radius: var(--radius-md, 10px);
+  box-shadow: 0 8px 30px -4px rgba(0, 0, 0, 0.45);
+  position: relative;
+}
+
 /* Interactive Elements - Buttons */
 .btn-primary {
   background: linear-gradient(135deg, #7c3aed 0%, #6366f1 100%);
