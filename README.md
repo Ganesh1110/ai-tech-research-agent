@@ -556,6 +556,8 @@ Available categories: `Agentic AI`, `Local LLM Serving`, `Model Context Protocol
 - **Embeddings**: Ollama `nomic-embed-text` via `/api/embed` (no heavy ML dependencies)
 - **Vector store**: In-DB cosine similarity (`SqliteVectorStore`) — no ChromaDB/Pinecone required
 - **Hybrid search**: Pure-Python BM25 + vector search combined with Reciprocal Rank Fusion (RRF)
+- **BM25 cache**: Tokenized chunks and BM25 indexes are cached per process and database/category; knowledge-base document or chunk writes invalidate the cache
+- **Chunking**: Stored research is split into up to 500-character chunks with 100-character overlap, favoring paragraph and sentence boundaries
 - **Reranking**: Pluggable `CrossEncoderReranker` (default lexical scorer)
 - **Knowledge graph**: Entities + directed relationships with BFS path finding (`/api/kg/graph`)
 - **Memory retrieval**: Specialists query prior research before executing (`MemoryRetriever`)

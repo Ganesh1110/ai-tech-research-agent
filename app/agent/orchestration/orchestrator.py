@@ -30,6 +30,7 @@ from app.agent.orchestration.schemas import (
 from app.agent.schemas import SourceRecord
 from app.config import settings
 from app.knowledge_base.embeddings import OllamaEmbeddingProvider
+from app.knowledge_base.chunking import chunk_text
 from app.knowledge_base.memory_retrieval import MemoryRetriever
 from app.knowledge_base.storage import KnowledgeBaseStore
 
@@ -769,7 +770,7 @@ class Orchestrator:
 
                 # Chunk the document and embed each chunk
 
-                chunks = self._chunk_text(content, max_chars=500)
+                chunks = self._chunk_text(content, max_chars=500, overlap_chars=100)
 
                 embedder = self.embedder
 
@@ -813,43 +814,11 @@ class Orchestrator:
 
     @staticmethod
 
-    def _chunk_text(text: str, max_chars: int = 500) -> List[str]:
-
-        """Simple character-based chunking."""
-
-        if not text:
-
-            return []
-
-        words = text.split()
-
-        chunks: List[str] = []
-
-        current: List[str] = []
-
-        current_len = 0
-
-        for word in words:
-
-            if current_len + len(word) + 1 > max_chars and current:
-
-                chunks.append(" ".join(current))
-
-                current = [word]
-
-                current_len = len(word)
-
-            else:
-
-                current.append(word)
-
-                current_len += len(word) + 1
-
-        if current:
-
-            chunks.append(" ".join(current))
-
-        return chunks
+    def _chunk_text(
+        text: str, max_chars: int = 500, overlap_chars: int = 100
+    ) -> List[str]:
+        """Compatibility wrapper around the shared boundary-aware chunker."""
+        return chunk_text(text, max_chars=max_chars, overlap_chars=overlap_chars)
 
     # ---- synthesis -----------------------------------------------------
 

@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.database.db import SessionLocal
+from app.knowledge_base.cache import CorpusCache
 from app.knowledge_base.models import DocumentChunk, ResearchDocument
 
 
@@ -79,6 +80,9 @@ class KnowledgeBaseStore:
 
         self.db.flush()
 
+        self.db.info["kb_corpus_dirty"] = True
+        CorpusCache.invalidate(self.db)
+
         return doc
 
     def get_document(self, document_id: int) -> Optional[ResearchDocument]:
@@ -145,6 +149,9 @@ class KnowledgeBaseStore:
 
         self.db.flush()
 
+        self.db.info["kb_corpus_dirty"] = True
+        CorpusCache.invalidate(self.db)
+
         return chunk
 
     def get_chunks_for_document(self, document_id: int) -> List[DocumentChunk]:
@@ -167,7 +174,17 @@ class KnowledgeBaseStore:
 
     def commit(self) -> None:
 
+        corpus_changed = self.db.info.get("kb_corpus_dirty", False)
         self.db.commit()
+
+        self.db.info.pop("kb_corpus_dirty", None)
+        if corpus_changed:
+            CorpusCache.invalidate(self.db)
+
+    def rollback(self) -> None:
+        self.db.rollback()
+        self.db.info.pop("kb_corpus_dirty", None)
+        CorpusCache.invalidate(self.db)
 
     def close(self) -> None:
 

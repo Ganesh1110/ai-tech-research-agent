@@ -8,16 +8,27 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from dataclasses import dataclass
 from math import log
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.knowledge_base.storage import KnowledgeBaseStore
 from app.knowledge_base.vector_store import SqliteVectorStore
+from app.knowledge_base.cache import CorpusCache
+from app.knowledge_base.models import DocumentChunk
 
 
 def _tokenize(text: str) -> List[str]:
 
     return [t for t in re.findall(r"\w+", text.lower()) if t]
+
+
+@dataclass(frozen=True)
+class _CorpusChunk:
+    id: int
+    document_id: int
+    content: str
+    metadata_json: Dict[str, Any]
 
 
 class BM25:
@@ -123,7 +134,20 @@ class HybridRetriever:
 
     def _refresh_corpus(self, category: Optional[str] = None) -> None:
 
-        chunks = self.store.get_all_chunks()
+        cached = CorpusCache.get(self.store.db, category)
+        if cached is not None:
+            self._chunks, self._corpus, self._bm25 = cached
+            return
+
+        generation = CorpusCache.generation(self.store.db)
+
+        rows = self.store.db.query(
+            DocumentChunk.id,
+            DocumentChunk.document_id,
+            DocumentChunk.content,
+            DocumentChunk.metadata_json,
+        ).all()
+        chunks = [_CorpusChunk(*row) for row in rows]
 
         if category:
 
@@ -146,6 +170,13 @@ class HybridRetriever:
         self._corpus = [_tokenize(c.content) for c in chunks]
 
         self._bm25 = BM25(self._corpus)
+
+        CorpusCache.put(
+            self.store.db,
+            category,
+            generation,
+            (self._chunks, self._corpus, self._bm25),
+        )
 
     def _rrf(
 
