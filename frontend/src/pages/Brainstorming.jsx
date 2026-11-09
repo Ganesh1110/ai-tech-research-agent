@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react"
 import { SendIcon, SparklesIcon, BrainIcon, ExternalLinkIcon, RefreshIcon } from "../components/common/Icons"
 import { runAgent, runOrchestrate } from "../services/api"
 import { fetchConfig } from "../services/api"
+import { FormattedMessage } from "../components/common/FormattedMessage"
 
 export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
   const [config, setConfig] = useState(null)
@@ -225,29 +226,33 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
 
               <div
                 style={{
-                  maxWidth: "80%",
-                  padding: "14px 18px",
-                  borderRadius: isUser ? 16 : 16,
+                  maxWidth: isUser ? "75%" : "92%",
+                  padding: "16px 20px",
+                  borderRadius: 16,
                   borderTopRightRadius: isUser ? 4 : 16,
                   borderTopLeftRadius: !isUser ? 4 : 16,
                   background: isUser
                     ? "linear-gradient(135deg, #6366f1 0%, #7c3aed 100%)"
                     : m.isError
                     ? "rgba(244, 63, 94, 0.15)"
-                    : "rgba(18, 26, 45, 0.9)",
+                    : "rgba(18, 26, 45, 0.95)",
                   border: isUser
                     ? "1px solid rgba(124, 58, 237, 0.4)"
                     : m.isError
                     ? "1px solid rgba(244, 63, 94, 0.4)"
-                    : "1px solid var(--color-border)",
+                    : "1px solid rgba(255, 255, 255, 0.1)",
                   color: isUser ? "#ffffff" : m.isError ? "var(--accent-rose)" : "var(--color-foreground)",
                   fontSize: 13.5,
                   lineHeight: 1.6,
-                  whiteSpace: "pre-wrap",
-                  boxShadow: isUser ? "0 4px 18px rgba(124, 58, 237, 0.3)" : "none",
+                  boxShadow: isUser ? "0 4px 18px rgba(124, 58, 237, 0.3)" : "0 4px 20px rgba(0, 0, 0, 0.4)",
+                  width: isUser ? "auto" : "100%",
                 }}
               >
-                {m.content}
+                <FormattedMessage
+                  content={m.content}
+                  isUser={isUser}
+                  onFollowUp={(prompt) => handleSend(prompt)}
+                />
               </div>
               </div>
             )
@@ -261,6 +266,45 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
         )}
 
         <div ref={messagesEndRef} />
+      </div>
+
+      {/* Quick Prompts Bar */}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <span style={{ fontSize: 11, color: "var(--text-muted, #64748b)", fontWeight: 600 }}>
+          Suggested Inquiries:
+        </span>
+        {[
+          "Review Architecture Scalability & Bottlenecks",
+          "Generate FastAPI & Pydantic v2 Boilerplate",
+          "Suggest Security Guardrails & Tenant Isolation",
+          "Create Production Docker Compose Template",
+        ].map((promptText) => (
+          <button
+            key={promptText}
+            type="button"
+            disabled={isSending}
+            onClick={() => handleSend(promptText)}
+            style={{
+              padding: "4px 10px",
+              borderRadius: 6,
+              background: "rgba(30, 41, 59, 0.6)",
+              border: "1px solid rgba(255, 255, 255, 0.08)",
+              color: "#38bdf8",
+              fontSize: 11,
+              fontWeight: 500,
+              cursor: isSending ? "not-allowed" : "pointer",
+              transition: "all 0.15s ease",
+            }}
+            onMouseEnter={(e) => {
+              if (!isSending) e.currentTarget.style.background = "rgba(56, 189, 248, 0.15)"
+            }}
+            onMouseLeave={(e) => {
+              if (!isSending) e.currentTarget.style.background = "rgba(30, 41, 59, 0.6)"
+            }}
+          >
+            + {promptText}
+          </button>
+        ))}
       </div>
 
       {/* Input box */}
