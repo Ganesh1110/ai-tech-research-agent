@@ -77,28 +77,25 @@ export function Overview({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-      {/* Weekly Strategic Briefing */}
-      <WeeklyBriefingHero
-        briefing={briefing}
-        loading={briefingLoading}
-        onRegenerate={handleRegenerateBriefing}
-        onNavigate={onNavigate}
-      />
-      {briefingError && <p className="inline-error" role="alert">{briefingError}</p>}
+      <section className="command-center-heading">
+        <div>
+          <div className="command-center-kicker">AI RESEARCH SYSTEM / OVERVIEW</div>
+          <h1>Command Center</h1>
+          <p>Control autonomous research, inspect new signals, and decide what deserves your attention.</p>
+        </div>
+        <div className={`command-state ${isRunning ? "is-active" : "is-paused"}`}>
+          <span aria-hidden="true" />
+          <div><strong>{isRunning ? "Scheduler active" : "Scheduler paused"}</strong><small>{recentJobs.filter((job) => job.status === "pending").length} queued jobs</small></div>
+        </div>
+      </section>
 
       {/* KPI Cards Row */}
       <KpiCards stats={stats} />
 
-      {/* Central Section: Autonomous Research Engine & Recent Activity */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1.7fr 1fr",
-          gap: 18,
-        }}
-      >
+      {/* Live operations and event stream */}
+      <div className="operations-grid">
         {/* Left: Autonomous Research Engine */}
-        <div className="glass-panel" style={{ padding: "24px 28px", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+        <div className="glass-panel command-center-panel" style={{ padding: "24px 28px", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
           <div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -108,7 +105,6 @@ export function Overview({
                     height: 10,
                     borderRadius: "50%",
                     background: "var(--color-accent)",
-                    boxShadow: "0 0 10px #22c55e",
                   }}
                 />
                 <h3 style={{ fontSize: 17, fontWeight: 700, color: "var(--color-foreground)" }}>
@@ -141,7 +137,7 @@ export function Overview({
               </button>
             </div>
             <p style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 4 }}>
-              Discovering, analyzing and ranking the latest AI & tech innovations...
+              Scheduled collection every 5 minutes. The latest completed cycle is summarized below.
             </p>
           </div>
 
@@ -244,6 +240,15 @@ export function Overview({
           </div>
         </div>
       </div>
+
+      {/* Founder briefing is available without displacing live system controls. */}
+      <WeeklyBriefingHero
+        briefing={briefing}
+        loading={briefingLoading}
+        onRegenerate={handleRegenerateBriefing}
+        onNavigate={onNavigate}
+      />
+      {briefingError && <p className="inline-error" role="alert">{briefingError}</p>}
 
       {/* Lower Row: Discoveries, Knowledge Base, Brainstorm */}
       <div
@@ -379,13 +384,7 @@ export function Overview({
       </div>
 
       {/* Bottom Row: Top Recommendations & Autonomous Status */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "2fr 1fr",
-          gap: 18,
-        }}
-      >
+      <div className="command-bottom-grid">
         {/* Top Recommendations */}
         <div className="glass-panel" style={{ padding: "18px 22px" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
@@ -491,7 +490,6 @@ export function Overview({
                     height: 8,
                     borderRadius: "50%",
                     background: isRunning ? "var(--color-accent)" : "var(--accent-rose)",
-                    boxShadow: isRunning ? "0 0 8px #22c55e" : "0 0 8px #f43f5e",
                   }}
                 />
                 <h3 style={{ fontSize: 15, fontWeight: 700, color: "var(--color-foreground)" }}>

@@ -27,29 +27,14 @@ export function WeeklyBriefingHero({
       className="glass-panel"
       style={{
         padding: "24px 28px",
-        background: "linear-gradient(135deg, rgba(24, 24, 38, 0.95) 0%, rgba(15, 23, 42, 0.9) 100%)",
-        border: "1px solid rgba(139, 92, 246, 0.35)",
-        boxShadow: "0 8px 32px rgba(139, 92, 246, 0.12)",
+        background: "linear-gradient(120deg, #142438 0%, #111b28 72%)",
+        border: "1px solid #315166",
+        boxShadow: "0 2px 12px rgba(0, 0, 0, 0.18)",
         borderRadius: 16,
         position: "relative",
         overflow: "hidden",
       }}
     >
-      {/* Decorative radial glow */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          top: -50,
-          right: -50,
-          width: 180,
-          height: 180,
-          borderRadius: "50%",
-          background: "radial-gradient(circle, rgba(139, 92, 246, 0.25) 0%, transparent 70%)",
-          pointerEvents: "none",
-        }}
-      />
-
       {/* Top bar */}
       <div
         style={{

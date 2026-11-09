@@ -99,7 +99,6 @@ export function Header({
               height: 7,
               borderRadius: "50%",
               background: isSchedulerRunning ? "var(--color-accent)" : "var(--accent-rose)",
-              boxShadow: isSchedulerRunning ? "0 0 8px #22c55e" : "0 0 8px #f43f5e",
             }}
           />
           <span className="scheduler-label">{isSchedulerRunning ? "Research active" : "Research paused"}</span>
