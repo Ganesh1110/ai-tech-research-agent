@@ -342,7 +342,7 @@ export function FormattedMessage({ content, isUser = false, onFollowUp }) {
               fontWeight: 600,
             }}
           >
-            <span>📚 Technical Literature & Benchmarks ({parsedSources.length} Citations)</span>
+            <span>🌐 Live Web & Technical Citations ({parsedSources.length} Sources Verified)</span>
             <span>{expandedSources ? "▲ Hide" : "▼ Show"}</span>
           </button>
 
@@ -358,46 +358,83 @@ export function FormattedMessage({ content, isUser = false, onFollowUp }) {
                 padding: "4px",
               }}
             >
-              {parsedSources.map((src, i) => (
-                <div
-                  key={i}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: "8px 12px",
-                    background: "#0f172a",
-                    border: "1px solid rgba(255, 255, 255, 0.06)",
-                    borderRadius: 6,
-                    fontSize: 12,
-                  }}
-                >
-                  <span style={{ color: "#f8fafc", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {src.title}
-                  </span>
-                  {src.url && (
-                    <a
-                      href={src.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        color: "#38bdf8",
-                        textDecoration: "none",
-                        fontSize: 11,
-                        fontWeight: 600,
-                        flexShrink: 0,
-                      }}
-                    >
-                      <span>Read Paper</span>
-                      <ExternalLinkIcon size={12} />
-                    </a>
-                  )}
-                </div>
-              ))}
+              {parsedSources.map((src, i) => {
+                const titleLower = src.title.toLowerCase()
+                const isGoogle = titleLower.includes("google")
+                const isBing = titleLower.includes("bing")
+                const isArxiv = src.url.includes("arxiv.org") || titleLower.includes("arxiv")
+                const isGithub = src.url.includes("github.com") || titleLower.includes("github")
+
+                return (
+                  <div
+                    key={i}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 10,
+                      padding: "8px 12px",
+                      background: "#0f172a",
+                      border: "1px solid rgba(255, 255, 255, 0.06)",
+                      borderRadius: 6,
+                      fontSize: 12,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+                      {isGoogle && (
+                        <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(66, 133, 244, 0.18)", color: "#60a5fa", fontWeight: 700, border: "1px solid rgba(66, 133, 244, 0.3)" }}>
+                          Google
+                        </span>
+                      )}
+                      {isBing && (
+                        <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(13, 148, 136, 0.18)", color: "#2dd4bf", fontWeight: 700, border: "1px solid rgba(13, 148, 136, 0.3)" }}>
+                          Bing
+                        </span>
+                      )}
+                      {isGithub && !isGoogle && !isBing && (
+                        <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(255, 255, 255, 0.1)", color: "#e2e8f0", fontWeight: 700, border: "1px solid rgba(255, 255, 255, 0.2)" }}>
+                          GitHub
+                        </span>
+                      )}
+                      {isArxiv && !isGoogle && !isBing && (
+                        <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(168, 85, 247, 0.18)", color: "#c084fc", fontWeight: 700, border: "1px solid rgba(168, 85, 247, 0.3)" }}>
+                          ArXiv
+                        </span>
+                      )}
+                      <span style={{ color: "#f8fafc", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {src.title}
+                      </span>
+                    </div>
+
+                    {src.url && (
+                      <a
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          color: "#38bdf8",
+                          textDecoration: "none",
+                          fontSize: 11,
+                          fontWeight: 600,
+                          flexShrink: 0,
+                          background: "rgba(56, 189, 248, 0.08)",
+                          padding: "3px 8px",
+                          borderRadius: 4,
+                          border: "1px solid rgba(56, 189, 248, 0.2)",
+                        }}
+                      >
+                        <span>
+                          {isArxiv ? "Read Paper" : isGithub ? "View Repo" : "Visit Source"}
+                        </span>
+                        <ExternalLinkIcon size={12} />
+                      </a>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>

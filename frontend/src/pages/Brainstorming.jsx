@@ -1,5 +1,13 @@
 import React, { useState, useEffect, useRef } from "react"
-import { SendIcon, SparklesIcon, BrainIcon, ExternalLinkIcon, RefreshIcon } from "../components/common/Icons"
+import {
+  SendIcon,
+  SparklesIcon,
+  BrainIcon,
+  ExternalLinkIcon,
+  RefreshIcon,
+  GlobeIcon,
+  SearchIcon,
+} from "../components/common/Icons"
 import { runAgent, runOrchestrate } from "../services/api"
 import { fetchConfig } from "../services/api"
 import { FormattedMessage } from "../components/common/FormattedMessage"
@@ -10,6 +18,8 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
   const [input, setInput] = useState("")
   const [isSending, setIsSending] = useState(false)
   const [mode, setMode] = useState("agent")
+  const [webSearchEnabled, setWebSearchEnabled] = useState(true)
+  const [searchEngine, setSearchEngine] = useState("all") // "all" | "google" | "bing"
   const messagesEndRef = useRef(null)
 
   useEffect(() => {
@@ -68,19 +78,27 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
     try {
       let responseText = ""
       let sourcesCount = 0
+      let sourceItems = []
 
       if (mode === "orchestrate") {
         const data = await runOrchestrate({
           objective: text.trim(),
           specialists: "ai_llm,agentic_ai,developer_tools",
           parallel: true,
+          enableWebSearch: webSearchEnabled,
+          searchEngine: searchEngine,
         })
         responseText = data.final_answer || "Orchestration synthesis complete."
         sourcesCount = data.sources || 0
+        sourceItems = data.source_items || []
       } else {
-        const data = await runAgent(text.trim())
+        const data = await runAgent(text.trim(), {
+          enableWebSearch: webSearchEnabled,
+          searchEngine: searchEngine,
+        })
         responseText = data.final_answer || "Research analysis complete."
         sourcesCount = data.sources || 0
+        sourceItems = data.source_items || []
       }
 
       const agentMsg = {
@@ -89,6 +107,8 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
         content: responseText,
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         sourcesCount,
+        sourceItems,
+        searchEngine: webSearchEnabled ? searchEngine : "disabled",
       }
 
       setMessages((prev) => [...prev, agentMsg])
@@ -122,6 +142,8 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
     }
   }
 
+  const engineLabel = searchEngine === "google" ? "Google" : searchEngine === "bing" ? "Bing" : "Google & Bing"
+
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 170px)", gap: 16 }}>
       {/* Header bar */}
@@ -132,13 +154,66 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
             <span>Interactive Research Brainstorming</span>
           </h2>
           <p style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>
-            Real-time technical dialogue with multi-agent research memory and database retrieval
+            Real-time technical dialogue powered by live Google & Bing search engines, repository intelligence, and multi-agent reasoning
           </p>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+          {/* Live Search Engines Toolbar */}
+          <div style={{ display: "flex", alignItems: "center", background: "var(--bg-card)", padding: "3px 6px", borderRadius: 8, border: "1px solid var(--color-border)", gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => setWebSearchEnabled(!webSearchEnabled)}
+              title="Toggle Live Web Search on Google and Bing"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                background: webSearchEnabled ? "rgba(16, 185, 129, 0.15)" : "transparent",
+                color: webSearchEnabled ? "#10b981" : "var(--text-muted)",
+                border: webSearchEnabled ? "1px solid rgba(16, 185, 129, 0.3)" : "1px solid transparent",
+                padding: "4px 8px",
+                borderRadius: 6,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              <GlobeIcon size={14} color={webSearchEnabled ? "#10b981" : "var(--text-muted)"} />
+              <span>Web Search: {webSearchEnabled ? "ON" : "OFF"}</span>
+            </button>
+
+            {webSearchEnabled && (
+              <div style={{ display: "flex", gap: 3, paddingLeft: 4, borderLeft: "1px solid var(--color-border)" }}>
+                {[
+                  { id: "all", label: "Google + Bing" },
+                  { id: "google", label: "Google" },
+                  { id: "bing", label: "Bing" },
+                ].map((eng) => (
+                  <button
+                    key={eng.id}
+                    type="button"
+                    onClick={() => setSearchEngine(eng.id)}
+                    style={{
+                      background: searchEngine === eng.id ? "rgba(56, 189, 248, 0.2)" : "transparent",
+                      color: searchEngine === eng.id ? "#38bdf8" : "var(--text-dim)",
+                      border: searchEngine === eng.id ? "1px solid rgba(56, 189, 248, 0.4)" : "1px solid transparent",
+                      padding: "3px 8px",
+                      borderRadius: 4,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {eng.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Mode Switcher */}
-          <div style={{ display: "flex", background: "var(--bg-card)", padding: 3, borderRadius: "--radius-md", border: "1px solid var(--color-border)" }}>
+          <div style={{ display: "flex", background: "var(--bg-card)", padding: 3, borderRadius: 8, border: "1px solid var(--color-border)" }}>
             <button
               onClick={() => setMode("agent")}
               style={{
@@ -146,11 +221,11 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
                 color: mode === "agent" ? "#ffffff" : "var(--text-dim)",
                 border: "none",
                 padding: "5px 12px",
-                borderRadius: "--radius-sm",
+                borderRadius: 6,
                 fontSize: 12,
                 fontWeight: 600,
                 cursor: "pointer",
-                minHeight: 44,
+                minHeight: 34,
               }}
             >
               Single Agent
@@ -162,11 +237,11 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
                 color: mode === "orchestrate" ? "#ffffff" : "var(--text-dim)",
                 border: "none",
                 padding: "5px 12px",
-                borderRadius: "--radius-sm",
+                borderRadius: 6,
                 fontSize: 12,
                 fontWeight: 600,
                 cursor: "pointer",
-                minHeight: 44,
+                minHeight: 34,
               }}
             >
               Multi-Specialist
@@ -208,6 +283,23 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
                 <span>{isUser ? "You" : "AI Research Agent"}</span>
                 <span>•</span>
                 <span>{m.timestamp}</span>
+
+                {m.searchEngine && m.searchEngine !== "disabled" && (
+                  <span
+                    style={{
+                      background: "rgba(56, 189, 248, 0.12)",
+                      color: "#38bdf8",
+                      border: "1px solid rgba(56, 189, 248, 0.25)",
+                      padding: "1px 6px",
+                      borderRadius: 4,
+                      fontSize: 10,
+                      fontWeight: 600,
+                    }}
+                  >
+                    🌐 {m.searchEngine === "google" ? "Google" : m.searchEngine === "bing" ? "Bing" : "Google & Bing"}
+                  </span>
+                )}
+
                 {m.sourcesCount > 0 && (
                   <span
                     style={{
@@ -254,14 +346,18 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
                   onFollowUp={(prompt) => handleSend(prompt)}
                 />
               </div>
-              </div>
-            )
-          })}
+            </div>
+          )
+        })}
 
         {isSending && (
           <div style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--accent-cyan)", fontSize: 13 }}>
             <RefreshIcon size={16} spinning={true} color="var(--accent-cyan)" />
-            <span>AI Research Agent analyzing database and reasoning...</span>
+            <span>
+              {webSearchEnabled
+                ? `AI Research Agent searching ${engineLabel}, querying database, and synthesizing findings...`
+                : "AI Research Agent analyzing database and reasoning..."}
+            </span>
           </div>
         )}
 
@@ -274,10 +370,11 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
           Suggested Inquiries:
         </span>
         {[
+          "Search Google & Bing: Compare LangGraph vs AutoGen vs CrewAI for production 2025",
           "Review Architecture Scalability & Bottlenecks",
-          "Generate FastAPI & Pydantic v2 Boilerplate",
+          "Google & Bing Search: Best Vector DB for 10M+ embeddings & pgvector benchmarks",
           "Suggest Security Guardrails & Tenant Isolation",
-          "Create Production Docker Compose Template",
+          "Search Google & Bing: DeepSeek-R1 local Ollama deployment benchmarks",
         ].map((promptText) => (
           <button
             key={promptText}
@@ -319,15 +416,19 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
           gap: 10,
           background: "var(--bg-card)",
           border: "1px solid var(--color-border)",
-          borderRadius: "--radius-lg",
+          borderRadius: 12,
           padding: "8px 12px",
         }}
       >
+        <div style={{ display: "flex", alignItems: "center", color: webSearchEnabled ? "#38bdf8" : "var(--text-muted)", paddingLeft: 4 }}>
+          <SearchIcon size={16} />
+        </div>
+
         <input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask a technical question, evaluate an architecture idea, or explore repos..."
+          placeholder={`Ask a technical question, evaluate architectures, or research across ${webSearchEnabled ? engineLabel + " & database" : "local database"}...`}
           style={{
             flex: 1,
             background: "transparent",
@@ -347,7 +448,7 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
           style={{
             padding: "8px 18px",
             opacity: isSending || !input.trim() ? 0.5 : 1,
-            minHeight: 44,
+            minHeight: 40,
           }}
         >
           <span>Send</span>
@@ -357,3 +458,4 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility }) {
     </div>
   )
 }
+

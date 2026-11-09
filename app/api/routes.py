@@ -1109,9 +1109,22 @@ def _metric_model_to_dict(metric) -> Dict[str, Any]:
 @router.post("/agent/run", response_model=AgentRunResponse)
 def run_agent(request: AgentRunRequest) -> AgentRunResponse:
 
-    agent = AutonomousAgent()
+    engines = (
+        ["google", "bing"]
+        if not request.search_engine or request.search_engine in ("all", "both")
+        else [request.search_engine]
+    )
 
-    result = agent.run(objective=request.objective)
+    agent = AutonomousAgent(
+        enable_web_search=request.enable_web_search,
+        search_engines=engines,
+    )
+
+    result = agent.run(
+        objective=request.objective,
+        enable_web_search=request.enable_web_search,
+        search_engines=engines,
+    )
 
     sources = list(result.sources or [])
 
@@ -1129,7 +1142,28 @@ def run_agent(request: AgentRunRequest) -> AgentRunResponse:
 
         completed_at=result.completed_at,
 
+        source_items=sources,
+
     )
+
+
+@router.get("/search/web")
+def search_web_endpoint(
+    query: str,
+    engine: str = "all",
+    limit: int = 6,
+) -> Dict[str, Any]:
+    """Direct search endpoint for Google, Bing, or multi-engine web research."""
+    from app.services.search_engine import SEARCH_ENGINE_SERVICE
+
+    engines = ["google", "bing"] if engine in ("all", "both") else [engine]
+    results = SEARCH_ENGINE_SERVICE.search_web(query=query, engines=engines, limit=limit)
+    return {
+        "query": query,
+        "engine": engine,
+        "count": len(results),
+        "results": results,
+    }
 
 
 # ---- Workflow --------------------------------------------------------
@@ -1193,7 +1227,18 @@ def run_orchestrate(request: OrchestrateRunRequest) -> OrchestrateRunResponse:
 
         ]
 
-    orchestrator = Orchestrator()
+    engines = (
+        ["google", "bing"]
+        if not request.search_engine or request.search_engine in ("all", "both")
+        else [request.search_engine]
+    )
+
+    agent = AutonomousAgent(
+        enable_web_search=request.enable_web_search,
+        search_engines=engines,
+    )
+
+    orchestrator = Orchestrator(agent=agent)
 
     result = orchestrator.run(
 
@@ -1204,6 +1249,8 @@ def run_orchestrate(request: OrchestrateRunRequest) -> OrchestrateRunResponse:
         parallel=request.parallel,
 
     )
+
+    sources = list(result.all_sources or [])
 
     return OrchestrateRunResponse(
 
@@ -1219,11 +1266,13 @@ def run_orchestrate(request: OrchestrateRunRequest) -> OrchestrateRunResponse:
 
         duration_seconds=result.duration_seconds,
 
-        sources=len(result.all_sources or []),
+        sources=len(sources),
 
         final_answer=result.final_answer,
 
         created_at=result.created_at,
+
+        source_items=sources,
 
     )
 

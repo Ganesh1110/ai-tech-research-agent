@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field
 
 class AgentRunRequest(BaseModel):
     objective: str = Field(..., description="Research objective")
+    enable_web_search: bool = Field(True, description="Enable live web research via Google & Bing")
+    search_engine: Optional[str] = Field("all", description="Search engine to use: all, google, or bing")
 
 
 class AgentRunResponse(BaseModel):
@@ -23,6 +25,7 @@ class AgentRunResponse(BaseModel):
     sources: int
     final_answer: str
     completed_at: Optional[str] = None
+    source_items: Optional[List[Dict[str, Any]]] = None
 
 
 # ---- Workflow --------------------------------------------------------
@@ -52,6 +55,8 @@ class OrchestrateRunRequest(BaseModel):
         None, description="Comma-separated specialist types"
     )
     parallel: bool = True
+    enable_web_search: bool = Field(True, description="Enable live web research via Google & Bing")
+    search_engine: Optional[str] = Field("all", description="Search engine to use: all, google, or bing")
 
 
 class OrchestrateRunResponse(BaseModel):
@@ -63,6 +68,7 @@ class OrchestrateRunResponse(BaseModel):
     duration_seconds: Optional[float]
     sources: int
     final_answer: str
+    source_items: Optional[List[Dict[str, Any]]] = None
     created_at: Optional[str] = None
 
 

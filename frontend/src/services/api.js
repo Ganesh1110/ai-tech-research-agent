@@ -116,11 +116,16 @@ export async function autonomousCycles(limit = 20) {
 }
 
 // Agent, Workflow & Orchestration
-export async function runAgent(objective) {
+export async function runAgent(objective, options = {}) {
+  const payload = typeof objective === "object" ? objective : { objective, ...options }
   return apiFetch("/agent/run", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ objective }),
+    body: JSON.stringify({
+      objective: payload.objective,
+      enable_web_search: payload.enableWebSearch !== undefined ? payload.enableWebSearch : (payload.enable_web_search !== undefined ? payload.enable_web_search : true),
+      search_engine: payload.searchEngine || payload.search_engine || "all",
+    }),
   })
 }
 
@@ -132,12 +137,22 @@ export async function runWorkflow({ workflowType, objective, criteria }) {
   })
 }
 
-export async function runOrchestrate({ objective, specialists, parallel }) {
+export async function runOrchestrate({ objective, specialists, parallel, enableWebSearch = true, searchEngine = "all" }) {
   return apiFetch("/orchestrate/run", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ objective, specialists, parallel }),
+    body: JSON.stringify({
+      objective,
+      specialists,
+      parallel,
+      enable_web_search: enableWebSearch,
+      search_engine: searchEngine,
+    }),
   })
+}
+
+export async function searchWeb({ query, engine = "all", limit = 6 }) {
+  return apiFetch(`/search/web?query=${encodeURIComponent(query)}&engine=${engine}&limit=${limit}`)
 }
 
 // Knowledge Base

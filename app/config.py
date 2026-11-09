@@ -52,5 +52,14 @@ class Settings:
 
     ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
 
+    # Search Engines (Google & Bing live web research)
+    GOOGLE_SEARCH_API_KEY = os.getenv("GOOGLE_SEARCH_API_KEY", "")
+    GOOGLE_SEARCH_CX = os.getenv("GOOGLE_SEARCH_CX", "")
+    BING_SEARCH_API_KEY = os.getenv("BING_SEARCH_API_KEY", "")
+    SERPER_API_KEY = os.getenv("SERPER_API_KEY", "")
+    SERPAPI_API_KEY = os.getenv("SERPAPI_API_KEY", "")
+    ENABLE_WEB_SEARCH = os.getenv("ENABLE_WEB_SEARCH", "true").lower() in ("true", "1", "yes")
+    DEFAULT_SEARCH_ENGINES = os.getenv("DEFAULT_SEARCH_ENGINES", "google,bing")
+
 
 settings = Settings()

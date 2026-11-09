@@ -30,7 +30,11 @@ def _extract_source_records(data: Any) -> List[Dict[str, Any]]:
 
                         "url": url,
 
-                        "source": item.get("source"),
+                        "source": item.get("source") or "Web Search",
+
+                        "engine": item.get("engine"),
+
+                        "snippet": item.get("snippet") or item.get("summary"),
 
                         "relevance_score": item.get("relevance_score"),
 
@@ -54,7 +58,11 @@ def _extract_source_records(data: Any) -> List[Dict[str, Any]]:
 
                     "url": url,
 
-                    "source": data.get("source"),
+                    "source": data.get("source") or "Web Search",
+
+                    "engine": data.get("engine"),
+
+                    "snippet": data.get("snippet") or data.get("summary"),
 
                     "relevance_score": data.get("relevance_score"),
 
@@ -125,7 +133,7 @@ class ResearchMemory:
 
         if self.findings:
 
-            lines.append("\nKey findings:")
+            lines.append("\nKey findings & live discoveries:")
 
             for finding in self.findings[:10]:
 
@@ -138,14 +146,28 @@ class ResearchMemory:
                         if isinstance(item, dict):
 
                             title = item.get("title", "Unknown")
-
-                            lines.append(f"- {title}")
+                            source = item.get("source", "Source")
+                            snippet = item.get("snippet") or item.get("summary") or ""
+                            url = item.get("url", "")
+                            if snippet:
+                                lines.append(f"- [{source}] {title}: {snippet[:200]}")
+                            elif url:
+                                lines.append(f"- [{source}] {title} ({url})")
+                            else:
+                                lines.append(f"- {title}")
 
                 elif isinstance(data, dict):
 
                     title = data.get("title", "Unknown")
-
-                    lines.append(f"- {title}")
+                    source = data.get("source", "Source")
+                    snippet = data.get("snippet") or data.get("summary") or ""
+                    url = data.get("url", "")
+                    if snippet:
+                        lines.append(f"- [{source}] {title}: {snippet[:200]}")
+                    elif url:
+                        lines.append(f"- [{source}] {title} ({url})")
+                    else:
+                        lines.append(f"- {title}")
 
         return "\n".join(lines)
 

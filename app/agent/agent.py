@@ -23,13 +23,14 @@ from app.llm.ollama_client import OllamaClient
 logger = logging.getLogger(__name__)
 
 EXECUTION_PROMPT = """You are an autonomous research agent executing a research plan.
+You have access to live web search engines (Google & Bing) and the local research database.
 
 RESEARCH OBJECTIVE: {objective}
 
 CURRENT PLAN:
 {plan}
 
-CURRENT CONTEXT (findings so far):
+CURRENT CONTEXT (findings so far from Google, Bing, and databases):
 {context}
 
 AVAILABLE TOOLS:
@@ -39,9 +40,9 @@ PREVIOUS STEPS: {previous_steps}
 
 Based on the current context and findings, decide what to do next:
 
-1. If you have enough information to answer the objective, return a final answer.
-2. If you need more information, call one or more tools.
-3. If a tool failed, try a different approach or tool.
+1. If you have enough information to answer the objective, return a final answer. Make sure to cite specific findings and live web discoveries from Google and Bing when relevant.
+2. If you need more information or need to look up documentation or benchmarks on the web, call one or more tools (e.g. search_google, search_bing, search_web, search_by_keyword).
+3. If a tool failed, try a different approach or search engine.
 
 Return ONLY a valid JSON object with these exact fields:
 - "thought": your reasoning about what to do next
@@ -62,6 +63,8 @@ class AutonomousAgent:
         model: Optional[str] = None,
         max_steps: int = 5,
         metrics_collector: Optional[MetricsCollector] = None,
+        enable_web_search: bool = True,
+        search_engines: Optional[List[str]] = None,
     ):
 
         self.model = model or settings.OLLAMA_MODEL
@@ -73,6 +76,8 @@ class AutonomousAgent:
         self.planner = Planner(model=self.model)
         self.tool_registry = TOOL_REGISTRY
         self.metrics = metrics_collector or MetricsCollector()
+        self.enable_web_search = enable_web_search
+        self.search_engines = search_engines or ["google", "bing"]
 
     def _call_llm(
         self,
@@ -309,6 +314,8 @@ class AutonomousAgent:
     def run(
         self,
         objective: str,
+        enable_web_search: Optional[bool] = None,
+        search_engines: Optional[List[str]] = None,
     ) -> AgentResult:
 
         if not self.client.is_available():
@@ -330,6 +337,35 @@ class AutonomousAgent:
             )
 
         memory = ResearchMemory(objective=objective)
+
+        # Pre-seed research memory with live Google and Bing search results if web search is enabled
+        use_web_search = self.enable_web_search if enable_web_search is None else enable_web_search
+        engines_to_use = search_engines or self.search_engines or ["google", "bing"]
+
+        if use_web_search:
+            try:
+                from app.services.search_engine import SEARCH_ENGINE_SERVICE
+
+                web_results = SEARCH_ENGINE_SERVICE.search_web(
+                    query=objective,
+                    engines=engines_to_use,
+                    limit=6,
+                )
+                if web_results:
+                    memory.add_finding(
+                        {
+                            "tool": "search_web",
+                            "data": web_results,
+                            "timestamp": datetime.now().isoformat(),
+                        }
+                    )
+                    logger.info(
+                        "Auto-seeded %d live web search results from Google & Bing for objective: %s",
+                        len(web_results),
+                        objective,
+                    )
+            except Exception as search_err:
+                logger.debug("Live web search pre-seeding skipped: %s", search_err)
 
         steps: List[AgentStep] = []
 
@@ -642,20 +678,20 @@ class AutonomousAgent:
                 "## 6. Curated Technical References & Benchmarks",
             ]
 
-            # Show top 5 relevant sources rather than dumping dozens of raw links
-            for source in memory.sources[:5]:
+            # Show top 6 relevant sources rather than dumping dozens of raw links
+            for source in memory.sources[:6]:
                 idx = source_index.get(source.get("url", ""), 1)
                 title = source.get("title", "Technical Reference")
                 url = source.get("url", "")
-                src_name = source.get("source", "arxiv")
+                src_name = source.get("source") or "Web Search"
                 score = source.get("relevance_score")
                 score_str = f" • relevance: {score}/100" if score else ""
                 lines.append(f"- **[{idx}] {title}** `[{src_name}{score_str}]`")
                 if url:
                     lines.append(f"  <{url}>")
 
-            if len(memory.sources) > 5:
-                lines.append(f"- *... and {len(memory.sources) - 5} additional literature papers analyzed in knowledge base.*")
+            if len(memory.sources) > 6:
+                lines.append(f"- *... and {len(memory.sources) - 6} additional live web discoveries & literature analyzed.*")
 
             return "\n".join(lines)
 
