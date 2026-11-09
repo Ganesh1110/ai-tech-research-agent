@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select, desc
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database.models import (
@@ -20,6 +21,7 @@ from app.database.models import (
 )
 from app.llm.ollama_client import OllamaClient
 from app.collectors.problem_radar import scan_global_problems
+from app.database.url_normalization import canonicalize_source_url
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +145,7 @@ class IdeaValidationService:
 
         for p in existing_problems:
             if p.source_url:
-                clean_url = p.source_url.split("?")[0].strip().lower()
+                clean_url = canonicalize_source_url(p.source_url)
                 if len(clean_url) > 15:
                     existing_urls[clean_url] = p
             if p.title:
@@ -154,7 +156,8 @@ class IdeaValidationService:
         updated_count = 0
 
         for p in scanned:
-            url_key = p.get("source_url", "").split("?")[0].strip().lower()
+            source_url = canonicalize_source_url(p.get("source_url", ""))
+            url_key = source_url
             title_key = re.sub(r'[^a-zA-Z0-9]', '', p.get("title", "").lower())[:50]
 
             # Check if this problem already exists by canonical URL or normalized title
@@ -179,7 +182,7 @@ class IdeaValidationService:
                     description=p.get("description", ""),
                     category=p.get("category", "General"),
                     source=p.get("source", "Reddit"),
-                    source_url=p.get("source_url", ""),
+                    source_url=source_url,
                     severity_score=p.get("severity_score", 5.0),
                     frequency_score=p.get("frequency_score", 5.0),
                     commercial_viability=p.get("commercial_viability", 5.0),
@@ -188,7 +191,26 @@ class IdeaValidationService:
                     suggested_tech_stack=p.get("suggested_tech_stack", []),
                     status="active",
                 )
-                db.add(item)
+                try:
+                    with db.begin_nested():
+                        db.add(item)
+                        db.flush()
+                except IntegrityError:
+                    match = db.scalar(
+                        select(GlobalProblem).where(
+                            GlobalProblem.source_url == source_url
+                        )
+                    ) if source_url else None
+                    if match is None:
+                        raise
+                    match.severity_score = item.severity_score
+                    match.frequency_score = item.frequency_score
+                    match.commercial_viability = item.commercial_viability
+                    match.composite_pain_score = item.composite_pain_score
+                    if item.sentiment_quotes:
+                        match.sentiment_quotes = item.sentiment_quotes
+                    updated_count += 1
+                    continue
                 added_count += 1
 
                 # Track immediately to prevent duplicates within the same batch

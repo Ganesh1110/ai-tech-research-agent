@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react"
+import React, { useState, useEffect, useCallback, useRef } from "react"
 import "./styles/theme.css"
 
 import { Sidebar } from "./components/layout/Sidebar"
@@ -52,75 +52,126 @@ export default function App() {
   const [kbDocs, setKbDocs] = useState([])
   const [isProcessing, setIsProcessing] = useState(false)
   const [brainstormPrompt, setBrainstormPrompt] = useState("")
+  const statusRequestInFlight = useRef(false)
+  const countdownRefreshInFlight = useRef(false)
+
+  const loadSchedulerStatus = useCallback(async (signal) => {
+    if (statusRequestInFlight.current) return null
+    statusRequestInFlight.current = true
+    try {
+      return await autonomousStatus({ signal, timeoutMs: 12000 })
+    } finally {
+      statusRequestInFlight.current = false
+    }
+  }, [])
 
   // Countdown timer for next scan (5 minutes)
   const [secondsRemaining, setSecondsRemaining] = useState(240)
 
   // Fetch initial telemetry and data
-  const loadInitialData = useCallback(async () => {
+  const loadInitialData = useCallback(async (signal) => {
     try {
-      const h = await health().catch(() => null)
+      const options = { signal }
+      const h = await health(options).catch(() => null)
+      if (signal?.aborted) return
       if (h) setHealthData(h)
 
-      const s = await autonomousStatus().catch(() => null)
+      const s = await loadSchedulerStatus(signal).catch(() => null)
+      if (signal?.aborted) return
       if (s) setSchedulerStatus(s)
 
-      const d = await autonomousDiscoveries(50).catch(() => ({ items: [] }))
+      const d = await autonomousDiscoveries(50, 0.0, options).catch(() => ({ items: [] }))
+      if (signal?.aborted) return
       if (d && d.items) setDiscoveries(d.items)
 
-      const r = await autonomousRecommendations(null, 20).catch(() => ({ items: [] }))
+      const r = await autonomousRecommendations(null, 20, options).catch(() => ({ items: [] }))
+      if (signal?.aborted) return
       if (r && r.items) setRecommendations(r.items)
 
-      const c = await autonomousCycles(20).catch(() => ({ cycles: [] }))
+      const c = await autonomousCycles(20, options).catch(() => ({ cycles: [] }))
+      if (signal?.aborted) return
       if (c && c.cycles) setCycles(c.cycles)
 
-      const j = await autonomousJobs({ limit: 30 }).catch(() => [])
+      const j = await autonomousJobs({ limit: 30 }, options).catch(() => [])
+      if (signal?.aborted) return
       if (Array.isArray(j)) setJobs(j)
 
-      const k = await kbStats().catch(() => null)
+      const k = await kbStats(options).catch(() => null)
+      if (signal?.aborted) return
       if (k) setKbStatsData(k)
 
-      const docs = await kbDocuments(50).catch(() => ({ documents: [] }))
+      const docs = await kbDocuments(50, options).catch(() => ({ documents: [] }))
+      if (signal?.aborted) return
       if (docs && docs.documents) setKbDocs(docs.documents)
     } catch (e) {
       console.warn("Initial data load encountered a non-fatal error:", e)
     }
-  }, [])
+  }, [loadSchedulerStatus])
 
   useEffect(() => {
     setUnauthorizedHandler(() => setAuthRequired(true))
-    loadInitialData()
+    const controller = new AbortController()
+    loadInitialData(controller.signal)
+    return () => controller.abort()
   }, [loadInitialData])
 
   // Periodic polling for live autonomous status & telemetry
   useEffect(() => {
-    const interval = setInterval(async () => {
+    let active = true
+    const controller = new AbortController()
+    const poll = async () => {
+      if (!active || statusRequestInFlight.current) return
       try {
-        const s = await autonomousStatus().catch(() => null)
-        if (s) setSchedulerStatus(s)
+        const s = await loadSchedulerStatus(controller.signal)
+        if (active && s) setSchedulerStatus(s)
       } catch {}
-    }, 12000)
+    }
+    const interval = setInterval(poll, 12000)
 
-    return () => clearInterval(interval)
-  }, [])
+    return () => {
+      active = false
+      clearInterval(interval)
+      controller.abort()
+    }
+  }, [loadSchedulerStatus])
 
   // Scan countdown timer
   useEffect(() => {
     if (!schedulerStatus?.running) return
 
+    const refreshController = new AbortController()
     const timer = setInterval(() => {
       setSecondsRemaining((prev) => {
         if (prev <= 1) {
           // Refresh cycles and discoveries on countdown completion
-          autonomousCycles(10).then((res) => res && res.cycles && setCycles(res.cycles)).catch(() => {})
-          autonomousDiscoveries(20).then((res) => res && res.items && setDiscoveries(res.items)).catch(() => {})
+          const options = { signal: refreshController.signal, timeoutMs: 15000 }
+          if (!countdownRefreshInFlight.current) {
+            countdownRefreshInFlight.current = true
+            Promise.all([
+              autonomousCycles(10, options)
+                .then((res) => {
+                  if (!refreshController.signal.aborted && res?.cycles) setCycles(res.cycles)
+                })
+                .catch(() => {}),
+              autonomousDiscoveries(20, 0.0, options)
+                .then((res) => {
+                  if (!refreshController.signal.aborted && res?.items) setDiscoveries(res.items)
+                })
+                .catch(() => {}),
+            ]).finally(() => {
+              countdownRefreshInFlight.current = false
+            })
+          }
           return schedulerStatus?.interval_seconds || 300
         }
         return prev - 1
       })
     }, 1000)
 
-    return () => clearInterval(timer)
+    return () => {
+      clearInterval(timer)
+      refreshController.abort()
+    }
   }, [schedulerStatus?.running, schedulerStatus?.interval_seconds])
 
   // Format countdown

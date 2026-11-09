@@ -15,6 +15,7 @@ from sqlalchemy import (
     ForeignKey,
     Boolean,
     Float,
+    text,
 )
 
 from sqlalchemy.orm import Mapped, mapped_column
@@ -873,6 +874,7 @@ class WeeklyBriefing(Base):
 
     __table_args__ = (
         Index("idx_weekly_briefing_week", "week_identifier"),
+        Index("uq_weekly_briefing_week", "week_identifier", unique=True),
         Index("idx_weekly_briefing_created", "generated_at"),
     )
 
@@ -1064,6 +1066,13 @@ class GlobalProblem(Base):
         Index("idx_problem_status", "status"),
         Index("idx_problem_composite_score", "composite_pain_score"),
         Index("idx_problem_source_url", "source_url"),
+        Index(
+            "uq_global_problem_source_url_nonempty",
+            "source_url",
+            unique=True,
+            sqlite_where=text("source_url IS NOT NULL AND source_url <> ''"),
+            postgresql_where=text("source_url IS NOT NULL AND source_url <> ''"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)

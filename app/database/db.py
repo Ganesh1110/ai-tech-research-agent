@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy import (
     create_engine,
+    inspect,
     text,
 )
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
@@ -63,6 +64,84 @@ def _column_exists(connection, table_name: str, column_name: str) -> bool:
     )
 
     return result.fetchone() is not None
+
+
+def _ensure_founder_database_invariants():
+    """Deduplicate legacy rows, then install database-enforced unique indexes."""
+    from app.database.url_normalization import canonicalize_source_url
+
+    with engine.begin() as connection:
+        tables = set(inspect(connection).get_table_names())
+
+        if "weekly_briefings" in tables:
+            rows = connection.execute(
+                text(
+                    "SELECT id, week_identifier FROM weekly_briefings "
+                    "ORDER BY generated_at DESC, id DESC"
+                )
+            ).all()
+            kept_weeks = set()
+            for row in rows:
+                if row.week_identifier in kept_weeks:
+                    connection.execute(
+                        text("DELETE FROM weekly_briefings WHERE id = :id"),
+                        {"id": row.id},
+                    )
+                else:
+                    kept_weeks.add(row.week_identifier)
+
+            connection.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_weekly_briefing_week "
+                    "ON weekly_briefings (week_identifier)"
+                )
+            )
+
+        if "global_problems" in tables:
+            rows = connection.execute(
+                text(
+                    "SELECT id, source_url FROM global_problems "
+                    "ORDER BY composite_pain_score DESC, discovered_at DESC, id DESC"
+                )
+            ).all()
+            canonical_rows = {}
+            for row in rows:
+                canonical_url = canonicalize_source_url(row.source_url)
+                if not canonical_url:
+                    if row.source_url is None:
+                        connection.execute(
+                            text("UPDATE global_problems SET source_url = '' WHERE id = :id"),
+                            {"id": row.id},
+                        )
+                    continue
+                canonical_rows.setdefault(canonical_url, []).append(row)
+
+            # Delete duplicates before rewriting canonical URLs, so an index
+            # left by a prior startup cannot reject the normalization update.
+            winners = []
+            for canonical_url, matching_rows in canonical_rows.items():
+                winners.append((canonical_url, matching_rows[0]))
+                for duplicate in matching_rows[1:]:
+                    connection.execute(
+                        text("DELETE FROM global_problems WHERE id = :id"),
+                        {"id": duplicate.id},
+                    )
+
+            for canonical_url, winner in winners:
+                if winner.source_url != canonical_url:
+                    connection.execute(
+                        text("UPDATE global_problems SET source_url = :url WHERE id = :id"),
+                        {"url": canonical_url, "id": winner.id},
+                    )
+
+            connection.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS "
+                    "uq_global_problem_source_url_nonempty "
+                    "ON global_problems (source_url) "
+                    "WHERE source_url IS NOT NULL AND source_url <> ''"
+                )
+            )
 
 
 def migrate_database():
@@ -132,6 +211,8 @@ def migrate_database():
     )
 
     Base.metadata.create_all(bind=engine)
+
+    _ensure_founder_database_invariants()
 
     # Seed all catalog content from JSON seed files (idempotent — skips if present)
 

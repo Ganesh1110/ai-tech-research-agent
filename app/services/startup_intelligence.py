@@ -11,6 +11,7 @@ from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Optional
 
 from sqlalchemy import select, desc
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database.models import (
@@ -228,14 +229,13 @@ class StartupIntelligenceService:
         now = datetime.now(timezone.utc)
         week_id = now.strftime("%Y-W%W")
 
-        if not force_new:
-            existing = db.scalar(
-                select(WeeklyBriefing)
-                .where(WeeklyBriefing.week_identifier == week_id)
-                .order_by(desc(WeeklyBriefing.generated_at))
-            )
-            if existing:
-                return existing
+        existing = db.scalar(
+            select(WeeklyBriefing)
+            .where(WeeklyBriefing.week_identifier == week_id)
+            .order_by(desc(WeeklyBriefing.generated_at))
+        )
+        if existing and not force_new:
+            return existing
 
         # Ensure we have active opportunities scanned
         opps = db.scalars(
@@ -347,25 +347,47 @@ class StartupIntelligenceService:
             "estimated_hours": 4,
         }
 
-        briefing = WeeklyBriefing(
-            week_identifier=week_id,
-            title=f"AI Founder Weekly Briefing — Week {now.strftime('%W')}, {now.year}",
-            summary=(
+        briefing_data = {
+            "title": f"AI Founder Weekly Briefing — Week {now.strftime('%W')}, {now.year}",
+            "summary": (
                 f"Strategic intelligence synthesis for week {now.strftime('%W')}. "
                 f"Evaluated latest technical breakthroughs and identified {len(top_opportunities)} high-scoring "
                 f"startup opportunities. Recommended MVP focus: {recommended_mvp['name']}."
             ),
-            top_technologies=top_technologies,
-            top_opportunities=top_opportunities,
-            recommended_mvp=recommended_mvp,
-            skill_focus=skill_focus,
-            generated_at=now,
-            is_read=False,
-            metadata_json={"generated_by": "Personal AI Founder OS Coordinator"},
-        )
+            "top_technologies": top_technologies,
+            "top_opportunities": top_opportunities,
+            "recommended_mvp": recommended_mvp,
+            "skill_focus": skill_focus,
+            "generated_at": now,
+            "is_read": False,
+            "metadata_json": {"generated_by": "Personal AI Founder OS Coordinator"},
+        }
 
-        db.add(briefing)
-        db.commit()
+        def update_briefing(row: WeeklyBriefing) -> None:
+            for field, value in briefing_data.items():
+                setattr(row, field, value)
+
+        if existing:
+            briefing = existing
+            update_briefing(briefing)
+            db.commit()
+        else:
+            briefing = WeeklyBriefing(week_identifier=week_id, **briefing_data)
+            db.add(briefing)
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                briefing = db.scalar(
+                    select(WeeklyBriefing).where(
+                        WeeklyBriefing.week_identifier == week_id
+                    )
+                )
+                if briefing is None:
+                    raise
+                update_briefing(briefing)
+                db.commit()
+
         db.refresh(briefing)
         logger.info(f"Generated new WeeklyBriefing #{briefing.id} for {week_id}.")
         return briefing

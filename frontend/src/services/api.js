@@ -49,22 +49,42 @@ async function handleResponse(res) {
 
 // Centralized authenticated request dispatcher
 async function apiFetch(path, options = {}) {
+  const { timeoutMs = 30000, signal: callerSignal, ...fetchOptions } = options
   const headers = new Headers(options.headers || {})
   const apiKey = getStoredApiKey()
   if (apiKey && !headers.has("X-API-Key") && !headers.has("Authorization")) {
     headers.set("X-API-Key", apiKey)
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  })
-  return handleResponse(res)
+  const controller = new AbortController()
+  let timedOut = false
+  const timeout = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+  const relayAbort = () => controller.abort()
+  if (callerSignal?.aborted) relayAbort()
+  else callerSignal?.addEventListener("abort", relayAbort, { once: true })
+
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...fetchOptions,
+      headers,
+      signal: controller.signal,
+    })
+    return await handleResponse(res)
+  } catch (error) {
+    if (timedOut) throw new Error(`Request timed out after ${timeoutMs} ms`)
+    throw error
+  } finally {
+    clearTimeout(timeout)
+    callerSignal?.removeEventListener("abort", relayAbort)
+  }
 }
 
 // Health & System
-export async function health() {
-  return apiFetch("/health")
+export async function health(options = {}) {
+  return apiFetch("/health", options)
 }
 
 // LLM Runtime & Provider Management (Infospica Cloud vs Local System Ollama)
@@ -85,8 +105,8 @@ export async function switchLLMProfile({ provider, model, baseUrl } = {}) {
 }
 
 // Autonomous Engine
-export async function autonomousStatus() {
-  return apiFetch("/autonomous/status")
+export async function autonomousStatus(options = {}) {
+  return apiFetch("/autonomous/status", { timeoutMs: 12000, ...options })
 }
 
 export async function autonomousStart() {
@@ -101,13 +121,13 @@ export async function autonomousStop() {
   })
 }
 
-export async function autonomousJobs(params = {}) {
+export async function autonomousJobs(params = {}, options = {}) {
   const query = new URLSearchParams()
   if (params.status) query.append("status", params.status)
   if (params.worker_type) query.append("worker_type", params.worker_type)
   if (params.limit) query.append("limit", params.limit)
   const qs = query.toString() ? `?${query.toString()}` : ""
-  return apiFetch(`/autonomous/jobs${qs}`)
+  return apiFetch(`/autonomous/jobs${qs}`, options)
 }
 
 export async function autonomousProcess() {
@@ -116,26 +136,27 @@ export async function autonomousProcess() {
   })
 }
 
-export async function autonomousDiscoveries(limit = 50, minScore = 0.0) {
-  return apiFetch(`/autonomous/discoveries?limit=${limit}&min_score=${minScore}`)
+export async function autonomousDiscoveries(limit = 50, minScore = 0.0, options = {}) {
+  return apiFetch(`/autonomous/discoveries?limit=${limit}&min_score=${minScore}`, options)
 }
 
-export async function autonomousRecommendations(level = null, limit = 50) {
+export async function autonomousRecommendations(level = null, limit = 50, options = {}) {
   const query = new URLSearchParams()
   if (level) query.append("level", level)
   if (limit) query.append("limit", limit)
   const qs = query.toString() ? `?${query.toString()}` : ""
-  return apiFetch(`/autonomous/recommendations${qs}`)
+  return apiFetch(`/autonomous/recommendations${qs}`, options)
 }
 
-export async function autonomousCycles(limit = 20) {
-  return apiFetch(`/autonomous/cycles?limit=${limit}`)
+export async function autonomousCycles(limit = 20, options = {}) {
+  return apiFetch(`/autonomous/cycles?limit=${limit}`, options)
 }
 
 // Agent, Workflow & Orchestration
 export async function runAgent(objective, options = {}) {
   const payload = typeof objective === "object" ? objective : { objective, ...options }
   return apiFetch("/agent/run", {
+    timeoutMs: 135000,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -151,6 +172,7 @@ export async function runAgent(objective, options = {}) {
 
 export async function runWorkflow({ workflowType, objective, criteria }) {
   return apiFetch("/workflow/run", {
+    timeoutMs: 135000,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ workflow_type: workflowType, objective, criteria }),
@@ -159,6 +181,7 @@ export async function runWorkflow({ workflowType, objective, criteria }) {
 
 export async function runOrchestrate({ objective, specialists, parallel, enableWebSearch = true, searchEngine = "all", provider, model, baseUrl }) {
   return apiFetch("/orchestrate/run", {
+    timeoutMs: 135000,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -187,12 +210,12 @@ export async function kbSearch({ query, topK = 10, category }) {
   })
 }
 
-export async function kbStats() {
-  return apiFetch("/kb/stats")
+export async function kbStats(options = {}) {
+  return apiFetch("/kb/stats", options)
 }
 
-export async function kbDocuments(limit = 50) {
-  return apiFetch(`/kb/documents?limit=${limit}`)
+export async function kbDocuments(limit = 50, options = {}) {
+  return apiFetch(`/kb/documents?limit=${limit}`, options)
 }
 
 // Evaluation Suite

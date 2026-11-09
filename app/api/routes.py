@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from fastapi import APIRouter, HTTPException
 
@@ -2473,21 +2474,51 @@ def get_global_problems(
         )
 
 
+def _global_problem_response(problem: GlobalProblem) -> GlobalProblemResponse:
+    return GlobalProblemResponse(
+        id=problem.id,
+        title=problem.title,
+        description=problem.description or "",
+        category=problem.category or "General",
+        source=problem.source or "Reddit",
+        source_url=problem.source_url or "",
+        severity_score=problem.severity_score or 5.0,
+        frequency_score=problem.frequency_score or 5.0,
+        commercial_viability=problem.commercial_viability or 5.0,
+        composite_pain_score=problem.composite_pain_score or 50.0,
+        sentiment_quotes=problem.sentiment_quotes or [],
+        suggested_tech_stack=problem.suggested_tech_stack or [],
+        matched_ideas_count=problem.matched_ideas_count or 0,
+        status=problem.status or "active",
+        discovered_at=problem.discovered_at.isoformat() if problem.discovered_at else None,
+    )
+
+
 @router.post("/problems", response_model=GlobalProblemResponse)
 def create_manual_problem(req: CreateProblemRequest) -> GlobalProblemResponse:
     """Manually register a discovered customer problem or grievance."""
+    from app.database.url_normalization import canonicalize_source_url
+
     with SessionLocal() as db:
         sev = req.severity_score or 6.0
         freq = req.frequency_score or 6.0
         comm = req.commercial_viability or 6.0
         composite = round(((sev * 0.4) + (freq * 0.3) + (comm * 0.3)) * 10, 1)
 
+        source_url = canonicalize_source_url(req.source_url)
+        if source_url:
+            existing = db.scalar(
+                select(GlobalProblem).where(GlobalProblem.source_url == source_url)
+            )
+            if existing:
+                return _global_problem_response(existing)
+
         problem = GlobalProblem(
             title=req.title,
             description=req.description or "",
             category=req.category or "General",
             source=req.source or "Manual",
-            source_url=req.source_url or "",
+            source_url=source_url,
             severity_score=sev,
             frequency_score=freq,
             commercial_viability=comm,
@@ -2495,26 +2526,21 @@ def create_manual_problem(req: CreateProblemRequest) -> GlobalProblemResponse:
             sentiment_quotes=req.sentiment_quotes or [],
             status="active",
         )
-        db.add(problem)
+        try:
+            with db.begin_nested():
+                db.add(problem)
+                db.flush()
+        except IntegrityError:
+            existing = db.scalar(
+                select(GlobalProblem).where(GlobalProblem.source_url == source_url)
+            ) if source_url else None
+            if existing is None:
+                raise
+            return _global_problem_response(existing)
+
         db.commit()
         db.refresh(problem)
-        return GlobalProblemResponse(
-            id=problem.id,
-            title=problem.title,
-            description=problem.description or "",
-            category=problem.category or "General",
-            source=problem.source or "Manual",
-            source_url=problem.source_url or "",
-            severity_score=problem.severity_score or 5.0,
-            frequency_score=problem.frequency_score or 5.0,
-            commercial_viability=problem.commercial_viability or 5.0,
-            composite_pain_score=problem.composite_pain_score or 50.0,
-            sentiment_quotes=problem.sentiment_quotes or [],
-            suggested_tech_stack=problem.suggested_tech_stack or [],
-            matched_ideas_count=problem.matched_ideas_count or 0,
-            status=problem.status or "active",
-            discovered_at=problem.discovered_at.isoformat() if problem.discovered_at else None,
-        )
+        return _global_problem_response(problem)
 
 
 @router.post("/problems/scan", response_model=GlobalProblemListResponse)
