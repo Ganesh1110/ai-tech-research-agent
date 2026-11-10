@@ -715,7 +715,7 @@ export default function IdeaVault({ onNavigate }) {
                         <div className="validation-box">
                           <div className="validation-panel__head">
                             <span className="validation-box__label">
-                              Supporting Global Complaints ({matchedProblems.length})
+                              Supporting Global Complaint{matchedProblems.length === 1 ? "" : "s"} ({matchedProblems.length})
                             </span>
                             <Pill tone="violet">Matched from Problem Radar</Pill>
                           </div>

@@ -72,7 +72,7 @@ export function Overview({
   const [briefingLoading, setBriefingLoading] = useState(false)
   const [briefingError, setBriefingError] = useState("")
   const [ideasSummary, setIdeasSummary] = useState(null)
-  const [problemsList, setProblemsList] = useState([])
+  const [problemCounts, setProblemCounts] = useState({ hn: 0, reddit: 0 })
   const [problemsLoaded, setProblemsLoaded] = useState(false)
 
   useEffect(() => {
@@ -80,8 +80,9 @@ export function Overview({
     Promise.allSettled([
       getLatestWeeklyBriefing(),
       fetchIdeas("", 1, 0),
-      fetchProblems({ limit: 200, offset: 0 }),
-    ]).then(([briefingRes, ideasRes, problemsRes]) => {
+      fetchProblems({ source: "HackerNews", limit: 1, offset: 0 }),
+      fetchProblems({ source: "Reddit", limit: 1, offset: 0 }),
+    ]).then(([briefingRes, ideasRes, hnRes, redditRes]) => {
       if (!isMounted) return
       if (briefingRes.status === "fulfilled") {
         if (briefingRes.value) setBriefing(briefingRes.value)
@@ -94,8 +95,11 @@ export function Overview({
         setIdeasSummary(ideasRes.value.stats)
       }
 
-      if (problemsRes.status === "fulfilled" && Array.isArray(problemsRes.value?.problems)) {
-        setProblemsList(problemsRes.value.problems)
+      if (hnRes.status === "fulfilled" || redditRes.status === "fulfilled") {
+        setProblemCounts({
+          hn: hnRes.status === "fulfilled" ? Number(hnRes.value?.total ?? hnRes.value?.problems?.length ?? 0) : 0,
+          reddit: redditRes.status === "fulfilled" ? Number(redditRes.value?.total ?? redditRes.value?.problems?.length ?? 0) : 0,
+        })
         setProblemsLoaded(true)
       }
     })
@@ -168,7 +172,7 @@ export function Overview({
           <StatusDot status={isRunning ? "active" : "paused"} pulse={isRunning} />
           <div className="command-state-meta">
             <strong>{isRunning ? "Scheduler active" : "Scheduler paused"}</strong>
-            <small>{pendingCount} queued jobs</small>
+            <small>{pendingCount} queued {pendingCount === 1 ? "job" : "jobs"}</small>
           </div>
         </div>
       </section>
@@ -185,7 +189,7 @@ export function Overview({
         healthData={healthData}
         kbStatsData={kbStatsData}
         ideasSummary={ideasSummary}
-        problemsList={problemsList}
+        problemCounts={problemCounts}
         problemsLoaded={problemsLoaded}
         backendReachable={backendReachable}
         loading={initialLoading}

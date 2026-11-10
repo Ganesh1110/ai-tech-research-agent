@@ -13,6 +13,8 @@ export function CheckpointPanel({
   dangerAction,
   className = "",
 }) {
+  const hasSafeActions = Boolean(secondaryAction || primaryAction)
+
   return (
     <section className={`ui-checkpoint ${className}`.trim()} aria-label={title || kicker}>
       <div className="ui-checkpoint__body">
@@ -26,15 +28,17 @@ export function CheckpointPanel({
 
       <div className="ui-checkpoint__actions">
         {dangerAction ? (
-          <Button
-            variant="danger"
-            size="sm"
-            onClick={dangerAction.onClick}
-            disabled={dangerAction.disabled}
-            loading={dangerAction.loading}
-          >
-            {dangerAction.label}
-          </Button>
+          <span className={hasSafeActions ? "ui-checkpoint__danger-slot" : undefined}>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={dangerAction.onClick}
+              disabled={dangerAction.disabled}
+              loading={dangerAction.loading}
+            >
+              {dangerAction.label}
+            </Button>
+          </span>
         ) : null}
         {secondaryAction ? (
           <Button

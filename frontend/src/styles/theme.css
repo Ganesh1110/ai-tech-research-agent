@@ -1391,6 +1391,14 @@ textarea:focus-visible,
   flex-wrap: wrap;
 }
 
+.ui-checkpoint__danger-slot {
+  display: inline-flex;
+  align-items: center;
+  padding-right: 12px;
+  margin-right: 4px;
+  border-right: 1px solid var(--border-subtle);
+}
+
 /* Toast Notifications */
 .ui-toast-region {
   position: fixed;
@@ -2751,6 +2759,10 @@ textarea:focus-visible,
 @media (max-width: 480px) {
   .shell-brand__text {
     display: none;
+  }
+  .ui-checkpoint__danger-slot {
+    padding-right: 0;
+    border-right: 0;
   }
   .header-countdown {
     display: none;

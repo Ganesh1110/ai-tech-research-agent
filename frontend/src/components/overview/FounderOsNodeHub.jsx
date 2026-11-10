@@ -9,7 +9,7 @@ import { ErrorState, Pill, Skeleton, StatusDot } from "../common/ui"
  * - Tools (top): Not loaded on Overview (lives on `/api/skills` in Skills & MCP); explicitly marked "not loaded here"
  * - Vector Store (top): `kbStatsData.embedded_chunks` from `/api/kb/stats`
  * - GitHub / arXiv / RSS (left inputs): counts filtered by `source` from `discoveries` (`/api/autonomous/discoveries`)
- * - Hacker News / Reddit (left inputs): counts filtered by `source` from `problemsList` (`/api/problems` for Problem Radar), routing to `?tab=problem_radar`
+ * - Hacker News / Reddit (left inputs): exact `total` DB record counts per source from `GET /api/problems?source=...&limit=1` (not capped client-side, not a frequency score), routing to `?tab=problem_radar`
  * - Ollama / Infospica (left input): `healthData` (`/api/health`) and `backendReachable`
  * - Ideas (right output): `ideasSummary.all` / `ideasTotal` from `/api/ideas?limit=1`
  * - Opportunities (right output): `briefing.top_opportunities.length` from `/api/startup/briefings/latest`
@@ -17,6 +17,10 @@ import { ErrorState, Pill, Skeleton, StatusDot } from "../common/ui"
  * - Briefing (right output): `briefing.week_identifier` from `/api/startup/briefings/latest`
  * - Skills (right output): `briefing.skill_focus` from `/api/startup/briefings/latest`
  */
+
+function pluralize(count, singular, plural = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : plural}`
+}
 
 function countByDiscoverySource(discoveries, sourceName) {
   const target = sourceName.toLowerCase()
@@ -42,6 +46,7 @@ function buildHubModel({
   healthData,
   kbStatsData,
   ideasSummary,
+  problemCounts,
   problemsList,
   problemsLoaded,
   backendReachable,
@@ -58,8 +63,8 @@ function buildHubModel({
   const arxivCount = countByDiscoverySource(discoveries, "arxiv")
   const rssCount = countByDiscoverySource(discoveries, "rss")
 
-  const hnCount = countByProblemSource(problemsList, "hackernews")
-  const redditCount = countByProblemSource(problemsList, "reddit")
+  const hnCount = problemCounts?.hn ?? countByProblemSource(problemsList, "hackernews")
+  const redditCount = problemCounts?.reddit ?? countByProblemSource(problemsList, "reddit")
 
   const runtimeOnline = Boolean(healthData?.ollama_available) && backendReachable !== false
   const runtimeProvider =
@@ -92,9 +97,7 @@ function buildHubModel({
       tab: "discoveries",
       countText: !discoveriesLoaded
         ? "not loaded here"
-        : githubCount > 0
-        ? `${githubCount} items`
-        : "0 items",
+        : pluralize(githubCount, "item"),
       status: githubCount > 0 ? "active" : "idle",
       y: 50,
     },
@@ -104,9 +107,7 @@ function buildHubModel({
       tab: "papers",
       countText: !discoveriesLoaded
         ? "not loaded here"
-        : arxivCount > 0
-        ? `${arxivCount} papers`
-        : "0 papers",
+        : pluralize(arxivCount, "paper"),
       status: arxivCount > 0 ? "active" : "idle",
       y: 122,
     },
@@ -116,9 +117,7 @@ function buildHubModel({
       tab: "discoveries",
       countText: !discoveriesLoaded
         ? "not loaded here"
-        : rssCount > 0
-        ? `${rssCount} items`
-        : "0 items",
+        : pluralize(rssCount, "item"),
       status: rssCount > 0 ? "active" : "idle",
       y: 194,
     },
@@ -128,9 +127,7 @@ function buildHubModel({
       tab: "problem_radar",
       countText: !problemsLoaded
         ? "not loaded here"
-        : hnCount > 0
-        ? `${hnCount} signals`
-        : "0 signals",
+        : pluralize(hnCount, "signal"),
       status: hnCount > 0 ? "active" : "idle",
       y: 266,
     },
@@ -140,9 +137,7 @@ function buildHubModel({
       tab: "problem_radar",
       countText: !problemsLoaded
         ? "not loaded here"
-        : redditCount > 0
-        ? `${redditCount} signals`
-        : "0 signals",
+        : pluralize(redditCount, "signal"),
       status: redditCount > 0 ? "active" : "idle",
       y: 338,
     },
@@ -161,7 +156,7 @@ function buildHubModel({
       id: "memory",
       label: "Memory",
       tab: "graph",
-      countText: !kbLoaded && totalDocs === 0 ? "not loaded here" : `${totalDocs} docs`,
+      countText: !kbLoaded && totalDocs === 0 ? "not loaded here" : pluralize(totalDocs, "doc"),
       status: totalDocs > 0 ? "active" : "idle",
       x: 350,
     },
@@ -177,7 +172,7 @@ function buildHubModel({
       id: "vector_store",
       label: "Vector Store",
       tab: "graph",
-      countText: !kbLoaded ? "not loaded here" : `${embeddedChunks} vectors`,
+      countText: !kbLoaded ? "not loaded here" : pluralize(embeddedChunks, "vector"),
       status: embeddedChunks > 0 ? "active" : "idle",
       x: 650,
     },
@@ -194,7 +189,7 @@ function buildHubModel({
       id: "ideas",
       label: "Ideas",
       tab: "idea_vault",
-      countText: !ideasLoaded ? "not loaded here" : `${ideasTotal} ideas`,
+      countText: !ideasLoaded ? "not loaded here" : pluralize(ideasTotal, "idea"),
       status: ideasTotal > 0 ? "active" : "idle",
       y: 66,
     },
@@ -302,6 +297,7 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
   healthData = null,
   kbStatsData = null,
   ideasSummary = null,
+  problemCounts = null,
   problemsList = [],
   problemsLoaded = false,
   backendReachable = null,
@@ -324,6 +320,7 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
         healthData,
         kbStatsData,
         ideasSummary,
+        problemCounts,
         problemsList,
         problemsLoaded,
         backendReachable,
@@ -340,6 +337,7 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
       healthData,
       kbStatsData,
       ideasSummary,
+      problemCounts,
       problemsList,
       problemsLoaded,
       backendReachable,
@@ -393,7 +391,7 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
           <Pill tone={model.isActiveFlow ? "success" : "neutral"}>
             {model.isActiveFlow ? "Flow active" : "Flow idle"}
           </Pill>
-          <Pill tone="cyan">{discoveries.length} signals loaded</Pill>
+          <Pill tone="cyan">{pluralize(discoveries.length, "signal")} loaded</Pill>
         </div>
       </div>
 
