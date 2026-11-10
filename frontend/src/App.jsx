@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react"
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import "./styles/theme.css"
 
 import { Header, getRuntimeChipState } from "./components/layout/Header"
@@ -88,6 +88,7 @@ export default function App() {
   const [feasibilityIdea, setFeasibilityIdea] = useState("")
   const [trendingTab, setTrendingTab] = useState("frameworks")
   const [backendReachable, setBackendReachable] = useState(null)
+  const [initialLoading, setInitialLoading] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const drawerTriggerRef = useRef(null)
   const statusRequestInFlight = useRef(false)
@@ -125,6 +126,7 @@ export default function App() {
 
   // Fetch initial telemetry and data
   const loadInitialData = useCallback(async (signal) => {
+    setInitialLoading(true)
     try {
       const options = { signal }
       const h = await health(options).catch(() => null)
@@ -161,6 +163,8 @@ export default function App() {
       if (docs && docs.documents) setKbDocs(docs.documents)
     } catch (e) {
       console.warn("Initial data load encountered a non-fatal error:", e)
+    } finally {
+      if (!signal?.aborted) setInitialLoading(false)
     }
   }, [loadSchedulerStatus])
 
@@ -289,13 +293,16 @@ export default function App() {
     navigateToTab("discoveries")
   }
 
-  // Aggregate high level statistics for KPI cards
-  const stats = {
-    totalDiscoveries: discoveries.length > 0 ? discoveries.length : 0,
-    highPotential: discoveries.filter((d) => (d.overall_score || 0) >= 85).length,
-    newToday: cycles[0]?.items_new || 0,
-    totalDocuments: kbStatsData?.total_documents ?? kbDocs.length,
-  }
+  // Aggregate high level statistics for KPI cards (memoized so 1s countdown ticks don't re-render Overview hero)
+  const stats = useMemo(
+    () => ({
+      totalDiscoveries: discoveries.length > 0 ? discoveries.length : 0,
+      highPotential: discoveries.filter((d) => (d.overall_score || 0) >= 85).length,
+      newToday: cycles[0]?.items_new || 0,
+      totalDocuments: kbStatsData?.total_documents ?? kbDocs.length,
+    }),
+    [discoveries, cycles, kbStatsData, kbDocs.length]
+  )
 
   const runtimeState = getRuntimeChipState(healthData, backendReachable)
 
@@ -386,6 +393,11 @@ export default function App() {
               recommendations={recommendations}
               cycles={cycles}
               recentJobs={jobs}
+              healthData={healthData}
+              kbStatsData={kbStatsData}
+              backendReachable={backendReachable}
+              initialLoading={initialLoading}
+              onRetry={() => loadInitialData()}
               onNavigate={navigateToTab}
               onQuickBrainstorm={handleQuickBrainstorm}
               onTriggerProcess={handleTriggerProcess}

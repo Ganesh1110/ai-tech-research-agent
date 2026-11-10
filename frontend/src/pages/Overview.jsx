@@ -18,6 +18,7 @@ import {
 import { WeeklyBriefingHero } from "../components/overview/WeeklyBriefingHero"
 import { KpiCards } from "../components/overview/KpiCards"
 import { QuickBrainstormBar } from "../components/overview/QuickBrainstormBar"
+import { FounderOsNodeHub } from "../components/overview/FounderOsNodeHub"
 import { getLatestWeeklyBriefing, generateWeeklyBriefing } from "../services/api"
 
 function statusToneForJob(status) {
@@ -35,6 +36,11 @@ export function Overview({
   recommendations = [],
   cycles = [],
   recentJobs = [],
+  healthData = null,
+  kbStatsData = null,
+  backendReachable = null,
+  initialLoading = false,
+  onRetry,
   onNavigate,
   onQuickBrainstorm,
   onTriggerProcess,
@@ -103,7 +109,22 @@ export function Overview({
         </div>
       </section>
 
-      <KpiCards stats={stats} />
+      <FounderOsNodeHub
+        stats={stats}
+        schedulerStatus={schedulerStatus}
+        discoveries={discoveries}
+        cycles={cycles}
+        recentJobs={recentJobs}
+        briefing={briefing}
+        healthData={healthData}
+        kbStatsData={kbStatsData}
+        backendReachable={backendReachable}
+        loading={initialLoading}
+        onRetry={onRetry}
+        onNavigate={onNavigate}
+      />
+
+      <KpiCards stats={stats} loading={initialLoading} />
 
       <div className="operations-grid">
         <Card variant="elevated" className="command-center-panel">
