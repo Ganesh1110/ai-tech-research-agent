@@ -39,11 +39,18 @@ import {
   setUnauthorizedHandler,
 } from "./services/api"
 
+const DevStyleGuide = import.meta.env.DEV
+  ? React.lazy(() => import("./pages/DevStyleGuide").then((m) => ({ default: m.DevStyleGuide })))
+  : null
+
 const VALID_TABS = new Set(["overview", "discoveries", "trending", "models", "papers", "skills", "brainstorming", "feasibility", "graph", "metrics", "settings", "startup_studio", "product_lab", "growth_center", "idea_vault", "problem_radar"])
 
 export default function App() {
   const toast = useToast()
   const tabFromLocation = () => {
+    if (import.meta.env.DEV && (window.location.pathname === "/dev" || new URLSearchParams(window.location.search).get("tab") === "dev")) {
+      return "dev"
+    }
     const tab = new URLSearchParams(window.location.search).get("tab")
     return VALID_TABS.has(tab) ? tab : "overview"
   }
@@ -68,9 +75,10 @@ export default function App() {
   const countdownRefreshInFlight = useRef(false)
 
   const navigateToTab = useCallback((tab) => {
-    if (!VALID_TABS.has(tab)) return
+    if (tab !== "dev" && !VALID_TABS.has(tab)) return
     setActiveTab(tab)
     const url = new URL(window.location.href)
+    if (url.pathname === "/dev" && tab !== "dev") url.pathname = "/"
     if (tab === "overview") url.searchParams.delete("tab")
     else url.searchParams.set("tab", tab)
     window.history.pushState({}, "", url)
@@ -334,6 +342,11 @@ export default function App() {
           )}
 
           <ErrorBoundary>
+            {import.meta.env.DEV && activeTab === "dev" && DevStyleGuide && (
+              <React.Suspense fallback={<div className="empty-state">Loading style guide…</div>}>
+                <DevStyleGuide onExit={() => navigateToTab("overview")} />
+              </React.Suspense>
+            )}
             {activeTab === "overview" && (
             <Overview
               stats={stats}
