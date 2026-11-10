@@ -40,7 +40,7 @@ class AutonomousScheduler:
 
         self.interval_seconds = interval_seconds
 
-        self.scheduler = BackgroundScheduler()
+        self._scheduler: Optional[BackgroundScheduler] = None
 
         self._started = False
 
@@ -52,7 +52,9 @@ class AutonomousScheduler:
 
             return
 
-        self.scheduler.add_job(
+        self._scheduler = BackgroundScheduler()
+
+        self._scheduler.add_job(
             self._run_discovery_cycle,
             trigger=IntervalTrigger(seconds=self.interval_seconds),
             id="discovery_cycle",
@@ -63,7 +65,7 @@ class AutonomousScheduler:
         )
 
         # Weekly Founder Briefing every Monday at 08:00
-        self.scheduler.add_job(
+        self._scheduler.add_job(
             self._run_weekly_briefing_cycle,
             trigger=CronTrigger(day_of_week="mon", hour=8, minute=0, timezone=settings.TIMEZONE),
             id="weekly_startup_briefing",
@@ -73,14 +75,12 @@ class AutonomousScheduler:
             coalesce=True,
         )
 
-        self.scheduler.start()
+        self._scheduler.start()
 
         self._started = True
 
         logger.info(
-
             "Autonomous scheduler started, interval=%ss", self.interval_seconds
-
         )
 
     def stop(self) -> None:
@@ -89,7 +89,11 @@ class AutonomousScheduler:
 
             return
 
-        self.scheduler.shutdown(wait=False)
+        if self._scheduler is not None:
+
+            self._scheduler.shutdown(wait=True)
+
+            self._scheduler = None
 
         self._started = False
 
