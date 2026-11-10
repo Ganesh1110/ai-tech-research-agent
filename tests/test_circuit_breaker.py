@@ -165,7 +165,7 @@ class TestCircuitBreaker(unittest.TestCase):
         coordinator = DiscoveryCoordinator(jq)
         cycle = coordinator.start_cycle()
 
-        now = datetime(2026, 11, 9, 10, 0, 0, tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
 
         # Trip breaker for discovery:github
         for _ in range(3):

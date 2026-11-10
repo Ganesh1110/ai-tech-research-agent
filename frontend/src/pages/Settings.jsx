@@ -40,7 +40,7 @@ export function Settings({
   const [llmStatus, setLlmStatus] = useState(null)
   const [isSwitchingLlm, setIsSwitchingLlm] = useState(false)
   const [llmMsg, setLlmMsg] = useState("")
-  const [selectedHostedModel, setSelectedHostedModel] = useState("gemma-4-12b-it")
+  const [selectedHostedModel, setSelectedHostedModel] = useState("qwen2.5:14b")
   const [selectedLocalModel, setSelectedLocalModel] = useState("llama3.1:8b")
   const [customBaseUrl, setCustomBaseUrl] = useState("")
   const [customModel, setCustomModel] = useState("")
@@ -307,7 +307,7 @@ export function Settings({
                       : "Custom AI Endpoint"}
                     {" — "}
                     <span style={{ color: "#38bdf8" }}>
-                      {llmStatus?.active_model || healthData?.ollama_model || (llmStatus?.active_provider === "local" ? "llama3.1:8b" : "gemma-4-12b-it")}
+                      {llmStatus?.active_model || healthData?.ollama_model || (llmStatus?.active_provider === "local" ? "llama3.1:8b" : "qwen2.5:14b")}
                     </span>
                   </div>
                 </div>
@@ -335,9 +335,9 @@ export function Settings({
               {(() => {
                 const profile = llmStatus?.profiles?.hosted
                 const isCurrent = llmStatus?.active_provider === "hosted"
-                const activeModel = llmStatus?.active_model || profile?.model || "gemma-4-12b-it"
+                const activeModel = llmStatus?.active_model || profile?.model || "qwen2.5:14b"
                 const isOnline = profile?.available ?? false
-                const rawModels = profile?.models && profile.models.length > 0 ? profile.models : [profile?.model || "gemma-4-12b-it"]
+                const rawModels = profile?.models && profile.models.length > 0 ? profile.models : [profile?.model || "qwen2.5:14b"]
                 const models = rawModels.filter((m) => !m.toLowerCase().includes("embed"))
                 const isSameModel = isCurrent && (selectedHostedModel === activeModel)
                 const canSwitch = !isCurrent || !isSameModel

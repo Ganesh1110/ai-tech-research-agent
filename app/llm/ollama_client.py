@@ -100,6 +100,25 @@ class OllamaClient:
                     if api_key:
                         headers["Authorization"] = f"Bearer {api_key}"
                     resp = client.post(f"{u}{target_path}", json=out_payload, headers=headers)
+                    if resp.status_code >= 400:
+                        detail = ""
+                        try:
+                            err_data = resp.json()
+                            if isinstance(err_data, dict):
+                                err_obj = err_data.get("error")
+                                if isinstance(err_obj, dict):
+                                    detail = err_obj.get("message") or str(err_obj)
+                                elif err_obj:
+                                    detail = str(err_obj)
+                        except Exception:
+                            detail = resp.text[:200]
+                        if detail:
+                            logger.error("LLM API %s returned %d: %s", u, resp.status_code, detail)
+                            raise httpx.HTTPStatusError(
+                                f"Client error '{resp.status_code}' for {u}{target_path}: {detail}",
+                                request=resp.request,
+                                response=resp,
+                            )
                     resp.raise_for_status()
                     self.base_url = u
 

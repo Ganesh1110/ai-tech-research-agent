@@ -537,7 +537,10 @@ class AutonomousAgent:
                 timeout=remaining_seconds(deadline),
             )
         except (TimeoutError, httpx.TimeoutException):
-            return partial_result("planning did not finish")
+            return partial_result("planning did not finish in time")
+        except httpx.HTTPError as http_err:
+            logger.error("Planning HTTP error from LLM: %s", http_err)
+            return partial_result(f"model endpoint communication failed: {http_err}")
 
         memory.add_step(
 
@@ -608,6 +611,9 @@ class AutonomousAgent:
                 )
             except (TimeoutError, httpx.TimeoutException):
                 return partial_result("the model request exceeded the remaining execution budget")
+            except httpx.HTTPError as http_err:
+                logger.error("LLM execution HTTP error: %s", http_err)
+                return partial_result(f"model endpoint communication failed: {http_err}")
 
             decision = self._parse_llm_json(content)
 
@@ -1002,8 +1008,12 @@ class AutonomousAgent:
 
         lines.append("")
         lines.append("## Related Inquiries:")
-        for q in generate_followup_queries(objective, memory.sources):
-            lines.append(f"- {q}")
+        try:
+            from app.services.search_engine import generate_followup_queries
+            for q in generate_followup_queries(objective, memory.sources):
+                lines.append(f"- {q}")
+        except Exception as query_err:
+            logger.debug("Failed to generate follow-up queries: %s", query_err)
 
         return "\n".join(lines)
 

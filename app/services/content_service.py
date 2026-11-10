@@ -415,40 +415,32 @@ def seed_kg_graph(db: Session) -> int:
 
     """Seed KG entities and relationships from seed files if empty."""
 
-    existing_entities = db.scalars(select(KnowledgeGraphEntity.name)).all()
+    existing_entities = db.scalars(select(KnowledgeGraphEntity)).all()
 
     if existing_entities:
-
-        existing_names = set(existing_entities)
-
+        existing_names = {e.name for e in existing_entities}
+        has_inference = any(e.entity_type.lower() == "inference" for e in existing_entities)
     else:
-
         existing_names = set()
+        has_inference = False
 
     entities_added = 0
 
     for item in _load_seed("kg_entities_seed.json"):
-
         if item["name"] in existing_names:
-
+            continue
+        # If an active inference entity already exists in the graph, do not re-add a second inference node
+        if item.get("entity_type", "").lower() == "inference" and has_inference:
             continue
 
         db.add(
-
             KnowledgeGraphEntity(
-
                 name=item["name"],
-
                 entity_type=item.get("entity_type", "concept"),
-
                 description=item.get("description", ""),
-
                 metadata_json=item.get("metadata_json", {}),
-
             )
-
         )
-
         entities_added += 1
 
     db.commit()
@@ -551,19 +543,27 @@ def get_kg_graph() -> Dict[str, Any]:
                 else f"Private local open-weights model inference running {settings.OLLAMA_MODEL}"
             )
 
-            # Find or update inference entity
-            inf_entity = db.scalars(
+            # Find and deduplicate inference entities
+            inf_entities = db.scalars(
                 select(KnowledgeGraphEntity).where(
                     (KnowledgeGraphEntity.entity_type.ilike("inference"))
                     | (KnowledgeGraphEntity.name.ilike("%ollama%"))
                     | (KnowledgeGraphEntity.name.ilike("%infospica%"))
                 )
-            ).first()
+            ).all()
 
-            if inf_entity:
+            if inf_entities:
+                inf_entity = inf_entities[0]
                 inf_entity.name = runtime_name
                 inf_entity.description = runtime_desc
                 inf_entity.entity_type = "Inference"
+                # Remove any duplicate inference entities from old schemas
+                for duplicate in inf_entities[1:]:
+                    db.query(KnowledgeGraphRelationship).where(
+                        (KnowledgeGraphRelationship.source_entity_id == duplicate.id)
+                        | (KnowledgeGraphRelationship.target_entity_id == duplicate.id)
+                    ).delete()
+                    db.delete(duplicate)
             else:
                 inf_entity = KnowledgeGraphEntity(
                     name=runtime_name,
@@ -623,6 +623,16 @@ def get_kg_graph() -> Dict[str, Any]:
                         )
                     )
 
+            # Deduplicate any duplicate relationships
+            all_rels = db.scalars(select(KnowledgeGraphRelationship)).all()
+            seen_rels = set()
+            for r in all_rels:
+                key_rel = (r.source_entity_id, r.target_entity_id, r.relationship_type)
+                if key_rel in seen_rels:
+                    db.delete(r)
+                else:
+                    seen_rels.add(key_rel)
+
             db.commit()
         except Exception:
             db.rollback()
@@ -632,27 +642,34 @@ def get_kg_graph() -> Dict[str, Any]:
             select(KnowledgeGraphRelationship).limit(100)
         ).all()
 
-    # Dynamic topological layout coordinates based on entity role
+    # Dynamic topological layout coordinates (960 x 510 viewport)
     pos_map = {
-        "autonomous agent core": (410, 205),
-        "sqlite vector store": (630, 205),
-        "model context protocol": (200, 115),
-        "github collectors": (130, 240),
-        "arxiv research ingestion": (180, 340),
-        "global problem radar": (410, 345),
+        "autonomous agent core": (460, 225),
+        "sqlite vector store": (825, 245),
+        "model context protocol": (150, 225),
+        "github collectors": (720, 95),
+        "arxiv research ingestion": (720, 395),
+        "global problem radar": (320, 395),
     }
 
     nodes = []
+    seen_positions = set()
     for idx, e in enumerate(entities):
         key = e.name.strip().lower()
         if "infospica" in key or "ollama" in key or e.entity_type.lower() == "inference":
-            x, y = 410, 70
+            x, y = 320, 75
         elif key in pos_map:
             x, y = pos_map[key]
         else:
             angle = (idx * 0.9)
-            x = int(410 + 260 * math.cos(angle))
-            y = int(210 + 130 * math.sin(angle))
+            x = int(460 + 260 * math.cos(angle))
+            y = int(225 + 130 * math.sin(angle))
+
+        # Collision guard: Ensure no two nodes ever share the same coordinates
+        while (x, y) in seen_positions:
+            y += 45
+            x += 25
+        seen_positions.add((x, y))
 
         nodes.append({
             "id": f"node-{e.id}",

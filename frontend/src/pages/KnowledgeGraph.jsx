@@ -25,6 +25,7 @@ export function KnowledgeGraph({ kbStatsData, kbDocs = [], healthData, onNavigat
   const [graphLoading, setGraphLoading] = useState(true)
   const [isSyncing, setIsSyncing] = useState(false)
   const [selectedNode, setSelectedNode] = useState(null)
+  const [hoveredNode, setHoveredNode] = useState(null)
   const [docFilter, setDocFilter] = useState("")
 
   const loadGraph = async () => {
@@ -81,7 +82,7 @@ export function KnowledgeGraph({ kbStatsData, kbDocs = [], healthData, onNavigat
   const totalDocs = kbStatsData?.total_documents ?? kbDocs.length ?? 24
   const totalChunks = kbStatsData?.total_chunks ?? 397
   const coveragePercent = Math.round((kbStatsData?.embedding_coverage ?? 1.0) * 100)
-  const activeModel = healthData?.ollama_model || "gemma-4-12b-it"
+  const activeModel = healthData?.ollama_model || "qwen2.5:14b"
 
   // Connected edges for the selected node
   const connectedInfo = useMemo(() => {
@@ -114,7 +115,7 @@ export function KnowledgeGraph({ kbStatsData, kbDocs = [], healthData, onNavigat
   }, [kbDocs, docFilter])
 
   const SUGGESTED_QUERIES = [
-    "gemma-4-12b-it inference",
+    `${activeModel} inference`,
     "Model Context Protocol",
     "Multi-agent task planning",
     "SQLite vector search",
@@ -309,14 +310,15 @@ export function KnowledgeGraph({ kbStatsData, kbDocs = [], healthData, onNavigat
 
       {/* 4. Tab 1: Interactive Visual Graph Canvas & Entity Inspector */}
       {activeTab === "graph" ? (
-        <div style={{ display: "grid", gridTemplateColumns: selectedNode ? "1fr 280px" : "1fr", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: selectedNode ? "1fr 300px" : "1fr", gap: 16 }}>
           <div
             className="glass-panel"
             style={{
-              height: 420,
+              minHeight: 490,
+              height: 490,
               position: "relative",
               overflow: "hidden",
-              background: "radial-gradient(circle at 50% 50%, rgba(13, 20, 38, 0.95) 0%, rgba(7, 9, 14, 0.98) 100%)",
+              background: "radial-gradient(circle at 50% 50%, rgba(13, 20, 38, 0.96) 0%, rgba(7, 9, 14, 0.99) 100%)",
               border: "1px solid var(--color-border)",
               borderRadius: 12,
             }}
@@ -326,46 +328,84 @@ export function KnowledgeGraph({ kbStatsData, kbDocs = [], healthData, onNavigat
                 Loading knowledge graph…
               </div>
             ) : (
-              <svg width="100%" height="100%" viewBox="0 0 820 420" style={{ overflow: "visible" }}>
+              <svg width="100%" height="100%" viewBox="0 0 960 510" style={{ overflow: "visible" }}>
                 {/* Background glow effects */}
                 <defs>
                   <radialGradient id="hubGlow" cx="50%" cy="50%" r="50%">
-                    <stop offset="0%" stopColor="rgba(139, 92, 246, 0.25)" />
+                    <stop offset="0%" stopColor="rgba(139, 92, 246, 0.22)" />
                     <stop offset="100%" stopColor="transparent" />
                   </radialGradient>
+                  <filter id="nodeGlow" x="-30%" y="-30%" width="160%" height="160%">
+                    <feGaussianBlur stdDeviation="4" result="blur" />
+                    <feComposite in="SourceGraphic" in2="blur" operator="over" />
+                  </filter>
                 </defs>
-                <circle cx="410" cy="205" r="140" fill="url(#hubGlow)" pointerEvents="none" />
+                <circle cx="460" cy="225" r="170" fill="url(#hubGlow)" pointerEvents="none" />
 
                 {/* Edges */}
                 {edges.map((e, idx) => {
                   const source = nodes.find((n) => n.id === e.from)
                   const target = nodes.find((n) => n.id === e.to)
                   if (!source || !target) return null
-                  const isHighlighted = selectedNode && (selectedNode.id === e.from || selectedNode.id === e.to)
+
+                  const isDirect = selectedNode && (selectedNode.id === e.from || selectedNode.id === e.to)
+                  const isHovered = hoveredNode && (hoveredNode.id === e.from || hoveredNode.id === e.to)
+                  const isHighlighted = isDirect || isHovered
+
+                  // Smooth quadratic curve for top cross-connection (MCP -> GitHub Collectors)
+                  const isMcpToGithub =
+                    (source.label.toLowerCase().includes("protocol") && target.label.toLowerCase().includes("github")) ||
+                    (source.label.toLowerCase().includes("github") && target.label.toLowerCase().includes("protocol"))
+
+                  let pathD = `M ${source.x} ${source.y} L ${target.x} ${target.y}`
+                  let midX = (source.x + target.x) / 2
+                  let midY = (source.y + target.y) / 2
+
+                  if (isMcpToGithub) {
+                    const ctrlX = 430
+                    const ctrlY = 30
+                    pathD = `M ${source.x} ${source.y} Q ${ctrlX} ${ctrlY} ${target.x} ${target.y}`
+                    midX = 430
+                    midY = 42
+                  } else if (Math.abs(source.y - target.y) < 30) {
+                    // Horizontal edges: shift label slightly above line so it doesn't collide
+                    midY -= 14
+                  }
+
+                  const edgeLabelWidth = Math.max(90, e.label.length * 6.5 + 16)
 
                   return (
-                    <g key={idx}>
-                      <line
-                        x1={source.x}
-                        y1={source.y}
-                        x2={target.x}
-                        y2={target.y}
-                        stroke={isHighlighted ? "#38bdf8" : "rgba(255, 255, 255, 0.18)"}
-                        strokeWidth={isHighlighted ? "2" : "1.5"}
+                    <g key={idx} style={{ opacity: hoveredNode && !isHighlighted ? 0.25 : 1, transition: "opacity 0.2s ease" }}>
+                      <path
+                        d={pathD}
+                        fill="none"
+                        stroke={isHighlighted ? "#38bdf8" : "rgba(255, 255, 255, 0.2)"}
+                        strokeWidth={isHighlighted ? "2.5" : "1.5"}
                         strokeDasharray={isHighlighted ? "none" : "5 3"}
                       />
-                      {/* Edge relationship label at midpoint */}
-                      <text
-                        x={(source.x + target.x) / 2}
-                        y={(source.y + target.y) / 2 - 4}
-                        textAnchor="middle"
-                        fill={isHighlighted ? "#7dd3fc" : "rgba(255, 255, 255, 0.35)"}
-                        fontSize="8.5"
-                        fontWeight="600"
-                        style={{ pointerEvents: "none" }}
-                      >
-                        {e.label}
-                      </text>
+                      {/* Edge relationship badge */}
+                      <g transform={`translate(${midX}, ${midY})`}>
+                        <rect
+                          x={-edgeLabelWidth / 2}
+                          y={-9}
+                          width={edgeLabelWidth}
+                          height="18"
+                          rx="4"
+                          fill="rgba(8, 12, 22, 0.94)"
+                          stroke={isHighlighted ? "rgba(56, 189, 248, 0.6)" : "rgba(255, 255, 255, 0.12)"}
+                          strokeWidth="1"
+                        />
+                        <text
+                          y="3.5"
+                          textAnchor="middle"
+                          fill={isHighlighted ? "#7dd3fc" : "rgba(203, 213, 225, 0.85)"}
+                          fontSize="8.5"
+                          fontWeight="600"
+                          style={{ pointerEvents: "none" }}
+                        >
+                          {e.label}
+                        </text>
+                      </g>
                     </g>
                   )
                 })}
@@ -373,44 +413,92 @@ export function KnowledgeGraph({ kbStatsData, kbDocs = [], healthData, onNavigat
                 {/* Nodes */}
                 {nodes.map((n) => {
                   const isSelected = selectedNode && selectedNode.id === n.id
+                  const isHovered = hoveredNode && hoveredNode.id === n.id
+                  const isActive = isSelected || isHovered
+
+                  // Parse labels with parentheses (e.g. Infospica Cloud (gemma-4-12b-it))
+                  const parenMatch = n.label.match(/^(.*?)\s*\((.*?)\)$/)
+                  const title = parenMatch ? parenMatch[1].trim() : n.label
+                  const modelBadge = parenMatch ? parenMatch[2].trim() : null
+                  const subtitle = modelBadge || n.type
+
+                  // Intelligent label positioning:
+                  // Top node (Inference): place label ABOVE circle so edge line downwards never intersects text
+                  // Bottom node (Radar): place label BELOW circle
+                  // Center and side nodes: place label BELOW circle with protective pill background
+                  const isTopNode = n.y < 110
+                  const isBottomNode = n.y > 380
+                  const labelOffsetY = isTopNode ? -38 : 38
+
+                  const pillWidth = Math.max(140, Math.max(title.length * 7.5, (subtitle ? subtitle.length * 7 : 0)) + 24)
+                  const pillHeight = subtitle ? 36 : 24
+
                   return (
                     <g
                       key={n.id}
                       transform={`translate(${n.x}, ${n.y})`}
                       onClick={() => setSelectedNode(n)}
+                      onMouseEnter={() => setHoveredNode(n)}
+                      onMouseLeave={() => setHoveredNode(null)}
                       style={{ cursor: "pointer", transition: "transform 0.2s ease" }}
                     >
                       {/* Outer pulse circle */}
                       <circle
-                        r={isSelected ? "28" : "24"}
-                        fill="rgba(13, 19, 33, 0.95)"
-                        stroke={isSelected ? "#ffffff" : n.color}
-                        strokeWidth={isSelected ? "2.5" : "2"}
+                        r={isActive ? "28" : "23"}
+                        fill="rgba(11, 17, 32, 0.96)"
+                        stroke={isActive ? "#ffffff" : n.color}
+                        strokeWidth={isActive ? "2.5" : "2"}
                         style={{
-                          filter: `drop-shadow(0 0 ${isSelected ? "14px" : "8px"} ${n.color})`,
+                          filter: `drop-shadow(0 0 ${isActive ? "14px" : "7px"} ${n.color})`,
                           transition: "all 0.2s ease",
                         }}
                       />
-                      <circle r="5" fill={n.color} />
-                      <text
-                        y="40"
-                        textAnchor="middle"
-                        fontSize={isSelected ? "12" : "11"}
-                        fontWeight="700"
-                        fill={isSelected ? "#38bdf8" : "#ffffff"}
-                        style={{ pointerEvents: "none" }}
-                      >
-                        {n.label}
-                      </text>
-                      <text
-                        y="52"
-                        textAnchor="middle"
-                        fontSize="9.5"
-                        fill="var(--text-dim)"
-                        style={{ pointerEvents: "none" }}
-                      >
-                        {n.type}
-                      </text>
+                      {/* Inner core dot */}
+                      <circle r="6" fill={n.color} />
+
+                      {/* Pill Badge Container for Node Title & Subtitle */}
+                      <g transform={`translate(0, ${labelOffsetY})`}>
+                        <rect
+                          x={-pillWidth / 2}
+                          y={isTopNode ? -pillHeight + 4 : -4}
+                          width={pillWidth}
+                          height={pillHeight}
+                          rx="7"
+                          fill="rgba(10, 15, 29, 0.94)"
+                          stroke={isActive ? "#38bdf8" : `${n.color}80`}
+                          strokeWidth={isActive ? "1.8" : "1"}
+                          style={{
+                            filter: "drop-shadow(0 3px 10px rgba(0,0,0,0.75))",
+                            transition: "all 0.2s ease",
+                          }}
+                        />
+
+                        {/* Title Line */}
+                        <text
+                          y={isTopNode ? -pillHeight + 17 : 10}
+                          textAnchor="middle"
+                          fontSize={isActive ? "11.5" : "11"}
+                          fontWeight="700"
+                          fill={isActive ? "#38bdf8" : "#f8fafc"}
+                          style={{ pointerEvents: "none" }}
+                        >
+                          {title}
+                        </text>
+
+                        {/* Subtitle / Model Line */}
+                        {subtitle && (
+                          <text
+                            y={isTopNode ? -pillHeight + 29 : 24}
+                            textAnchor="middle"
+                            fontSize="9"
+                            fontWeight={modelBadge ? "700" : "500"}
+                            fill={modelBadge ? "#38bdf8" : "var(--text-dim)"}
+                            style={{ pointerEvents: "none" }}
+                          >
+                            {modelBadge ? `⚡ ${modelBadge}` : subtitle}
+                          </text>
+                        )}
+                      </g>
                     </g>
                   )
                 })}

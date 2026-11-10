@@ -1250,11 +1250,15 @@ def run_agent(request: AgentRunRequest) -> AgentRunResponse:
         search_engines=engines,
     )
 
-    result = agent.run(
-        objective=request.objective,
-        enable_web_search=request.enable_web_search,
-        search_engines=engines,
-    )
+    try:
+        result = agent.run(
+            objective=request.objective,
+            enable_web_search=request.enable_web_search,
+            search_engines=engines,
+        )
+    except Exception as exc:
+        logger.error("Agent run error: %s", exc, exc_info=True)
+        raise HTTPException(status_code=502, detail=f"Agent execution failed: {exc}")
 
     sources = list(result.sources or [])
 

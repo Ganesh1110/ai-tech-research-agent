@@ -36,7 +36,7 @@ class Settings:
     )
     HOSTED_OLLAMA_MODEL = os.getenv(
         "HOSTED_OLLAMA_MODEL",
-        "gemma-4-12b-it",
+        "qwen2.5:14b",
     )
     HOSTED_OLLAMA_API_KEY = os.getenv("HOSTED_OLLAMA_API_KEY", "")
     HOSTED_PROTOCOL = os.getenv("HOSTED_PROTOCOL", "openai")
