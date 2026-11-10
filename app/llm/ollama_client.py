@@ -88,6 +88,22 @@ class OllamaClient:
             if out_payload.pop("format", None) == "json":
                 out_payload["response_format"] = {"type": "json_object"}
 
+        if path in ("/api/chat", "/chat"):
+            response_format = out_payload.get("response_format")
+            structured_output = (
+                out_payload.get("format") == "json"
+                or (
+                    isinstance(response_format, dict)
+                    and response_format.get("type") in {"json_object", "json_schema"}
+                )
+            )
+            default_temperature = (
+                settings.LLM_STRUCTURED_TEMPERATURE
+                if structured_output
+                else settings.LLM_TEMPERATURE
+            )
+            out_payload.setdefault("temperature", default_temperature)
+
         last_error = None
         for u in urls_to_try:
             try:

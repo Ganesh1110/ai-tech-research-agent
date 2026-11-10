@@ -36,7 +36,7 @@ class Settings:
     )
     HOSTED_OLLAMA_MODEL = os.getenv(
         "HOSTED_OLLAMA_MODEL",
-        "qwen2.5:14b",
+        "gemma-4",
     )
     HOSTED_OLLAMA_API_KEY = os.getenv("HOSTED_OLLAMA_API_KEY", "")
     HOSTED_PROTOCOL = os.getenv("HOSTED_PROTOCOL", "openai")
@@ -86,6 +86,14 @@ class Settings:
     OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", _default_model)
     OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY", "")
     LLM_PROTOCOL = os.getenv("LLM_PROTOCOL", _default_protocol)
+    # General chat follows the hosted endpoint's balanced sampling example.
+    # Structured agent/tool decisions use a lower value for consistent JSON.
+    LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.7"))
+    LLM_STRUCTURED_TEMPERATURE = float(os.getenv("LLM_STRUCTURED_TEMPERATURE", "0.3"))
+    if not 0.0 <= LLM_TEMPERATURE <= 2.0:
+        raise ValueError("LLM_TEMPERATURE must be between 0.0 and 2.0")
+    if not 0.0 <= LLM_STRUCTURED_TEMPERATURE <= 2.0:
+        raise ValueError("LLM_STRUCTURED_TEMPERATURE must be between 0.0 and 2.0")
 
     API_KEY = os.getenv("API_KEY", "")
 

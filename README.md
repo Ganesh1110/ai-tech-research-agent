@@ -16,7 +16,7 @@ It combines a **Technology Research Analyst**, **Perplexity-Style Live Web Resea
 | Capability | Description |
 |---|---|
 | **Perplexity-Style Live Web Search & Source Reader** | 5-step search flow (**Understand → Search → Select & Read → Synthesize → Cite**) with `Standard`, `Pro Search`, `Deep Research`, and `Internal KB` modes; source focus filters (`All Web`, `Academic`, `Code & GitHub`, `Gov & Official`); inline domain citation pills (`[ibm +1]`); Markdown comparison tables; domain trust badges (`Government`, `Academic`, `Code & Repo`, `Trusted`, `Internal KB`); and a right-hand **Source Data Reader** side panel that fetches and displays clean extracted webpage text on click. |
-| **Dual AI Runtime (Infospica Cloud & Local Ollama)** | Supports both remote OpenAI-compatible endpoints (`Infospica Cloud AI` via `/v1/chat/completions`, serving `qwen2.5:14b` & `llama3.1:8b`) and local private `Ollama` (`/api/chat`, `/api/embed`). Hot-switch providers and models directly in the UI (**Settings** & **Brainstorming**) without restarting. |
+| **Dual AI Runtime (Infospica Cloud & Local Ollama)** | Supports Infospica Cloud through the OpenAI-compatible `/v1/chat/completions` endpoint (Gemma 4) and local private Ollama (`/api/chat`, `/api/embed`). Hot-switch providers and models directly in the UI (**Settings** & **Brainstorming**) without restarting. |
 | **Expanded Agent Tool Registry** | Built-in tools in `app/agent/tools.py`: `WebTools.fetch_webpage`, `GitHubTools.inspect_github_repo`, `ArxivTools.search_arxiv`, `CustomerPainTools.find_customer_pain_points`, `MathTools.calculate_formula` (safe AST math), and `DatabaseTools`. |
 | **Adaptive 3-Strike Daily Circuit Breaker** | Persistent `SourceCircuitBreaker` tracks consecutive zero-yield or failing runs across autonomous discovery categories and Problem Radar crawlers. After 3 consecutive misses, automatically pauses the source until `00:00 UTC` the next day (or until manually reset). |
 | **Founder Idea Vault & Validation Engine** | Persistent idea capture with multi-dimensional AI scoring (Demand, Technical Feasibility, Market Competition, Founder Fit), verdicts, MVP action plans, and 1-click promotion to Startup Studio. |
@@ -207,13 +207,16 @@ Copy `.env.example` to `.env` and adjust as needed.
 |---|---|---|
 | `LLM_PROVIDER` | `hosted` | Active runtime (`hosted` for Infospica Cloud, `local` for System Ollama) |
 | `HOSTED_OLLAMA_BASE_URL` | `https://chatbot.infospica.in` | Infospica Cloud endpoint |
-| `HOSTED_OLLAMA_MODEL` | `qwen2.5:14b` | Default chat model on Infospica Cloud (`qwen2.5:14b` or `llama3.1:8b`) |
+| `HOSTED_OLLAMA_MODEL` | `gemma-4` | Model ID served by Infospica Cloud |
 | `HOSTED_PROTOCOL` | `openai` | Protocol for cloud runtime (`openai` or `ollama`) |
 | `LOCAL_OLLAMA_BASE_URL` | `http://localhost:11434` | Local machine Ollama endpoint |
 | `LOCAL_OLLAMA_MODEL` | `llama3.1:8b` | Default model on Local System Ollama |
 | `LOCAL_PROTOCOL` | `ollama` | Protocol for local runtime (`ollama` or `openai`) |
 | `OLLAMA_BASE_URL` | `https://chatbot.infospica.in` | Active LLM endpoint |
-| `OLLAMA_MODEL` | `qwen2.5:14b` | Active LLM model |
+| `OLLAMA_MODEL` | `gemma-4` | Active LLM model |
+| `LLM_PROTOCOL` | `openai` | Active API protocol for the hosted runtime |
+| `LLM_TEMPERATURE` | `0.7` | Balanced sampling for ordinary chat (0.0–2.0) |
+| `LLM_STRUCTURED_TEMPERATURE` | `0.3` | Lower-variance generation for JSON/tool decisions (0.0–2.0) |
 | `OLLAMA_API_KEY` | `""` | Optional Bearer token for configured endpoint |
 | `HOSTED_OLLAMA_API_KEY` / `LOCAL_OLLAMA_API_KEY` / `CUSTOM_OLLAMA_API_KEY` | `""` | Endpoint-specific Bearer tokens (preferred over `OLLAMA_API_KEY`) |
 
@@ -239,7 +242,7 @@ Copy `.env.example` to `.env` and adjust as needed.
 
 The system supports both **OpenAI-compatible** (`/v1/models`, `/v1/chat/completions`) and **Ollama-native** (`/api/tags`, `/api/chat`, `/api/embed`) protocols via `OllamaClient`:
 
-1. **Infospica Cloud AI (`https://chatbot.infospica.in`)**: Remote inference via OpenAI v1 API (`qwen2.5:14b`, `llama3.1:8b`, `nomic-embed-text:latest`).
+1. **Infospica Cloud AI (`https://chatbot.infospica.in`)**: Remote inference via the OpenAI v1 Chat Completions API using the `gemma-4` model.
 2. **Local System Ollama (`http://127.0.0.1:11434`)**: Private offline inference (`llama3.1:8b`) with local embeddings (`nomic-embed-text`).
 
 Switch providers or models in three ways:
@@ -252,7 +255,7 @@ Switch providers or models in three ways:
 python -m app.main --agent --objective "Research local AI agent frameworks"
 
 # Force Infospica Cloud AI
-python -m app.main --agent --objective "..." --provider hosted --model qwen2.5:14b
+python -m app.main --agent --objective "..." --provider hosted --model gemma-4
 
 # Force Local System Ollama
 python -m app.main --agent --objective "..." --provider local --model llama3.1:8b
