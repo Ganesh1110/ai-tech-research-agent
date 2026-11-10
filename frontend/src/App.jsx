@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from "react"
 import "./styles/theme.css"
 
-import { Sidebar, MobileNavigation } from "./components/layout/Sidebar"
 import { Header } from "./components/layout/Header"
+import { MobileDrawer, MobileNavigation } from "./components/layout/MobileDrawer"
+import { BottomTicker } from "./components/layout/BottomTicker"
 
 import { Overview } from "./pages/Overview"
 import { Discoveries } from "./pages/Discoveries"
@@ -71,6 +72,8 @@ export default function App() {
   const [feasibilityIdea, setFeasibilityIdea] = useState("")
   const [trendingTab, setTrendingTab] = useState("frameworks")
   const [backendReachable, setBackendReachable] = useState(null)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const drawerTriggerRef = useRef(null)
   const statusRequestInFlight = useRef(false)
   const countdownRefreshInFlight = useRef(false)
 
@@ -152,12 +155,12 @@ export default function App() {
     return () => controller.abort()
   }, [loadInitialData])
 
-  // Periodic polling for live autonomous status & telemetry
+  // Periodic polling for live autonomous status & telemetry (pauses when tab hidden; no overlapping polls)
   useEffect(() => {
     let active = true
     const controller = new AbortController()
     const poll = async () => {
-      if (!active || statusRequestInFlight.current) return
+      if (!active || document.hidden || statusRequestInFlight.current) return
       try {
         const s = await loadSchedulerStatus(controller.signal)
         if (active && s) setSchedulerStatus(s)
@@ -172,12 +175,13 @@ export default function App() {
     }
   }, [loadSchedulerStatus])
 
-  // Scan countdown timer
+  // Scan countdown timer (pauses when tab is hidden)
   useEffect(() => {
     if (!schedulerStatus?.running) return
 
     const refreshController = new AbortController()
     const timer = setInterval(() => {
+      if (document.hidden) return
       setSecondsRemaining((prev) => {
         if (prev <= 1) {
           // Refresh cycles and discoveries on countdown completion
@@ -277,31 +281,53 @@ export default function App() {
     totalDocuments: kbStatsData?.total_documents ?? kbDocs.length,
   }
 
+  const isRuntimeFallback =
+    backendReachable === false ||
+    (healthData !== null && !healthData?.ollama_available) ||
+    Boolean(healthData?.fallback)
+
+  const runtimeLabel =
+    healthData?.llm_provider === "local"
+      ? "Local Ollama"
+      : healthData?.llm_provider === "custom"
+      ? "Custom LLM"
+      : "Infospica"
+
+  const lastCycleTime = cycles[0]?.started_at
+    ? new Date(cycles[0].started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : "No cycles"
+
   return (
-    <div className="app-container">
-      {/* 1. Left Sidebar */}
-      <Sidebar
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">Skip to content</a>
+
+      <Header
         currentTab={activeTab}
         onSelectTab={navigateToTab}
+        searchQuery={globalSearch}
+        onSearchChange={setGlobalSearch}
+        onSearchSubmit={handleGlobalSearch}
+        isSchedulerRunning={schedulerStatus?.running}
+        onToggleScheduler={handleToggleScheduler}
+        nextScanCountdown={countdownText}
         healthData={healthData}
+        backendReachable={backendReachable}
+        drawerOpen={drawerOpen}
+        onToggleDrawer={() => setDrawerOpen((open) => !open)}
+        drawerTriggerRef={drawerTriggerRef}
       />
 
-      {/* 2. Main Content Area */}
-      <div className="main-content">
-        {/* Top Header */}
-        <Header
-          searchQuery={globalSearch}
-          onSearchChange={setGlobalSearch}
-          isSchedulerRunning={schedulerStatus?.running}
-          onToggleScheduler={handleToggleScheduler}
-          nextScanCountdown={countdownText}
-          activeTabLabel={activeTab}
-          onSearchSubmit={handleGlobalSearch}
-        />
+      <MobileDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        currentTab={activeTab}
+        onSelectTab={navigateToTab}
+        triggerRef={drawerTriggerRef}
+        healthData={healthData}
+        backendReachable={backendReachable}
+      />
 
-        {/* Content Body */}
-        <a className="skip-link" href="#main-content">Skip to content</a>
-        <main id="main-content" className="content-body">
+      <main id="main-content" tabIndex={-1} className="content-body">
           {backendReachable === false && (
             <div className="connection-banner" role="status">
               <span>Backend unavailable. Live research data may be incomplete.</span>
@@ -477,8 +503,19 @@ export default function App() {
           </ErrorBoundary>
         </main>
 
-        <MobileNavigation currentTab={activeTab} onSelectTab={navigateToTab} />
-      </div>
+      <MobileNavigation
+        currentTab={activeTab}
+        onSelectTab={navigateToTab}
+        drawerOpen={drawerOpen}
+        onOpenDrawer={() => setDrawerOpen(true)}
+      />
+
+      <BottomTicker
+        isSchedulerRunning={Boolean(schedulerStatus?.running)}
+        lastRunText={lastCycleTime}
+        runtimeLabel={`${runtimeLabel}${healthData?.ollama_model ? ` · ${healthData.ollama_model}` : ""}`}
+        isFallback={isRuntimeFallback}
+      />
     </div>
   )
 }

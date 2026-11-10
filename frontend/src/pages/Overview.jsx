@@ -86,6 +86,7 @@ export function Overview({
 
   return (
     <div className="overview-stack">
+      <div className="overview-grid-floor" aria-hidden="true" />
       <section className="command-center-heading">
         <SectionHeader
           as="h1"
