@@ -6,9 +6,71 @@ import {
   PlayIcon,
   SquareIcon,
   SettingsIcon,
+  AlertCircleIcon,
+  SparklesIcon,
+  XIcon,
 } from "../common/Icons"
 import { Button, Pill, StatusDot } from "../common/ui"
 import { TopPillNav } from "./TopPillNav"
+
+export function getRuntimeChipState(healthData, backendReachable) {
+  if (backendReachable === false) {
+    return {
+      kind: "backend_unreachable",
+      dotStatus: "error",
+      pulse: false,
+      label: "Backend offline",
+      detail: "API unreachable",
+      pillTone: "danger",
+      pillText: "Offline",
+      className: "is-offline",
+    }
+  }
+
+  if (healthData === null) {
+    return {
+      kind: "checking",
+      dotStatus: "idle",
+      pulse: false,
+      label: "Checking runtime",
+      detail: "probing…",
+      pillTone: null,
+      pillText: null,
+      className: "",
+    }
+  }
+
+  const providerName =
+    healthData.llm_provider === "local"
+      ? "Local Ollama"
+      : healthData.llm_provider === "custom"
+      ? "Custom LLM"
+      : "Infospica"
+
+  if (!healthData.ollama_available) {
+    return {
+      kind: "llm_unreachable",
+      dotStatus: "warning",
+      pulse: false,
+      label: "LLM unreachable",
+      detail: healthData.ollama_model || providerName,
+      pillTone: "warning",
+      pillText: "Unreachable",
+      className: "is-unreachable",
+    }
+  }
+
+  return {
+    kind: "llm_reachable",
+    dotStatus: "active",
+    pulse: true,
+    label: providerName,
+    detail: healthData.ollama_model || "ready",
+    pillTone: null,
+    pillText: null,
+    className: "",
+  }
+}
 
 export function Header({
   currentTab,
@@ -41,30 +103,7 @@ export function Header({
     return () => window.removeEventListener("keydown", focusSearch)
   }, [])
 
-  // Derive LLM runtime chip state strictly from already-loaded healthData
-  const isChecking = healthData === null && backendReachable === null
-  const isReachable = Boolean(healthData?.ollama_available) && backendReachable !== false
-  const isFallback =
-    backendReachable === false ||
-    (healthData !== null && !healthData?.ollama_available) ||
-    Boolean(healthData?.fallback)
-
-  const providerName =
-    healthData?.llm_provider === "local"
-      ? "Local Ollama"
-      : healthData?.llm_provider === "custom"
-      ? "Custom LLM"
-      : "Infospica"
-
-  const modelName = healthData?.ollama_model || (isFallback ? "heuristic" : "checking…")
-
-  const runtimeDotStatus = isChecking
-    ? "idle"
-    : isFallback
-    ? "warning"
-    : isReachable
-    ? "active"
-    : "error"
+  const runtime = getRuntimeChipState(healthData, backendReachable)
 
   return (
     <header className="shell-header">
@@ -123,26 +162,32 @@ export function Header({
         </form>
 
         <div className="header-controls">
-          {/* LLM Runtime Chip */}
           <button
             type="button"
-            className={`runtime-chip ${isFallback ? "is-fallback" : ""}`.trim()}
+            className={`runtime-chip ${runtime.className}`.trim()}
+            data-runtime-state={runtime.kind}
             onClick={() => onSelectTab?.("settings")}
             title="Manage LLM runtime profile in Settings"
-            aria-label={`LLM runtime: ${providerName}, model ${modelName}${isFallback ? ", fallback heuristic active" : ""}`}
+            aria-label={`Runtime status: ${runtime.label} (${runtime.detail})`}
           >
+            {runtime.kind === "backend_unreachable" ? (
+              <XIcon size={13} color="var(--danger-text)" />
+            ) : runtime.kind === "llm_unreachable" ? (
+              <AlertCircleIcon size={13} color="var(--warning-text)" />
+            ) : (
+              <SparklesIcon size={13} color="var(--cyan)" />
+            )}
             <StatusDot
-              status={runtimeDotStatus}
-              pulse={isReachable && !isFallback}
-              label={providerName}
+              status={runtime.dotStatus}
+              pulse={runtime.pulse}
+              label={runtime.label}
             />
-            <span className="runtime-chip__model">{modelName}</span>
-            {isFallback ? (
-              <Pill tone="warning">Fallback</Pill>
+            <span className="runtime-chip__model">{runtime.detail}</span>
+            {runtime.pillText ? (
+              <Pill tone={runtime.pillTone}>{runtime.pillText}</Pill>
             ) : null}
           </button>
 
-          {/* Scheduler Status Chip */}
           <Button
             variant={isSchedulerRunning ? "secondary" : "danger"}
             size="sm"
@@ -170,7 +215,6 @@ export function Header({
             </div>
           )}
 
-          {/* Quick Settings Trigger */}
           <Button
             variant={currentTab === "settings" ? "primary" : "ghost"}
             size="sm"
@@ -185,7 +229,6 @@ export function Header({
         </div>
       </div>
 
-      {/* Desktop (>= 1024px) Product Loop Top Pill Navigation */}
       <div className="shell-header__nav">
         <TopPillNav currentTab={currentTab} onSelectTab={onSelectTab} />
       </div>

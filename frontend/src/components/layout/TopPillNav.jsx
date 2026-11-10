@@ -2,22 +2,22 @@ import React, { useEffect, useRef, useState } from "react"
 import { NAV_SECTIONS, getActiveSectionId } from "./navigation"
 
 export function TopPillNav({ currentTab, onSelectTab }) {
-  const [openMenuId, setOpenMenuId] = useState(null)
+  const [openDisclosureId, setOpenDisclosureId] = useState(null)
   const navRef = useRef(null)
   const triggerRefs = useRef({})
-  const menuRefs = useRef({})
+  const panelRefs = useRef({})
   const activeSectionId = getActiveSectionId(currentTab)
 
   useEffect(() => {
-    if (!openMenuId) return undefined
+    if (!openDisclosureId) return undefined
     const handlePointerDown = (event) => {
       if (navRef.current && !navRef.current.contains(event.target)) {
-        setOpenMenuId(null)
+        setOpenDisclosureId(null)
       }
     }
     const handleFocusIn = (event) => {
       if (navRef.current && !navRef.current.contains(event.target)) {
-        setOpenMenuId(null)
+        setOpenDisclosureId(null)
       }
     }
     document.addEventListener("mousedown", handlePointerDown)
@@ -26,20 +26,20 @@ export function TopPillNav({ currentTab, onSelectTab }) {
       document.removeEventListener("mousedown", handlePointerDown)
       document.removeEventListener("focusin", handleFocusIn)
     }
-  }, [openMenuId])
+  }, [openDisclosureId])
 
-  const openAndFocusMenuItem = (sectionId, focusPosition = "active") => {
-    setOpenMenuId(sectionId)
+  const openAndFocusLink = (sectionId, focusPosition = "active") => {
+    setOpenDisclosureId(sectionId)
     requestAnimationFrame(() => {
-      const menuEl = menuRefs.current[sectionId]
-      if (!menuEl) return
-      const items = Array.from(menuEl.querySelectorAll('[role="menuitem"]'))
-      if (items.length === 0) return
-      let target = items[0]
+      const panelEl = panelRefs.current[sectionId]
+      if (!panelEl) return
+      const links = Array.from(panelEl.querySelectorAll("a[href]"))
+      if (links.length === 0) return
+      let target = links[0]
       if (focusPosition === "last") {
-        target = items[items.length - 1]
+        target = links[links.length - 1]
       } else if (focusPosition === "active") {
-        const current = items.find((el) => el.getAttribute("aria-current") === "page")
+        const current = links.find((el) => el.getAttribute("aria-current") === "page")
         if (current) target = current
       }
       target.focus()
@@ -50,11 +50,11 @@ export function TopPillNav({ currentTab, onSelectTab }) {
     const nextIndex = (currentIndex + delta + NAV_SECTIONS.length) % NAV_SECTIONS.length
     const nextSection = NAV_SECTIONS[nextIndex]
     triggerRefs.current[nextSection.id]?.focus()
-    if (openMenuId) {
+    if (openDisclosureId) {
       if (nextSection.items) {
-        openAndFocusMenuItem(nextSection.id, "first")
+        openAndFocusLink(nextSection.id, "first")
       } else {
-        setOpenMenuId(null)
+        setOpenDisclosureId(null)
       }
     }
   }
@@ -66,47 +66,45 @@ export function TopPillNav({ currentTab, onSelectTab }) {
     } else if (event.key === "ArrowLeft") {
       event.preventDefault()
       moveTriggerFocus(index, -1)
-    } else if (section.items && (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ")) {
+    } else if (section.items && event.key === "ArrowDown") {
       event.preventDefault()
-      openAndFocusMenuItem(section.id, "active")
+      openAndFocusLink(section.id, "active")
     } else if (section.items && event.key === "ArrowUp") {
       event.preventDefault()
-      openAndFocusMenuItem(section.id, "last")
-    } else if (event.key === "Escape" && openMenuId) {
+      openAndFocusLink(section.id, "last")
+    } else if (event.key === "Escape" && openDisclosureId) {
       event.preventDefault()
-      setOpenMenuId(null)
+      setOpenDisclosureId(null)
     }
   }
 
-  const handleMenuKeyDown = (event, section, sectionIndex) => {
-    const menuEl = menuRefs.current[section.id]
-    const items = menuEl ? Array.from(menuEl.querySelectorAll('[role="menuitem"]')) : []
-    const currentIndex = items.indexOf(document.activeElement)
+  const handlePanelKeyDown = (event, section, sectionIndex) => {
+    const panelEl = panelRefs.current[section.id]
+    const links = panelEl ? Array.from(panelEl.querySelectorAll("a[href]")) : []
+    const currentIndex = links.indexOf(document.activeElement)
 
     if (event.key === "Escape") {
       event.preventDefault()
-      setOpenMenuId(null)
+      setOpenDisclosureId(null)
       triggerRefs.current[section.id]?.focus()
     } else if (event.key === "ArrowDown") {
       event.preventDefault()
-      if (items.length > 0) items[(currentIndex + 1) % items.length].focus()
+      if (links.length > 0) links[(currentIndex + 1) % links.length].focus()
     } else if (event.key === "ArrowUp") {
       event.preventDefault()
-      if (items.length > 0) items[(currentIndex - 1 + items.length) % items.length].focus()
+      if (links.length > 0) links[(currentIndex - 1 + links.length) % links.length].focus()
     } else if (event.key === "Home") {
       event.preventDefault()
-      items[0]?.focus()
+      links[0]?.focus()
     } else if (event.key === "End") {
       event.preventDefault()
-      items[items.length - 1]?.focus()
+      links[links.length - 1]?.focus()
     } else if (event.key === "ArrowRight") {
       event.preventDefault()
       moveTriggerFocus(sectionIndex, 1)
     } else if (event.key === "ArrowLeft") {
       event.preventDefault()
       moveTriggerFocus(sectionIndex, -1)
-    } else if (event.key === "Tab") {
-      setOpenMenuId(null)
     }
   }
 
@@ -116,27 +114,30 @@ export function TopPillNav({ currentTab, onSelectTab }) {
         {NAV_SECTIONS.map((section, index) => {
           const Icon = section.icon
           const isActiveGroup = activeSectionId === section.id
-          const isOpen = openMenuId === section.id
+          const isOpen = openDisclosureId === section.id
 
           if (!section.items) {
+            const href = section.tabId === "overview" ? "/" : `/?tab=${section.tabId}`
             return (
-              <button
+              <a
                 key={section.id}
                 ref={(el) => {
                   triggerRefs.current[section.id] = el
                 }}
-                type="button"
+                href={href}
                 className={`top-pill-item ${isActiveGroup ? "is-active" : ""}`.trim()}
                 aria-current={currentTab === section.tabId ? "page" : undefined}
-                onClick={() => {
-                  setOpenMenuId(null)
+                onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                  event.preventDefault()
+                  setOpenDisclosureId(null)
                   onSelectTab(section.tabId)
                 }}
                 onKeyDown={(e) => handleTriggerKeyDown(e, section, index)}
               >
                 <Icon size={14} aria-hidden="true" />
                 <span>{section.label}</span>
-              </button>
+              </a>
             )
           }
 
@@ -148,12 +149,11 @@ export function TopPillNav({ currentTab, onSelectTab }) {
                 }}
                 type="button"
                 className={`top-pill-item ${isActiveGroup ? "is-active" : ""}`.trim()}
-                aria-haspopup="menu"
                 aria-expanded={isOpen}
-                aria-controls={`nav-menu-${section.id}`}
+                aria-controls={`nav-panel-${section.id}`}
                 onClick={() => {
-                  if (isOpen) setOpenMenuId(null)
-                  else openAndFocusMenuItem(section.id, "active")
+                  if (isOpen) setOpenDisclosureId(null)
+                  else setOpenDisclosureId(section.id)
                 }}
                 onKeyDown={(e) => handleTriggerKeyDown(e, section, index)}
               >
@@ -166,41 +166,43 @@ export function TopPillNav({ currentTab, onSelectTab }) {
 
               {isOpen && (
                 <div
-                  id={`nav-menu-${section.id}`}
+                  id={`nav-panel-${section.id}`}
                   ref={(el) => {
-                    menuRefs.current[section.id] = el
+                    panelRefs.current[section.id] = el
                   }}
-                  role="menu"
-                  aria-label={`${section.label} pages`}
                   className="top-pill-popover"
-                  onKeyDown={(e) => handleMenuKeyDown(e, section, index)}
+                  onKeyDown={(e) => handlePanelKeyDown(e, section, index)}
                 >
-                  {section.items.map((item) => {
-                    const ItemIcon = item.icon
-                    const isCurrent = currentTab === item.id
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="menuitem"
-                        aria-current={isCurrent ? "page" : undefined}
-                        className={`top-pill-menuitem ${isCurrent ? "is-current" : ""}`.trim()}
-                        onClick={() => {
-                          setOpenMenuId(null)
-                          onSelectTab(item.id)
-                          triggerRefs.current[section.id]?.focus()
-                        }}
-                      >
-                        <span className="top-pill-menuitem__icon" aria-hidden="true">
-                          <ItemIcon size={15} />
-                        </span>
-                        <span className="top-pill-menuitem__text">
-                          <strong>{item.label}</strong>
-                          <small>{item.desc}</small>
-                        </span>
-                      </button>
-                    )
-                  })}
+                  <ul className="top-pill-list" aria-label={`${section.label} pages`}>
+                    {section.items.map((item) => {
+                      const ItemIcon = item.icon
+                      const isCurrent = currentTab === item.id
+                      return (
+                        <li key={item.id}>
+                          <a
+                            href={`/?tab=${item.id}`}
+                            aria-current={isCurrent ? "page" : undefined}
+                            className={`top-pill-menuitem ${isCurrent ? "is-current" : ""}`.trim()}
+                            onClick={(event) => {
+                              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                              event.preventDefault()
+                              setOpenDisclosureId(null)
+                              onSelectTab(item.id)
+                              triggerRefs.current[section.id]?.focus()
+                            }}
+                          >
+                            <span className="top-pill-menuitem__icon" aria-hidden="true">
+                              <ItemIcon size={15} />
+                            </span>
+                            <span className="top-pill-menuitem__text">
+                              <strong>{item.label}</strong>
+                              <small>{item.desc}</small>
+                            </span>
+                          </a>
+                        </li>
+                      )
+                    })}
+                  </ul>
                 </div>
               )}
             </div>

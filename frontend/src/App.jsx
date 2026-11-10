@@ -1,28 +1,44 @@
 import React, { useState, useEffect, useCallback, useRef } from "react"
 import "./styles/theme.css"
 
-import { Header } from "./components/layout/Header"
+import { Header, getRuntimeChipState } from "./components/layout/Header"
 import { MobileDrawer, MobileNavigation } from "./components/layout/MobileDrawer"
 import { BottomTicker } from "./components/layout/BottomTicker"
 
-import { Overview } from "./pages/Overview"
-import { Discoveries } from "./pages/Discoveries"
-import { Trending } from "./pages/Trending"
-import { ModelsDatasets } from "./pages/ModelsDatasets"
-import { ResearchPapers } from "./pages/ResearchPapers"
-import { SkillsMCP } from "./pages/SkillsMCP"
-import { Brainstorming } from "./pages/Brainstorming"
-import { Feasibility } from "./pages/Feasibility"
-import { KnowledgeGraph } from "./pages/KnowledgeGraph"
-import { ActivityMetrics } from "./pages/ActivityMetrics"
-import { Settings } from "./pages/Settings"
-import { StartupStudio } from "./pages/StartupStudio"
-import { ProductLab } from "./pages/ProductLab"
-import { GrowthCenter } from "./pages/GrowthCenter"
-import IdeaVault from "./pages/IdeaVault"
-import ProblemRadar from "./pages/ProblemRadar"
 import { ErrorBoundary } from "./components/common/ErrorBoundary"
-import { Button, useToast } from "./components/common/ui"
+import { Button, Skeleton, useToast } from "./components/common/ui"
+
+const Overview = React.lazy(() => import("./pages/Overview").then((m) => ({ default: m.Overview })))
+const Discoveries = React.lazy(() => import("./pages/Discoveries").then((m) => ({ default: m.Discoveries })))
+const Trending = React.lazy(() => import("./pages/Trending").then((m) => ({ default: m.Trending })))
+const ModelsDatasets = React.lazy(() => import("./pages/ModelsDatasets").then((m) => ({ default: m.ModelsDatasets })))
+const ResearchPapers = React.lazy(() => import("./pages/ResearchPapers").then((m) => ({ default: m.ResearchPapers })))
+const SkillsMCP = React.lazy(() => import("./pages/SkillsMCP").then((m) => ({ default: m.SkillsMCP })))
+const Brainstorming = React.lazy(() => import("./pages/Brainstorming").then((m) => ({ default: m.Brainstorming })))
+const Feasibility = React.lazy(() => import("./pages/Feasibility").then((m) => ({ default: m.Feasibility })))
+const KnowledgeGraph = React.lazy(() => import("./pages/KnowledgeGraph").then((m) => ({ default: m.KnowledgeGraph })))
+const ActivityMetrics = React.lazy(() => import("./pages/ActivityMetrics").then((m) => ({ default: m.ActivityMetrics })))
+const Settings = React.lazy(() => import("./pages/Settings").then((m) => ({ default: m.Settings })))
+const StartupStudio = React.lazy(() => import("./pages/StartupStudio").then((m) => ({ default: m.StartupStudio })))
+const ProductLab = React.lazy(() => import("./pages/ProductLab").then((m) => ({ default: m.ProductLab })))
+const GrowthCenter = React.lazy(() => import("./pages/GrowthCenter").then((m) => ({ default: m.GrowthCenter })))
+const IdeaVault = React.lazy(() => import("./pages/IdeaVault"))
+const ProblemRadar = React.lazy(() => import("./pages/ProblemRadar"))
+
+function PageLoadingFallback() {
+  return (
+    <div className="page-skeleton-fallback" aria-label="Loading view">
+      <Skeleton variant="title" />
+      <div className="kpi-grid">
+        <Skeleton variant="kpi" />
+        <Skeleton variant="kpi" />
+        <Skeleton variant="kpi" />
+        <Skeleton variant="kpi" />
+      </div>
+      <Skeleton variant="card" />
+    </div>
+  )
+}
 
 import {
   health,
@@ -281,17 +297,7 @@ export default function App() {
     totalDocuments: kbStatsData?.total_documents ?? kbDocs.length,
   }
 
-  const isRuntimeFallback =
-    backendReachable === false ||
-    (healthData !== null && !healthData?.ollama_available) ||
-    Boolean(healthData?.fallback)
-
-  const runtimeLabel =
-    healthData?.llm_provider === "local"
-      ? "Local Ollama"
-      : healthData?.llm_provider === "custom"
-      ? "Custom LLM"
-      : "Infospica"
+  const runtimeState = getRuntimeChipState(healthData, backendReachable)
 
   const lastCycleTime = cycles[0]?.started_at
     ? new Date(cycles[0].started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -368,10 +374,9 @@ export default function App() {
           )}
 
           <ErrorBoundary>
+            <React.Suspense fallback={<PageLoadingFallback />}>
             {import.meta.env.DEV && activeTab === "dev" && DevStyleGuide && (
-              <React.Suspense fallback={<div className="empty-state">Loading style guide…</div>}>
-                <DevStyleGuide onExit={() => navigateToTab("overview")} />
-              </React.Suspense>
+              <DevStyleGuide onExit={() => navigateToTab("overview")} />
             )}
             {activeTab === "overview" && (
             <Overview
@@ -500,6 +505,7 @@ export default function App() {
               onRefreshHealth={loadInitialData}
             />
           )}
+            </React.Suspense>
           </ErrorBoundary>
         </main>
 
@@ -513,8 +519,8 @@ export default function App() {
       <BottomTicker
         isSchedulerRunning={Boolean(schedulerStatus?.running)}
         lastRunText={lastCycleTime}
-        runtimeLabel={`${runtimeLabel}${healthData?.ollama_model ? ` · ${healthData.ollama_model}` : ""}`}
-        isFallback={isRuntimeFallback}
+        runtimeLabel={`${runtimeState.label} · ${runtimeState.detail}`}
+        runtimeStatus={runtimeState.dotStatus}
       />
     </div>
   )

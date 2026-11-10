@@ -8,7 +8,7 @@ export function BottomTicker({
   version = "v2.0.0",
   insightText = "AI agents and MCP toolkits indexed across GitHub, arXiv, RSS, and HN",
   runtimeLabel = "Infospica",
-  isFallback = false,
+  runtimeStatus = "active",
 }) {
   const [isHidden, setIsHidden] = useState(
     typeof document !== "undefined" ? document.visibilityState === "hidden" : false
@@ -40,9 +40,9 @@ export function BottomTicker({
 
       <div className="ticker-right">
         <StatusDot
-          status={isFallback ? "warning" : "active"}
-          pulse={!isHidden && !isFallback}
-          label={isFallback ? `${runtimeLabel} (Fallback)` : runtimeLabel}
+          status={runtimeStatus}
+          pulse={!isHidden && runtimeStatus === "active"}
+          label={runtimeLabel}
         />
         <span className="ticker-meta">|</span>
         <StatusDot

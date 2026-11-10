@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react"
 import { ALL_NAV_ITEMS, NAV_SECTIONS } from "./navigation"
 import { BrainIcon, XIcon } from "../common/Icons"
 import { Button, StatusDot } from "../common/ui"
+import { getRuntimeChipState } from "./Header"
 
 const MOBILE_PRIMARY_IDS = new Set(["overview", "discoveries", "problem_radar", "idea_vault"])
 
@@ -73,18 +74,7 @@ export function MobileDrawer({
 
   if (!open) return null
 
-  const isFallback =
-    backendReachable === false ||
-    (healthData !== null && !healthData?.ollama_available) ||
-    Boolean(healthData?.fallback)
-
-  const runtimeLabel = !healthData
-    ? "Checking runtime"
-    : isFallback
-    ? "Fallback · Heuristic"
-    : healthData.llm_provider === "local"
-    ? "Local Ollama"
-    : "Infospica Cloud"
+  const runtime = getRuntimeChipState(healthData, backendReachable)
 
   return (
     <div
@@ -148,11 +138,11 @@ export function MobileDrawer({
 
         <div className="mobile-drawer__foot">
           <StatusDot
-            status={!healthData ? "idle" : isFallback ? "warning" : "active"}
-            pulse={Boolean(healthData?.ollama_available && !isFallback)}
-            label={runtimeLabel}
+            status={runtime.dotStatus}
+            pulse={runtime.pulse}
+            label={runtime.label}
           />
-          <span className="style-guide-meta">{healthData?.ollama_model || "—"}</span>
+          <span className="style-guide-meta">{runtime.detail}</span>
         </div>
       </div>
     </div>
