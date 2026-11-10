@@ -264,7 +264,7 @@ export function DevStyleGuide({ onExit }) {
       </div>
 
       {/* 7. Charts */}
-      <div className="style-guide-grid">
+      <div id="charts" className="style-guide-grid">
         <Card variant="glass">
           <SectionHeader title="DonutChart" subtitle="Gradient arcs with decorative neon palette." />
           <div style={{ marginTop: 14 }}>
