@@ -8,22 +8,64 @@ import {
 } from "../services/api"
 import {
   LightbulbIcon,
-  SparklesIcon,
-  RocketIcon,
-  TrashIcon,
   PlusIcon,
   CheckCircleIcon,
   AlertCircleIcon,
   RefreshIcon,
   TrendingUpIcon,
-  ExternalLinkIcon,
+  SparklesIcon,
 } from "../components/common/Icons"
 import { Pagination } from "../components/common/Pagination"
-import { useConfirm, useToast } from "../components/common/ui"
+import {
+  Button,
+  Card,
+  CheckpointPanel,
+  EmptyState,
+  ErrorState,
+  KpiTile,
+  Pill,
+  SectionHeader,
+  Skeleton,
+  StatusDot,
+  Tabs,
+  useConfirm,
+  useToast,
+} from "../components/common/ui"
+
+const STATUS_META = {
+  draft: { label: "Draft", tone: "neutral", dot: "idle" },
+  validating: { label: "Validating", tone: "warning", dot: "paused" },
+  validated: { label: "Validated", tone: "success", dot: "active" },
+  promoted: { label: "Promoted", tone: "violet", dot: "active" },
+  pivoted: { label: "Pivoted", tone: "danger", dot: "error" },
+}
+
+const FILTER_STATUSES = [
+  { id: "all", label: "All" },
+  { id: "draft", label: "Draft" },
+  { id: "validated", label: "Validated" },
+  { id: "promoted", label: "Promoted" },
+  { id: "pivoted", label: "Pivoted" },
+]
+
+function getValidationTier(score) {
+  const n = Number(score) || 0
+  if (n >= 75) return { label: "Strong Fit", tone: "success", valueClass: "score-badge__value--success" }
+  if (n >= 55) return { label: "Promising", tone: "warning", valueClass: "score-badge__value--warning" }
+  return { label: "Early Stage", tone: "neutral", valueClass: "" }
+}
+
+function getSubScoreMeta(score) {
+  const n = Number(score) || 0
+  if (n >= 75) return { label: "Strong", progressClass: "ui-progress--success" }
+  if (n >= 50) return { label: "Moderate", progressClass: "ui-progress--warning" }
+  return { label: "Early", progressClass: "ui-progress--danger" }
+}
 
 export default function IdeaVault({ onNavigate }) {
   const toast = useToast()
   const confirmDialog = useConfirm()
+
   const [ideas, setIdeas] = useState([])
   const [totalIdeas, setTotalIdeas] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -123,7 +165,6 @@ export default function IdeaVault({ onNavigate }) {
       const updated = await validateIdea(id)
       setIdeas(ideas.map((item) => (item.id === id ? updated : item)))
       setExpandedIdeaId(id)
-      // Refresh global stats silently
       loadIdeas(page, filterStatus)
       toast.success("Validation completed.")
     } catch (err) {
@@ -180,676 +221,534 @@ export default function IdeaVault({ onNavigate }) {
   const validatedCount = ideaStats.validated || 0
   const promotedCount = ideaStats.promoted || 0
   const avgScore = ideaStats.avg_score || 0
+  const avgTier = getValidationTier(avgScore)
+
+  const statusTabs = useMemo(
+    () =>
+      FILTER_STATUSES.map((st) => ({
+        id: st.id,
+        label: `${st.label} (${ideaStats[st.id] ?? (st.id === "all" ? totalIdeas : 0)})`,
+      })),
+    [ideaStats, totalIdeas]
+  )
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 16 }}>
-        <div>
-          <h2 style={{ fontSize: 24, fontWeight: 700, margin: "0 0 6px 0", display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ color: "var(--accent, #6366f1)" }}><LightbulbIcon size={24} /></span>
-            Founder Idea Vault
-          </h2>
-          <p style={{ margin: 0, color: "var(--text-muted, #94a3b8)", fontSize: 14 }}>
-            Capture brainstormed concepts, run rigorous multi-dimensional AI validation, and match ideas with real-world consumer pain points.
-          </p>
-        </div>
+    <div className="page-stack">
+      <SectionHeader
+        as="h1"
+        kicker="Think / Idea Validation"
+        title="Founder Idea Vault"
+        subtitle="Capture brainstormed concepts, run rigorous multi-dimensional AI validation, and match ideas with real-world consumer pain points."
+        icon={<LightbulbIcon size={20} />}
+        actions={
+          <div className="signal-card__actions">
+            <Button variant="secondary" pill loading={loading} onClick={() => loadIdeas()}>
+              <RefreshIcon size={14} />
+              Refresh
+            </Button>
+            <Button
+              variant="primary"
+              pill
+              onClick={() => setShowCreateForm((v) => !v)}
+              aria-expanded={showCreateForm}
+            >
+              <PlusIcon size={14} />
+              New Idea
+            </Button>
+          </div>
+        }
+      />
 
-        <div style={{ display: "flex", gap: 10 }}>
-          <button
-            onClick={() => loadIdeas()}
-            disabled={loading}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "8px 14px",
-              background: "var(--surface-raised, #1e293b)",
-              color: "var(--text, #f8fafc)",
-              border: "1px solid var(--border, #334155)",
-              borderRadius: 8,
-              cursor: "pointer",
-              fontSize: 13,
-            }}
-          >
-            <RefreshIcon size={14} spinning={loading} />
-            Refresh
-          </button>
-
-          <button
-            onClick={() => setShowCreateForm(!showCreateForm)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "8px 16px",
-              background: "var(--accent, #6366f1)",
-              color: "#fff",
-              border: "none",
-              borderRadius: 8,
-              fontWeight: 600,
-              cursor: "pointer",
-              fontSize: 13,
-            }}
-          >
-            <PlusIcon size={16} />
-            {showCreateForm ? "Close Form" : "Capture Idea"}
-          </button>
-        </div>
+      {/* KPI Cards */}
+      <div className="kpi-grid">
+        <KpiTile
+          label="Total Ideas"
+          value={totalCount}
+          note="Across all statuses"
+          accent="violet"
+          loading={loading && ideas.length === 0}
+        />
+        <KpiTile
+          label="Validated"
+          value={validatedCount}
+          note="Passed viability review"
+          accent="cyan"
+          badge={<Pill tone={validatedCount > 0 ? "success" : "neutral"}>{validatedCount > 0 ? "Ready" : "Pending"}</Pill>}
+          loading={loading && ideas.length === 0}
+        />
+        <KpiTile
+          label="Promoted to Studio"
+          value={promotedCount}
+          note="Active startup opportunities"
+          accent="indigo"
+          loading={loading && ideas.length === 0}
+        />
+        <KpiTile
+          label="Avg Validation Score"
+          value={`${avgScore}%`}
+          note={`${avgTier.label} overall`}
+          accent="magenta"
+          badge={<Pill tone={avgTier.tone}>{avgTier.label}</Pill>}
+          loading={loading && ideas.length === 0}
+        />
       </div>
 
-      {/* KPI Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 }}>
-        <div style={{ background: "var(--surface-card, #1e293b)", padding: 18, borderRadius: 12, border: "1px solid var(--border, #334155)" }}>
-          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Total Ideas</div>
-          <div style={{ fontSize: 26, fontWeight: 700 }}>{totalCount}</div>
-        </div>
-        <div style={{ background: "var(--surface-card, #1e293b)", padding: 18, borderRadius: 12, border: "1px solid var(--border, #334155)" }}>
-          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Validated Concepts</div>
-          <div style={{ fontSize: 26, fontWeight: 700, color: "#10b981" }}>{validatedCount}</div>
-        </div>
-        <div style={{ background: "var(--surface-card, #1e293b)", padding: 18, borderRadius: 12, border: "1px solid var(--border, #334155)" }}>
-          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Promoted to Studio</div>
-          <div style={{ fontSize: 26, fontWeight: 700, color: "#8b5cf6" }}>{promotedCount}</div>
-        </div>
-        <div style={{ background: "var(--surface-card, #1e293b)", padding: 18, borderRadius: 12, border: "1px solid var(--border, #334155)" }}>
-          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Avg Validation Score</div>
-          <div style={{ fontSize: 26, fontWeight: 700, color: avgScore >= 70 ? "#10b981" : "#f59e0b" }}>{avgScore}%</div>
-        </div>
-      </div>
-
-      {/* Create Idea Form Modal / Drawer */}
+      {/* Create Idea Form */}
       {showCreateForm && (
-        <form
-          onSubmit={handleCreate}
-          style={{
-            background: "var(--surface-card, #1e293b)",
-            border: "1px solid var(--accent, #6366f1)",
-            borderRadius: 12,
-            padding: 24,
-            display: "flex",
-            flexDirection: "column",
-            gap: 16,
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>Log a New Brainstorm Idea</h3>
-            <span style={{ fontSize: 12, color: "var(--text-muted, #94a3b8)" }}>Structured Idea Capture</span>
+        <Card as="form" variant="solid" className="ui-form-card" onSubmit={handleCreate}>
+          <div className="ui-form-head">
+            <h2 className="ui-form-title">Log a New Brainstorm Idea</h2>
+            <Pill tone="violet">Structured Idea Capture</Pill>
           </div>
 
-          <div>
-            <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor="idea-title-input">
               Idea Title *
             </label>
             <input
+              id="idea-title-input"
+              className="ui-input"
               type="text"
               required
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
               placeholder="e.g. AI-Powered Meeting Action Item Dispatcher for Dev Teams"
-              style={{
-                width: "100%",
-                padding: "10px 14px",
-                borderRadius: 8,
-                background: "var(--surface, #0f172a)",
-                border: "1px solid var(--border, #334155)",
-                color: "#fff",
-                fontSize: 14,
-                boxSizing: "border-box",
-              }}
             />
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-            <div>
-              <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+          <div className="ui-form-grid ui-form-grid--2">
+            <div className="ui-field">
+              <label className="ui-label" htmlFor="idea-problem-input">
                 Problem Statement (What pain does this cure?)
               </label>
               <textarea
+                id="idea-problem-input"
+                className="ui-textarea"
                 rows={3}
                 value={formProblem}
                 onChange={(e) => setFormProblem(e.target.value)}
                 placeholder="Engineers spend 40 mins after standups writing Jira tickets manually..."
-                style={{
-                  width: "100%",
-                  padding: "10px 14px",
-                  borderRadius: 8,
-                  background: "var(--surface, #0f172a)",
-                  border: "1px solid var(--border, #334155)",
-                  color: "#fff",
-                  fontSize: 13,
-                  boxSizing: "border-box",
-                }}
               />
             </div>
 
-            <div>
-              <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+            <div className="ui-field">
+              <label className="ui-label" htmlFor="idea-solution-input">
                 Proposed Solution (How does it work?)
               </label>
               <textarea
+                id="idea-solution-input"
+                className="ui-textarea"
                 rows={3}
                 value={formSolution}
                 onChange={(e) => setFormSolution(e.target.value)}
                 placeholder="A lightweight bot that listens to meeting audio, extracts code action items, and drafts PRs..."
-                style={{
-                  width: "100%",
-                  padding: "10px 14px",
-                  borderRadius: 8,
-                  background: "var(--surface, #0f172a)",
-                  border: "1px solid var(--border, #334155)",
-                  color: "#fff",
-                  fontSize: 13,
-                  boxSizing: "border-box",
-                }}
               />
             </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 }}>
-            <div>
-              <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+          <div className="ui-form-grid ui-form-grid--3">
+            <div className="ui-field">
+              <label className="ui-label" htmlFor="idea-audience-input">
                 Target Audience
               </label>
               <input
+                id="idea-audience-input"
+                className="ui-input"
                 type="text"
                 value={formAudience}
                 onChange={(e) => setFormAudience(e.target.value)}
                 placeholder="e.g. Remote engineering leads, Seed startups"
-                style={{
-                  width: "100%",
-                  padding: "8px 12px",
-                  borderRadius: 8,
-                  background: "var(--surface, #0f172a)",
-                  border: "1px solid var(--border, #334155)",
-                  color: "#fff",
-                  fontSize: 13,
-                  boxSizing: "border-box",
-                }}
               />
             </div>
 
-            <div>
-              <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+            <div className="ui-field">
+              <label className="ui-label" htmlFor="idea-monetization-input">
                 Monetization Hypothesis
               </label>
               <input
+                id="idea-monetization-input"
+                className="ui-input"
                 type="text"
                 value={formMonetization}
                 onChange={(e) => setFormMonetization(e.target.value)}
                 placeholder="e.g. $15/seat/month B2B SaaS"
-                style={{
-                  width: "100%",
-                  padding: "8px 12px",
-                  borderRadius: 8,
-                  background: "var(--surface, #0f172a)",
-                  border: "1px solid var(--border, #334155)",
-                  color: "#fff",
-                  fontSize: 13,
-                  boxSizing: "border-box",
-                }}
               />
             </div>
 
-            <div>
-              <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+            <div className="ui-field">
+              <label className="ui-label" htmlFor="idea-tags-input">
                 Tags (comma-separated)
               </label>
               <input
+                id="idea-tags-input"
+                className="ui-input"
                 type="text"
                 value={formTags}
                 onChange={(e) => setFormTags(e.target.value)}
                 placeholder="e.g. AI Agents, DevTools, Productivity"
-                style={{
-                  width: "100%",
-                  padding: "8px 12px",
-                  borderRadius: 8,
-                  background: "var(--surface, #0f172a)",
-                  border: "1px solid var(--border, #334155)",
-                  color: "#fff",
-                  fontSize: 13,
-                  boxSizing: "border-box",
-                }}
               />
             </div>
           </div>
 
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 8 }}>
-            <button
-              type="button"
-              onClick={() => setShowCreateForm(false)}
-              style={{
-                padding: "8px 16px",
-                background: "transparent",
-                color: "var(--text-muted, #94a3b8)",
-                border: "1px solid var(--border, #334155)",
-                borderRadius: 8,
-                cursor: "pointer",
-                fontSize: 13,
-              }}
-            >
+          <div className="ui-form-actions">
+            <Button variant="ghost" onClick={() => setShowCreateForm(false)}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              style={{
-                padding: "8px 20px",
-                background: "var(--accent, #6366f1)",
-                color: "#fff",
-                border: "none",
-                borderRadius: 8,
-                fontWeight: 600,
-                cursor: "pointer",
-                fontSize: 13,
-              }}
-            >
+            </Button>
+            <Button type="submit" variant="primary" loading={submitting}>
               {submitting ? "Saving..." : "Save to Vault"}
-            </button>
+            </Button>
           </div>
-        </form>
+        </Card>
       )}
 
       {/* Filter Tabs */}
-      <div style={{ display: "flex", gap: 8, borderBottom: "1px solid var(--border, #334155)", paddingBottom: 12 }}>
-        {["all", "draft", "validated", "promoted", "pivoted"].map((st) => (
-          <button
-            key={st}
-            onClick={() => handleFilterStatusChange(st)}
-            style={{
-              padding: "6px 14px",
-              borderRadius: 20,
-              fontSize: 13,
-              fontWeight: 500,
-              textTransform: "capitalize",
-              cursor: "pointer",
-              background: filterStatus === st ? "var(--accent, #6366f1)" : "var(--surface-card, #1e293b)",
-              color: filterStatus === st ? "#fff" : "var(--text-muted, #94a3b8)",
-              border: "1px solid var(--border, #334155)",
-            }}
-          >
-            {st} ({ideaStats[st] ?? (st === "all" ? totalIdeas : 0)})
-          </button>
-        ))}
-      </div>
+      <Tabs
+        idPrefix="idea-status"
+        ariaLabel="Filter ideas by workflow status"
+        tabs={statusTabs}
+        value={filterStatus}
+        onChange={handleFilterStatusChange}
+      />
 
       {/* Ideas Feed */}
-      {loading ? (
-        <div style={{ textAlign: "center", padding: 60, color: "var(--text-muted, #94a3b8)" }}>
-          <RefreshIcon size={28} spinning />
-          <div style={{ marginTop: 12 }}>Loading Founder Idea Vault...</div>
-        </div>
-      ) : filteredIdeas.length === 0 ? (
-        <div
-          style={{
-            textAlign: "center",
-            padding: 60,
-            background: "var(--surface-card, #1e293b)",
-            borderRadius: 12,
-            border: "1px dashed var(--border, #334155)",
-          }}
-        >
-          <LightbulbIcon size={36} color="var(--text-muted, #94a3b8)" />
-          <h3 style={{ margin: "14px 0 6px 0", fontSize: 16 }}>No ideas in this category</h3>
-          <p style={{ margin: "0 0 16px 0", color: "var(--text-muted, #94a3b8)", fontSize: 13 }}>
-            Capture a new brainstorm concept or check out the Global Problem Radar for inspiration.
-          </p>
-          <button
-            onClick={() => setShowCreateForm(true)}
-            style={{
-              padding: "8px 16px",
-              background: "var(--accent, #6366f1)",
-              color: "#fff",
-              border: "none",
-              borderRadius: 8,
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            + Create First Idea
-          </button>
-        </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {filteredIdeas.map((idea) => {
-            const isExpanded = expandedIdeaId === idea.id
-            const isValidating = validatingId === idea.id
-            const isPromoting = promotingId === idea.id
-            const feedback = idea.validation_feedback || {}
-            const matchedProblems = feedback.supporting_global_problems || []
-
-            const statusColors = {
-              draft: { bg: "rgba(148, 163, 184, 0.15)", text: "#94a3b8" },
-              validating: { bg: "rgba(245, 158, 11, 0.15)", text: "#f59e0b" },
-              validated: { bg: "rgba(16, 185, 129, 0.15)", text: "#10b981" },
-              promoted: { bg: "rgba(139, 92, 246, 0.15)", text: "#a78bfa" },
-              pivoted: { bg: "rgba(239, 68, 68, 0.15)", text: "#ef4444" },
+      <div
+        id={`idea-status-panel-${filterStatus}`}
+        role="tabpanel"
+        aria-labelledby={`idea-status-tab-${filterStatus}`}
+      >
+        {error ? (
+          <ErrorState
+            title="Could not load Idea Vault"
+            message={error}
+            onRetry={() => loadIdeas()}
+          />
+        ) : loading ? (
+          <div className="signal-list" aria-busy="true" aria-label="Loading founder ideas">
+            <Skeleton variant="card" lines={4} />
+            <Skeleton variant="card" lines={4} />
+            <Skeleton variant="card" lines={3} />
+          </div>
+        ) : filteredIdeas.length === 0 ? (
+          <EmptyState
+            icon={<LightbulbIcon size={28} />}
+            title="No ideas in this category"
+            description="Capture a new brainstorm concept or convert a high-pain complaint from Global Problem Radar."
+            action={
+              <Button variant="primary" pill onClick={() => setShowCreateForm(true)}>
+                <PlusIcon size={14} />
+                Create First Idea
+              </Button>
             }
-            const stColor = statusColors[idea.status] || statusColors.draft
+          />
+        ) : (
+          <div className="signal-list">
+            {filteredIdeas.map((idea) => {
+              const isExpanded = expandedIdeaId === idea.id
+              const isValidating = validatingId === idea.id
+              const isPromoting = promotingId === idea.id
+              const feedback = idea.validation_feedback || {}
+              const matchedProblems = feedback.supporting_global_problems || []
+              const statusMeta = STATUS_META[idea.status] || STATUS_META.draft
+              const valTier = getValidationTier(idea.validation_score)
 
-            return (
-              <div
-                key={idea.id}
-                style={{
-                  background: "var(--surface-card, #1e293b)",
-                  border: isExpanded ? "1px solid var(--accent, #6366f1)" : "1px solid var(--border, #334155)",
-                  borderRadius: 12,
-                  padding: 20,
-                  transition: "border-color 0.2s ease",
-                }}
-              >
-                {/* Idea Card Header */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8, flexWrap: "wrap" }}>
-                      <span
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 700,
-                          textTransform: "uppercase",
-                          padding: "3px 8px",
-                          borderRadius: 6,
-                          background: stColor.bg,
-                          color: stColor.text,
-                        }}
-                      >
-                        {idea.status}
-                      </span>
+              const checkpointConfig =
+                idea.status === "validated"
+                  ? {
+                      title: "Promote validated idea to Startup Studio?",
+                      description: "Review AI scores and risk signals before launching market opportunity synthesis.",
+                      statusLabel: "Ready for Promotion",
+                      statusTone: "warning",
+                      primaryAction: {
+                        label: isPromoting ? "Promoting..." : "Promote to Studio",
+                        onClick: () => handlePromote(idea.id),
+                        loading: isPromoting,
+                      },
+                      secondaryAction: {
+                        label: isValidating ? "Validating..." : "Re-validate",
+                        onClick: () => handleValidate(idea.id),
+                        loading: isValidating,
+                      },
+                      dangerAction: {
+                        label: "Delete",
+                        onClick: () => handleDelete(idea.id),
+                      },
+                    }
+                  : idea.status === "promoted"
+                  ? {
+                      title: "Promoted to Startup Studio",
+                      description: "This concept is active in Startup Studio. Re-run validation if assumptions change.",
+                      statusLabel: "Promoted",
+                      statusTone: "violet",
+                      primaryAction: onNavigate
+                        ? { label: "Open Studio →", onClick: () => onNavigate("startup-studio") }
+                        : undefined,
+                      secondaryAction: {
+                        label: isValidating ? "Validating..." : "Re-validate",
+                        onClick: () => handleValidate(idea.id),
+                        loading: isValidating,
+                      },
+                      dangerAction: {
+                        label: "Delete",
+                        onClick: () => handleDelete(idea.id),
+                      },
+                    }
+                  : {
+                      title: "Run multi-dimensional AI validation?",
+                      description: "Evaluates demand urgency, technical feasibility, market moat, and founder synergy.",
+                      statusLabel: `${statusMeta.label} Check`,
+                      statusTone: statusMeta.tone,
+                      primaryAction: {
+                        label: isValidating ? "Validating..." : "Validate with AI",
+                        onClick: () => handleValidate(idea.id),
+                        loading: isValidating,
+                      },
+                      secondaryAction: {
+                        label: isExpanded ? "Hide Report" : "View Report",
+                        onClick: () => setExpandedIdeaId(isExpanded ? null : idea.id),
+                      },
+                      dangerAction: {
+                        label: "Delete",
+                        onClick: () => handleDelete(idea.id),
+                      },
+                    }
 
-                      {idea.validation_score > 0 && (
-                        <span
-                          style={{
-                            fontSize: 12,
-                            fontWeight: 700,
-                            padding: "3px 9px",
-                            borderRadius: 6,
-                            background: idea.validation_score >= 70 ? "rgba(16, 185, 129, 0.15)" : "rgba(245, 158, 11, 0.15)",
-                            color: idea.validation_score >= 70 ? "#10b981" : "#f59e0b",
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 4,
-                          }}
-                        >
-                          <TrendingUpIcon size={12} />
-                          {idea.validation_score}% Validation Score
-                        </span>
+              return (
+                <Card
+                  key={idea.id}
+                  variant="glass"
+                  className={`signal-card ${isExpanded ? "signal-card--expanded" : ""}`.trim()}
+                >
+                  {/* Idea Card Header */}
+                  <div className="signal-card__head">
+                    <div className="signal-card__main">
+                      <div className="signal-card__badges">
+                        <Pill tone={statusMeta.tone}>
+                          <StatusDot status={statusMeta.dot} />
+                          {statusMeta.label}
+                        </Pill>
+
+                        {idea.validation_score > 0 && (
+                          <Pill tone={valTier.tone}>
+                            <TrendingUpIcon size={12} />
+                            {idea.validation_score}% Validation · {valTier.label}
+                          </Pill>
+                        )}
+
+                        {(idea.tags || []).map((t, idx) => (
+                          <Pill key={idx} tone="neutral">
+                            #{t}
+                          </Pill>
+                        ))}
+                      </div>
+
+                      <h2 className="signal-card__title">{idea.title}</h2>
+
+                      {idea.problem_statement && (
+                        <p className="signal-card__desc">
+                          <strong>Problem: </strong>
+                          {idea.problem_statement}
+                        </p>
                       )}
 
-                      {(idea.tags || []).map((t, idx) => (
-                        <span
-                          key={idx}
-                          style={{
-                            fontSize: 11,
-                            color: "var(--text-muted, #94a3b8)",
-                            background: "var(--surface, #0f172a)",
-                            padding: "2px 7px",
-                            borderRadius: 4,
-                          }}
-                        >
-                          #{t}
+                      {idea.proposed_solution && (
+                        <p className="signal-card__desc">
+                          <strong>Solution: </strong>
+                          {idea.proposed_solution}
+                        </p>
+                      )}
+                    </div>
+
+                    {idea.validation_score > 0 && (
+                      <div className="score-badge">
+                        <span className="score-badge__label">Validation</span>
+                        <span className={`score-badge__value ${valTier.valueClass}`}>
+                          {idea.validation_score}%
                         </span>
-                      ))}
-                    </div>
-
-                    <h3 style={{ margin: "0 0 10px 0", fontSize: 18, fontWeight: 700 }}>
-                      {idea.title}
-                    </h3>
-
-                    {idea.problem_statement && (
-                      <div style={{ fontSize: 13, color: "var(--text-muted, #cbd5e1)", marginBottom: 6 }}>
-                        <strong style={{ color: "#f8fafc" }}>Problem: </strong>
-                        {idea.problem_statement}
+                        <Pill tone={valTier.tone}>{valTier.label}</Pill>
                       </div>
                     )}
-
-                    {idea.proposed_solution && (
-                      <div style={{ fontSize: 13, color: "var(--text-muted, #cbd5e1)", marginBottom: 8 }}>
-                        <strong style={{ color: "#f8fafc" }}>Solution: </strong>
-                        {idea.proposed_solution}
-                      </div>
-                    )}
-
-                    <div style={{ display: "flex", gap: 20, fontSize: 12, color: "var(--text-muted, #94a3b8)", marginTop: 6, flexWrap: "wrap" }}>
-                      {idea.target_audience && <span>🎯 <strong>Audience:</strong> {idea.target_audience}</span>}
-                      {idea.monetization_hypothesis && <span>💰 <strong>Monetization:</strong> {idea.monetization_hypothesis}</span>}
-                    </div>
                   </div>
 
-                  {/* Actions Column */}
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 150 }}>
-                    <button
-                      onClick={() => handleValidate(idea.id)}
-                      disabled={isValidating}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 6,
-                        padding: "7px 12px",
-                        background: idea.status === "validated" ? "var(--surface-raised, #334155)" : "var(--accent, #6366f1)",
-                        color: "#fff",
-                        border: "none",
-                        borderRadius: 6,
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      <SparklesIcon size={14} />
-                      {isValidating ? "Validating..." : idea.status === "validated" ? "Re-validate" : "Validate with AI"}
-                    </button>
+                  {(idea.target_audience || idea.monetization_hypothesis) && (
+                    <div className="signal-card__meta-grid">
+                      {idea.target_audience && (
+                        <div>
+                          <strong>Target Audience: </strong>
+                          <span>{idea.target_audience}</span>
+                        </div>
+                      )}
+                      {idea.monetization_hypothesis && (
+                        <div>
+                          <strong>Monetization: </strong>
+                          <span>{idea.monetization_hypothesis}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
-                    {idea.status === "validated" && (
-                      <button
-                        onClick={() => handlePromote(idea.id)}
-                        disabled={isPromoting}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          gap: 6,
-                          padding: "7px 12px",
-                          background: "#10b981",
-                          color: "#fff",
-                          border: "none",
-                          borderRadius: 6,
-                          fontSize: 12,
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                      >
-                        <RocketIcon size={14} />
-                        {isPromoting ? "Promoting..." : "Promote to Studio"}
-                      </button>
-                    )}
-
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
-                      <button
+                  {/* Footer toggle for report + Human-in-the-loop Checkpoint */}
+                  <div className="signal-card__footer">
+                    <div className="signal-card__tags">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-expanded={isExpanded}
                         onClick={() => setExpandedIdeaId(isExpanded ? null : idea.id)}
-                        style={{
-                          background: "transparent",
-                          border: "none",
-                          color: "var(--accent, #6366f1)",
-                          fontSize: 12,
-                          cursor: "pointer",
-                          padding: 0,
-                          textDecoration: "underline",
-                        }}
                       >
-                        {isExpanded ? "Hide Report ▲" : "View Report ▼"}
-                      </button>
-
-                      <button
-                        onClick={() => handleDelete(idea.id)}
-                        title="Delete Idea"
-                        style={{
-                          background: "transparent",
-                          border: "none",
-                          color: "var(--text-muted, #94a3b8)",
-                          cursor: "pointer",
-                          padding: "4px",
-                        }}
-                      >
-                        <TrashIcon size={14} />
-                      </button>
+                        {isExpanded ? "Hide Validation Report ▲" : "View Validation Report ▼"}
+                      </Button>
                     </div>
                   </div>
-                </div>
 
-                {/* Validation Report Details (Accordion) */}
-                {isExpanded && (
-                  <div
-                    style={{
-                      marginTop: 18,
-                      paddingTop: 18,
-                      borderTop: "1px solid var(--border, #334155)",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 16,
-                    }}
-                  >
-                    {/* Rubric Score Breakdown */}
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10 }}>
-                      <div style={{ background: "var(--surface, #0f172a)", padding: 12, borderRadius: 8 }}>
-                        <div style={{ fontSize: 11, color: "var(--text-muted, #94a3b8)" }}>Demand Urgency</div>
-                        <div style={{ fontSize: 18, fontWeight: 700, color: "#10b981" }}>
-                          {feedback.demand_score || 0}%
-                        </div>
-                      </div>
-                      <div style={{ background: "var(--surface, #0f172a)", padding: 12, borderRadius: 8 }}>
-                        <div style={{ fontSize: 11, color: "var(--text-muted, #94a3b8)" }}>Feasibility</div>
-                        <div style={{ fontSize: 18, fontWeight: 700, color: "#6366f1" }}>
-                          {feedback.technical_feasibility || 0}%
-                        </div>
-                      </div>
-                      <div style={{ background: "var(--surface, #0f172a)", padding: 12, borderRadius: 8 }}>
-                        <div style={{ fontSize: 11, color: "var(--text-muted, #94a3b8)" }}>Market Moat</div>
-                        <div style={{ fontSize: 18, fontWeight: 700, color: "#f59e0b" }}>
-                          {feedback.market_competition || 0}%
-                        </div>
-                      </div>
-                      <div style={{ background: "var(--surface, #0f172a)", padding: 12, borderRadius: 8 }}>
-                        <div style={{ fontSize: 11, color: "var(--text-muted, #94a3b8)" }}>Founder Synergy</div>
-                        <div style={{ fontSize: 18, fontWeight: 700, color: "#a78bfa" }}>
-                          {feedback.founder_fit || 0}%
-                        </div>
-                      </div>
-                    </div>
+                  <CheckpointPanel
+                    kicker="Human Checkpoint"
+                    title={checkpointConfig.title}
+                    description={checkpointConfig.description}
+                    statusLabel={checkpointConfig.statusLabel}
+                    statusTone={checkpointConfig.statusTone}
+                    primaryAction={checkpointConfig.primaryAction}
+                    secondaryAction={checkpointConfig.secondaryAction}
+                    dangerAction={checkpointConfig.dangerAction}
+                  />
 
-                    {/* Verdict */}
-                    {feedback.verdict && (
-                      <div
-                        style={{
-                          background: "rgba(99, 102, 241, 0.1)",
-                          borderLeft: "4px solid var(--accent, #6366f1)",
-                          padding: "10px 14px",
-                          borderRadius: "0 8px 8px 0",
-                          fontSize: 13,
-                        }}
-                      >
-                        <strong>AI Validation Verdict: </strong> {feedback.verdict}
+                  {/* Validation Report Details (Accordion) */}
+                  {isExpanded && (
+                    <div className="validation-panel">
+                      <div className="validation-panel__head">
+                        <span className="validation-panel__title">
+                          <SparklesIcon size={15} />
+                          AI Validation Breakdown
+                        </span>
+                        {idea.validation_score > 0 && (
+                          <Pill tone={valTier.tone}>
+                            Composite: {idea.validation_score}% · {valTier.label}
+                          </Pill>
+                        )}
                       </div>
-                    )}
 
-                    {/* Analysis Text */}
-                    {feedback.demand_analysis && (
-                      <div style={{ fontSize: 13, color: "var(--text-muted, #cbd5e1)" }}>
-                        <strong style={{ color: "#fff" }}>Demand Rationale: </strong> {feedback.demand_analysis}
-                      </div>
-                    )}
-
-                    {/* Strengths & Risks */}
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-                      {feedback.strengths && feedback.strengths.length > 0 && (
-                        <div style={{ background: "var(--surface, #0f172a)", padding: 14, borderRadius: 8 }}>
-                          <div style={{ fontSize: 12, fontWeight: 700, color: "#10b981", marginBottom: 6, display: "flex", alignItems: "center", gap: 6 }}>
-                            <CheckCircleIcon size={14} /> Core Advantages
-                          </div>
-                          <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, color: "var(--text-muted, #cbd5e1)" }}>
-                            {feedback.strengths.map((s, idx) => (
-                              <li key={idx} style={{ marginBottom: 4 }}>{s}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-
-                      {feedback.critical_risks && feedback.critical_risks.length > 0 && (
-                        <div style={{ background: "var(--surface, #0f172a)", padding: 14, borderRadius: 8 }}>
-                          <div style={{ fontSize: 12, fontWeight: 700, color: "#f59e0b", marginBottom: 6, display: "flex", alignItems: "center", gap: 6 }}>
-                            <AlertCircleIcon size={14} /> Critical Risks
-                          </div>
-                          <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, color: "var(--text-muted, #cbd5e1)" }}>
-                            {feedback.critical_risks.map((r, idx) => (
-                              <li key={idx} style={{ marginBottom: 4 }}>{r}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* MVP Action Plan */}
-                    {feedback.mvp_action_plan && feedback.mvp_action_plan.length > 0 && (
-                      <div style={{ background: "var(--surface, #0f172a)", padding: 14, borderRadius: 8 }}>
-                        <div style={{ fontSize: 12, fontWeight: 700, color: "#6366f1", marginBottom: 8 }}>
-                          📋 Recommended MVP Validation Roadmap
-                        </div>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                          {feedback.mvp_action_plan.map((step, idx) => (
-                            <div key={idx} style={{ fontSize: 12, color: "var(--text-muted, #cbd5e1)", display: "flex", gap: 8 }}>
-                              <span style={{ color: "var(--accent, #6366f1)", fontWeight: 700 }}>{idx + 1}.</span>
-                              <span>{step}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Supporting Global Problems */}
-                    {matchedProblems.length > 0 && (
-                      <div style={{ background: "var(--surface, #0f172a)", padding: 14, borderRadius: 8 }}>
-                        <div style={{ fontSize: 12, fontWeight: 700, color: "#a78bfa", marginBottom: 8, display: "flex", justifyContent: "space-between" }}>
-                          <span>🌍 Substantive Global User Complaints ({matchedProblems.length})</span>
-                          <span style={{ fontSize: 11, fontWeight: 400 }}>Matches from Global Problem Radar</span>
-                        </div>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                          {matchedProblems.map((p, idx) => (
-                            <div
-                              key={idx}
-                              style={{
-                                background: "var(--surface-card, #1e293b)",
-                                padding: 10,
-                                borderRadius: 6,
-                                border: "1px solid var(--border, #334155)",
-                              }}
-                            >
-                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                                <span style={{ fontWeight: 600, color: "#fff" }}>{p.title}</span>
-                                <span style={{ color: "#f59e0b", fontWeight: 700 }}>Pain {p.composite_pain_score}%</span>
+                      <div className="score-meter-grid score-meter-grid--4">
+                        {[
+                          { label: "Demand Urgency", val: feedback.demand_score || 0 },
+                          { label: "Feasibility", val: feedback.technical_feasibility || 0 },
+                          { label: "Market Moat", val: feedback.market_competition || 0 },
+                          { label: "Founder Synergy", val: feedback.founder_fit || 0 },
+                        ].map((metric) => {
+                          const meta = getSubScoreMeta(metric.val)
+                          return (
+                            <div key={metric.label} className="score-meter">
+                              <div className="score-meter__top">
+                                <span className="score-meter__label">{metric.label}</span>
+                                <span className="score-meter__val">
+                                  {metric.val}% · {meta.label}
+                                </span>
                               </div>
-                              <p style={{ margin: "4px 0 0 0", fontSize: 11, color: "var(--text-muted, #94a3b8)" }}>
-                                {p.description}
-                              </p>
+                              <progress
+                                className={`ui-progress ${meta.progressClass}`}
+                                max={100}
+                                value={Number(metric.val) || 0}
+                                aria-label={`${metric.label} ${metric.val} percent (${meta.label})`}
+                              />
                             </div>
-                          ))}
-                        </div>
+                          )
+                        })}
                       </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-          {totalIdeas > PAGE_SIZE && (
-            <Pagination
-              total={totalIdeas}
-              page={page}
-              pageSize={PAGE_SIZE}
-              onPageChange={setPage}
-            />
-          )}
-        </div>
-      )}
+
+                      {feedback.verdict && (
+                        <blockquote className="signal-quote">
+                          <strong>AI Validation Verdict: </strong>
+                          {feedback.verdict}
+                        </blockquote>
+                      )}
+
+                      {feedback.demand_analysis && (
+                        <div className="validation-box">
+                          <div className="validation-box__label">Demand Rationale</div>
+                          <div>{feedback.demand_analysis}</div>
+                        </div>
+                      )}
+
+                      {(feedback.strengths?.length > 0 || feedback.critical_risks?.length > 0) && (
+                        <div className="validation-grid">
+                          {feedback.strengths && feedback.strengths.length > 0 && (
+                            <div className="validation-box">
+                              <div className="validation-list__heading validation-list__heading--success">
+                                <CheckCircleIcon size={14} /> Core Advantages
+                              </div>
+                              <ul className="validation-list">
+                                {feedback.strengths.map((s, idx) => (
+                                  <li key={idx}>{s}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {feedback.critical_risks && feedback.critical_risks.length > 0 && (
+                            <div className="validation-box">
+                              <div className="validation-list__heading validation-list__heading--warning">
+                                <AlertCircleIcon size={14} /> Critical Risks
+                              </div>
+                              <ul className="validation-list">
+                                {feedback.critical_risks.map((r, idx) => (
+                                  <li key={idx}>{r}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {feedback.mvp_action_plan && feedback.mvp_action_plan.length > 0 && (
+                        <div className="validation-box">
+                          <div className="validation-box__label">Recommended MVP Validation Roadmap</div>
+                          <div className="roadmap-steps">
+                            {feedback.mvp_action_plan.map((step, idx) => (
+                              <div key={idx} className="roadmap-step">
+                                <span className="roadmap-step__num">{idx + 1}.</span>
+                                <span>{step}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {matchedProblems.length > 0 && (
+                        <div className="validation-box">
+                          <div className="validation-panel__head">
+                            <span className="validation-box__label">
+                              Supporting Global Complaints ({matchedProblems.length})
+                            </span>
+                            <Pill tone="violet">Matched from Problem Radar</Pill>
+                          </div>
+                          <div className="roadmap-steps">
+                            {matchedProblems.map((p, idx) => (
+                              <div key={idx} className="matched-problem-item">
+                                <div className="matched-problem-item__head">
+                                  <span>{p.title}</span>
+                                  <Pill tone="warning">Pain {p.composite_pain_score}%</Pill>
+                                </div>
+                                <p className="signal-card__desc">{p.description}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </Card>
+              )
+            })}
+
+            {totalIdeas > PAGE_SIZE && (
+              <Pagination
+                total={totalIdeas}
+                page={page}
+                pageSize={PAGE_SIZE}
+                onPageChange={setPage}
+              />
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
