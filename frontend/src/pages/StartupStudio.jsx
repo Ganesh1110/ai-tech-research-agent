@@ -1,12 +1,10 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react"
+import React, { useState, useEffect, useCallback } from "react"
 import {
   RocketIcon,
   RefreshIcon,
   SearchIcon,
-  FilterIcon,
   ChatIcon,
   BlueprintIcon,
-  ExternalLinkIcon,
 } from "../components/common/Icons"
 import {
   getStartupOpportunities,
@@ -18,18 +16,48 @@ import {
 import { Pagination } from "../components/common/Pagination"
 import { FeedbackButtons } from "../components/common/FeedbackButtons"
 import { MvpMilestoneTracker } from "./MvpMilestoneTracker"
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  KpiTile,
+  Pill,
+  SectionHeader,
+  Skeleton,
+  StatusDot,
+  useToast,
+} from "../components/common/ui"
+
+function getScoreTier(score) {
+  const n = Number(score) || 0
+  if (n >= 80) return { label: "Strong", tone: "success", valueClass: "score-badge__value--success", progressClass: "ui-progress--success" }
+  if (n >= 70) return { label: "Promising", tone: "warning", valueClass: "score-badge__value--warning", progressClass: "ui-progress--warning" }
+  return { label: "Moderate", tone: "neutral", valueClass: "", progressClass: "ui-progress--indigo" }
+}
+
+const STATUS_DOT = {
+  discovered: "idle",
+  watchlist: "active",
+  evaluating: "paused",
+  building: "active",
+  archived: "idle",
+}
 
 export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }) {
+  const toast = useToast()
+
   const [opportunities, setOpportunities] = useState([])
   const [totalOpportunities, setTotalOpportunities] = useState(0)
-  const [isLoading, setIsLoading] = useState(false)
+  const [hasLoaded, setHasLoaded] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState(null)
   const [isScanning, setIsScanning] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("all")
   const [minScore, setMinScore] = useState(0)
-  const [selectedOpp, setSelectedOpp] = useState(null)
-  const [statusMessage, setStatusMessage] = useState("")
   const [feedbackBusyId, setFeedbackBusyId] = useState(null)
+  const [blueprintBusyId, setBlueprintBusyId] = useState(null)
   const [page, setPage] = useState(1)
   const PAGE_SIZE = 10
 
@@ -45,6 +73,7 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
 
   const loadOpportunities = useCallback(async (targetPage = page) => {
     setIsLoading(true)
+    setError(null)
     try {
       const res = await getStartupOpportunities({
         status: statusFilter === "all" ? null : statusFilter,
@@ -55,9 +84,14 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
       if (res && res.items) {
         setOpportunities(res.items)
         setTotalOpportunities(res.total || 0)
+      } else {
+        setOpportunities([])
+        setTotalOpportunities(0)
       }
+      setHasLoaded(true)
     } catch (err) {
-      console.error("Failed to load opportunities:", err)
+      setHasLoaded(false)
+      setError(err.message || "Failed to load startup opportunities")
     } finally {
       setIsLoading(false)
     }
@@ -69,17 +103,16 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
 
   const handleScanNow = async () => {
     setIsScanning(true)
-    setStatusMessage("Scanning recent technical discoveries for startup opportunities...")
     try {
       const res = await scanStartupOpportunities(8, 60)
-      setStatusMessage(`Scan complete: identified ${res.total || res.items?.length || 0} opportunities.`)
+      const count = res?.total || res?.items?.length || 0
+      toast.success(`Scan complete: identified ${count} ${count === 1 ? "opportunity" : "opportunities"}.`)
       setPage(1)
       await loadOpportunities(1)
     } catch (err) {
-      setStatusMessage(`Scan failed: ${err.message}`)
+      toast.error(`Scan failed: ${err.message || "Request failed"}`)
     } finally {
       setIsScanning(false)
-      setTimeout(() => setStatusMessage(""), 5000)
     }
   }
 
@@ -89,8 +122,9 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
       setOpportunities((prev) =>
         prev.map((o) => (o.id === oppId ? { ...o, status: newStatus } : o))
       )
+      toast.success(`Status updated to ${newStatus}.`)
     } catch (err) {
-      console.error("Failed to update status:", err)
+      toast.error(`Failed to update status: ${err.message || "Request failed"}`)
     }
   }
 
@@ -101,17 +135,20 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
       setOpportunities((items) => items.map((item) => item.id === opp.id
         ? { ...item, feedback_vote: result.vote, overall_score: result.score }
         : item))
-      setStatusMessage(result.feedback_count >= 5
-        ? `Feedback saved. Adaptive scoring uses at least 5 ratings with both positive and negative votes.`
-        : `Feedback saved. ${result.feedback_count}/5 ratings collected; adaptive scoring also needs both vote types.`)
+      toast.success(
+        result.feedback_count >= 5
+          ? "Feedback saved. Adaptive scoring active."
+          : `Feedback saved (${result.feedback_count}/5 ratings collected).`
+      )
     } catch (err) {
-      setStatusMessage(`Could not save feedback: ${err.message}`)
+      toast.error(`Could not save feedback: ${err.message || "Request failed"}`)
     } finally {
       setFeedbackBusyId(null)
     }
   }
 
   const handleConvertToBlueprint = async (opp) => {
+    setBlueprintBusyId(opp.id)
     try {
       await createProductBlueprint({
         opportunity_id: opp.id,
@@ -119,7 +156,7 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
         tagline: opp.tagline,
         architecture_summary: `MVP architecture designed for ${opp.title}. Solves: ${opp.problem_statement}`,
         tech_stack: {
-          frontend: "React + Vite + Tailwind",
+          frontend: "React + Vite + Plain CSS",
           backend: "FastAPI + Pydantic v2",
           ai_engine: opp.technologies?.[0] || "Ollama / local LLM",
           database: "PostgreSQL / SQLite",
@@ -128,11 +165,14 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
           ? opp.mvp_features
           : ["1. Core engine", "2. API", "3. Dashboard UI"],
       })
+      toast.success("MVP blueprint created in Product Lab.")
       if (onNavigateToProductLab) {
         onNavigateToProductLab()
       }
     } catch (err) {
-      alert(`Could not create blueprint: ${err.message}`)
+      toast.error(`Could not create blueprint: ${err.message || "Request failed"}`)
+    } finally {
+      setBlueprintBusyId(null)
     }
   }
 
@@ -140,169 +180,105 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
     if (!searchQuery) return true
     const q = searchQuery.toLowerCase()
     return (
-      opp.title.toLowerCase().includes(q) ||
-      opp.problem_statement.toLowerCase().includes(q) ||
-      opp.proposed_solution.toLowerCase().includes(q) ||
-      opp.business_model.toLowerCase().includes(q)
+      (opp.title || "").toLowerCase().includes(q) ||
+      (opp.problem_statement || "").toLowerCase().includes(q) ||
+      (opp.proposed_solution || "").toLowerCase().includes(q) ||
+      (opp.business_model || "").toLowerCase().includes(q)
     )
   })
 
   // Metric stats
-  const totalCount = opportunities.length
+  const kpiUnknown = Boolean(error) || !hasLoaded
+  const pageCount = opportunities.length
+  const totalCount = totalOpportunities || pageCount
   const watchlistCount = opportunities.filter((o) => o.status === "watchlist").length
   const buildingCount = opportunities.filter((o) => o.status === "building").length
-  const avgScore = totalCount
-    ? Math.round(opportunities.reduce((acc, o) => acc + (o.overall_score || 0), 0) / totalCount)
+  const avgScore = pageCount > 0
+    ? Math.round(opportunities.reduce((acc, o) => acc + (o.overall_score || 0), 0) / pageCount)
     : 0
+  const avgTier = getScoreTier(avgScore)
+  const hasAvgScore = !kpiUnknown && pageCount > 0
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      {/* Header & Actions */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          flexWrap: "wrap",
-          gap: 16,
-        }}
-      >
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span
-              style={{
-                display: "inline-flex",
-                padding: 8,
-                borderRadius: 10,
-                background: "rgba(139, 92, 246, 0.15)",
-                color: "#a78bfa",
-              }}
-            >
-              <RocketIcon size={22} />
-            </span>
-            <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, color: "var(--text-primary)" }}>
-              Startup Opportunity Intelligence
-            </h1>
-          </div>
-          <p style={{ margin: "6px 0 0 0", color: "var(--text-secondary)", fontSize: 14 }}>
-            Autonomous discovery-to-startup pipeline: turning research breakthroughs into validated business concepts.
-          </p>
-        </div>
-
-        <div style={{ display: "flex", gap: 12 }}>
-          <button
+    <div className="page-stack">
+      <SectionHeader
+        as="h1"
+        kicker="Build / Opportunity Synthesis"
+        title="Startup Opportunity Intelligence"
+        subtitle="Autonomous discovery-to-startup pipeline: turning research breakthroughs into validated business concepts."
+        icon={<RocketIcon size={20} />}
+        actions={
+          <Button
+            variant="primary"
+            pill
+            loading={isScanning}
             onClick={handleScanNow}
-            disabled={isScanning}
-            className="btn btn-primary"
-            style={{ display: "flex", alignItems: "center", gap: 8 }}
           >
-            <RefreshIcon size={16} spinning={isScanning} />
+            <RefreshIcon size={14} spinning={isScanning} />
             {isScanning ? "Scanning Tech Signals..." : "Scan Tech for Opportunities"}
-          </button>
-        </div>
-      </div>
-
-      {statusMessage && (
-        <div
-          style={{
-            padding: "10px 16px",
-            borderRadius: 8,
-            background: "rgba(0, 240, 255, 0.1)",
-            border: "1px solid rgba(0, 240, 255, 0.3)",
-            color: "#00f0ff",
-            fontSize: 13,
-          }}
-        >
-          {statusMessage}
-        </div>
-      )}
+          </Button>
+        }
+      />
 
       {/* Metric Cards */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-          gap: 16,
-        }}
-      >
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600 }}>
-            Total Opportunities
-          </div>
-          <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6, color: "var(--text-primary)" }}>
-            {totalCount}
-          </div>
-        </div>
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600 }}>
-            On Watchlist
-          </div>
-          <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6, color: "#38bdf8" }}>
-            {watchlistCount}
-          </div>
-        </div>
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600 }}>
-            In Active MVP Build
-          </div>
-          <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6, color: "#4ade80" }}>
-            {buildingCount}
-          </div>
-        </div>
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600 }}>
-            Avg Opportunity Score
-          </div>
-          <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6, color: "#facc15" }}>
-            {avgScore}/100
-          </div>
-        </div>
+      <div className="kpi-grid">
+        <KpiTile
+          label="Total Opportunities"
+          value={kpiUnknown ? "—" : totalCount}
+          note={error ? "Unavailable" : "Across active filters"}
+          accent="violet"
+          loading={isLoading && !error && !hasLoaded}
+        />
+        <KpiTile
+          label="On Watchlist"
+          value={kpiUnknown ? "—" : watchlistCount}
+          note={error ? "Unavailable" : "Saved on current page"}
+          accent="cyan"
+          badge={!kpiUnknown && watchlistCount > 0 ? <Pill tone="cyan">Tracking</Pill> : null}
+          loading={isLoading && !error && !hasLoaded}
+        />
+        <KpiTile
+          label="In Active MVP Build"
+          value={kpiUnknown ? "—" : buildingCount}
+          note={error ? "Unavailable" : "Building on current page"}
+          accent="indigo"
+          badge={!kpiUnknown && buildingCount > 0 ? <Pill tone="success">Active</Pill> : null}
+          loading={isLoading && !error && !hasLoaded}
+        />
+        <KpiTile
+          label="Avg Opportunity Score"
+          value={hasAvgScore ? `${avgScore}/100` : "—"}
+          note={error ? "Unavailable" : hasAvgScore ? `${avgTier.label} on current page` : "No scored items"}
+          accent="magenta"
+          badge={hasAvgScore ? <Pill tone={avgTier.tone}>{avgTier.label}</Pill> : null}
+          loading={isLoading && !error && !hasLoaded}
+        />
       </div>
 
       {/* Search and Filters */}
-      <div
-        className="card"
-        style={{
-          padding: 16,
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 16,
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flex: "1 1 280px" }}>
-          <SearchIcon size={18} color="var(--text-secondary)" />
+      <Card variant="glass" compact className="studio-filter-bar">
+        <div className="studio-search-wrap">
+          <SearchIcon size={16} color="var(--text-dim)" aria-hidden="true" />
           <input
             type="text"
+            className="studio-search-input"
+            aria-label="Search startup opportunities"
             placeholder="Search opportunities, problems, business models..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            style={{
-              background: "transparent",
-              border: "none",
-              outline: "none",
-              color: "var(--text-primary)",
-              width: "100%",
-              fontSize: 14,
-            }}
           />
         </div>
 
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>Status:</span>
+        <div className="studio-filter-controls">
+          <div className="studio-filter-control">
+            <label className="ui-label" htmlFor="studio-status-filter">
+              Status
+            </label>
             <select
+              id="studio-status-filter"
+              className="ui-select ui-select--compact"
               value={statusFilter}
               onChange={(e) => handleStatusFilterChange(e.target.value)}
-              style={{
-                background: "var(--bg-secondary)",
-                color: "var(--text-primary)",
-                border: "1px solid var(--border-subtle)",
-                borderRadius: 6,
-                padding: "6px 12px",
-                fontSize: 13,
-              }}
             >
               <option value="all">All Statuses</option>
               <option value="discovered">Discovered</option>
@@ -313,269 +289,195 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
             </select>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>Min Score:</span>
+          <div className="studio-filter-control">
+            <label className="ui-label" htmlFor="studio-min-score">
+              Min Score
+            </label>
             <input
+              id="studio-min-score"
+              className="studio-range"
               type="range"
               min="0"
               max="95"
               step="5"
               value={minScore}
               onChange={(e) => handleMinScoreChange(Number(e.target.value))}
-              style={{ width: 100 }}
             />
-            <span style={{ fontSize: 13, color: "var(--text-primary)", minWidth: 28 }}>
-              {minScore}
-            </span>
+            <span className="studio-range-val">{minScore}</span>
           </div>
         </div>
-      </div>
+      </Card>
 
-      {/* Opportunity Grid */}
-      {isLoading ? (
-        <div style={{ padding: 48, textAlign: "center", color: "var(--text-secondary)" }}>
-          Loading startup opportunities...
+      {/* Main Content: Error -> Loading -> Empty -> Populated */}
+      {error ? (
+        <ErrorState
+          title="Could not load Startup Studio"
+          message={error}
+          onRetry={() => loadOpportunities()}
+        />
+      ) : isLoading ? (
+        <div className="signal-list" aria-busy="true" aria-label="Loading startup opportunities">
+          <Skeleton variant="card" lines={5} />
+          <Skeleton variant="card" lines={5} />
+          <Skeleton variant="card" lines={4} />
         </div>
       ) : filteredOpportunities.length === 0 ? (
-        <div
-          className="card"
-          style={{
-            padding: 48,
-            textAlign: "center",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            gap: 12,
-          }}
-        >
-          <RocketIcon size={40} color="var(--text-secondary)" />
-          <div style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>
-            No Startup Opportunities Match Your Filters
-          </div>
-          <p style={{ color: "var(--text-secondary)", fontSize: 14, maxWidth: 440 }}>
-            Click "Scan Tech for Opportunities" to analyze recent research items and generate high-potential business concepts.
-          </p>
-          <button onClick={handleScanNow} className="btn btn-primary" style={{ marginTop: 8 }}>
-            Scan Discoveries Now
-          </button>
-        </div>
+        <EmptyState
+          icon={<RocketIcon size={28} />}
+          title="No Startup Opportunities Match Your Filters"
+          description="Click Scan Tech for Opportunities to analyze recent research items and generate high-potential business concepts."
+          action={
+            <Button variant="primary" pill loading={isScanning} onClick={handleScanNow}>
+              <RefreshIcon size={14} spinning={isScanning} />
+              Scan Discoveries Now
+            </Button>
+          }
+        />
       ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(360px, 1fr))",
-            gap: 20,
-          }}
-        >
-          {filteredOpportunities.map((opp) => {
-            const scoreColor =
-              opp.overall_score >= 80 ? "#4ade80" : opp.overall_score >= 70 ? "#facc15" : "#fb923c"
+        <>
+          <div className="studio-grid">
+            {filteredOpportunities.map((opp) => {
+              const tier = getScoreTier(opp.overall_score)
+              const axes = [
+                { label: "Technical Feasibility", value: opp.technical_feasibility || 0, barClass: "ui-progress--cyan" },
+                { label: "Market Opportunity", value: opp.market_opportunity || 0, barClass: "ui-progress--success" },
+                { label: "Cost Feasibility", value: opp.cost_feasibility || 0, barClass: "ui-progress--warning" },
+                { label: "Differentiation", value: opp.differentiation || 0, barClass: "ui-progress--indigo" },
+              ]
 
-            return (
-              <div
-                key={opp.id}
-                className="card"
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 16,
-                  padding: 20,
-                  transition: "transform 0.2s, border-color 0.2s",
-                  border: opp.status === "watchlist" ? "1px solid rgba(56, 189, 248, 0.4)" : undefined,
-                }}
-              >
-                {/* Card Header */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-                  <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                      <span
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 700,
-                          padding: "2px 8px",
-                          borderRadius: 4,
-                          background: "rgba(139, 92, 246, 0.15)",
-                          color: "#c084fc",
-                          textTransform: "uppercase",
-                        }}
-                      >
-                        {opp.business_model}
-                      </span>
-                      <select
-                        value={opp.status}
-                        onChange={(e) => handleStatusChange(opp.id, e.target.value)}
-                        style={{
-                          fontSize: 11,
-                          background: "var(--bg-secondary)",
-                          color: "var(--text-secondary)",
-                          border: "1px solid var(--border-subtle)",
-                          borderRadius: 4,
-                          padding: "2px 6px",
-                          cursor: "pointer",
-                        }}
-                      >
-                        <option value="discovered">Discovered</option>
-                        <option value="watchlist">★ Watchlist</option>
-                        <option value="evaluating">Evaluating</option>
-                        <option value="building">Building MVP</option>
-                        <option value="archived">Archived</option>
-                      </select>
-                    </div>
-                    <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: "var(--text-primary)" }}>
-                      {opp.title}
-                    </h3>
-                  </div>
-
-                  <div
-                    style={{
-                      background: "rgba(0, 0, 0, 0.3)",
-                      border: `1px solid ${scoreColor}`,
-                      borderRadius: 8,
-                      padding: "4px 10px",
-                      textAlign: "center",
-                      minWidth: 54,
-                    }}
-                  >
-                    <div style={{ fontSize: 18, fontWeight: 800, color: scoreColor }}>
-                      {opp.overall_score}
-                    </div>
-                    <div style={{ fontSize: 9, color: "var(--text-secondary)", textTransform: "uppercase" }}>
-                      Score
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ fontSize: 13, color: "var(--text-secondary)", fontStyle: "italic" }}>
-                  "{opp.tagline}"
-                </div>
-
-                {/* Problem & Solution */}
-                <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
-                  <div style={{ background: "var(--bg-secondary)", padding: "10px 12px", borderRadius: 6 }}>
-                    <span style={{ fontWeight: 600, color: "#f87171" }}>Problem: </span>
-                    <span style={{ color: "var(--text-secondary)" }}>{opp.problem_statement}</span>
-                  </div>
-
-                  <div style={{ background: "var(--bg-secondary)", padding: "10px 12px", borderRadius: 6 }}>
-                    <span style={{ fontWeight: 600, color: "#4ade80" }}>Solution: </span>
-                    <span style={{ color: "var(--text-secondary)" }}>{opp.proposed_solution}</span>
-                  </div>
-                </div>
-
-                {/* 4-Axis Feasibility Breakdown */}
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--text-secondary)" }}>
-                    <span>Technical Feasibility</span>
-                    <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>{opp.technical_feasibility}/100</span>
-                  </div>
-                  <div style={{ height: 4, background: "rgba(255,255,255,0.08)", borderRadius: 2, overflow: "hidden" }}>
-                    <div style={{ width: `${opp.technical_feasibility}%`, height: "100%", background: "#38bdf8" }} />
-                  </div>
-
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--text-secondary)", marginTop: 4 }}>
-                    <span>Market Opportunity</span>
-                    <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>{opp.market_opportunity}/100</span>
-                  </div>
-                  <div style={{ height: 4, background: "rgba(255,255,255,0.08)", borderRadius: 2, overflow: "hidden" }}>
-                    <div style={{ width: `${opp.market_opportunity}%`, height: "100%", background: "#4ade80" }} />
-                  </div>
-
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--text-secondary)", marginTop: 4 }}>
-                    <span>Cost Feasibility</span>
-                    <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>{opp.cost_feasibility}/100</span>
-                  </div>
-                  <div style={{ height: 4, background: "rgba(255,255,255,0.08)", borderRadius: 2, overflow: "hidden" }}>
-                    <div style={{ width: `${opp.cost_feasibility}%`, height: "100%", background: "#facc15" }} />
-                  </div>
-
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--text-secondary)", marginTop: 4 }}>
-                    <span>Differentiation</span>
-                    <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>{opp.differentiation}/100</span>
-                  </div>
-                  <div style={{ height: 4, background: "rgba(255,255,255,0.08)", borderRadius: 2, overflow: "hidden" }}>
-                    <div style={{ width: `${opp.differentiation}%`, height: "100%", background: "#c084fc" }} />
-                  </div>
-                </div>
-
-                {/* Target Audience & Tech */}
-                <div style={{ fontSize: 12, color: "var(--text-secondary)", display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div>
-                    <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>Target ICP: </span>
-                    {opp.target_audience}
-                  </div>
-                  {opp.technologies?.length > 0 && (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-                      {opp.technologies.slice(0, 4).map((tech, idx) => (
-                        <span
-                          key={idx}
-                          style={{
-                            fontSize: 11,
-                            padding: "2px 8px",
-                            borderRadius: 4,
-                            background: "rgba(255, 255, 255, 0.06)",
-                            color: "var(--text-primary)",
-                          }}
+              return (
+                <Card
+                  key={opp.id}
+                  variant="glass"
+                  className={`signal-card ${opp.status === "watchlist" ? "studio-card--watchlist" : ""}`.trim()}
+                >
+                  {/* Card Header */}
+                  <div className="signal-card__head">
+                    <div className="signal-card__main">
+                      <div className="signal-card__badges">
+                        <Pill tone="violet">{opp.business_model || "SaaS"}</Pill>
+                        <StatusDot status={STATUS_DOT[opp.status] || "idle"} />
+                        <select
+                          aria-label={`Status for ${opp.title}`}
+                          className="ui-select ui-select--compact"
+                          value={opp.status}
+                          onChange={(e) => handleStatusChange(opp.id, e.target.value)}
                         >
+                          <option value="discovered">Discovered</option>
+                          <option value="watchlist">Watchlist</option>
+                          <option value="evaluating">Evaluating</option>
+                          <option value="building">Building MVP</option>
+                          <option value="archived">Archived</option>
+                        </select>
+                      </div>
+                      <h2 className="signal-card__title">{opp.title}</h2>
+                    </div>
+
+                    <div className="score-badge">
+                      <span className="score-badge__label">Overall</span>
+                      <span className={`score-badge__value ${tier.valueClass}`}>
+                        {opp.overall_score}/100
+                      </span>
+                      <Pill tone={tier.tone}>{tier.label}</Pill>
+                    </div>
+                  </div>
+
+                  {opp.tagline && (
+                    <p className="studio-tagline">"{opp.tagline}"</p>
+                  )}
+
+                  {/* Problem & Solution */}
+                  <div className="signal-list">
+                    <div className="validation-box">
+                      <div className="validation-box__label">Problem</div>
+                      <div>{opp.problem_statement}</div>
+                    </div>
+
+                    <div className="validation-box">
+                      <div className="validation-box__label">Solution</div>
+                      <div>{opp.proposed_solution}</div>
+                    </div>
+                  </div>
+
+                  {/* 4-Axis Feasibility Breakdown */}
+                  <div className="score-meter-grid score-meter-grid--2">
+                    {axes.map((axis) => {
+                      const axisTier = getScoreTier(axis.value)
+                      return (
+                        <div key={axis.label} className="score-meter">
+                          <div className="score-meter__top">
+                            <span className="score-meter__label">{axis.label}</span>
+                            <span className="score-meter__val">
+                              {axis.value}/100 · {axisTier.label}
+                            </span>
+                          </div>
+                          <progress
+                            className={`ui-progress ${axis.barClass}`}
+                            max={100}
+                            value={Number(axis.value) || 0}
+                            aria-label={`${axis.label} ${axis.value} out of 100 (${axisTier.label})`}
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  {/* Target Audience & Tech */}
+                  {opp.target_audience && (
+                    <p className="signal-card__desc">
+                      <strong>Target ICP: </strong>
+                      {opp.target_audience}
+                    </p>
+                  )}
+
+                  {opp.technologies?.length > 0 && (
+                    <div className="signal-card__tags">
+                      {opp.technologies.slice(0, 4).map((tech, idx) => (
+                        <Pill key={idx} tone="neutral">
                           {tech}
-                        </span>
+                        </Pill>
                       ))}
                     </div>
                   )}
-                </div>
 
-                {/* Card Actions */}
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 8,
-                    marginTop: "auto",
-                    paddingTop: 12,
-                    borderTop: "1px solid var(--border-subtle)",
-                  }}
-                >
-                  <FeedbackButtons
-                    value={opp.feedback_vote}
-                    disabled={feedbackBusyId === opp.id}
-                    onVote={(vote) => handleFeedback(opp, vote)}
-                  />
-                  <button
-                    onClick={() => handleConvertToBlueprint(opp)}
-                    className="btn"
-                    style={{
-                      fontSize: 12,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      background: "rgba(139, 92, 246, 0.2)",
-                      border: "1px solid rgba(139, 92, 246, 0.4)",
-                      color: "#c084fc",
-                      padding: "6px 12px",
-                    }}
-                  >
-                    <BlueprintIcon size={14} />
-                    Create MVP Blueprint
-                  </button>
+                  {/* Card Actions */}
+                  <div className="studio-card__actions">
+                    <FeedbackButtons
+                      value={opp.feedback_vote}
+                      disabled={feedbackBusyId === opp.id}
+                      onVote={(vote) => handleFeedback(opp, vote)}
+                    />
+                    <div className="studio-card__cta-group">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        loading={blueprintBusyId === opp.id}
+                        onClick={() => handleConvertToBlueprint(opp)}
+                      >
+                        <BlueprintIcon size={14} />
+                        Create MVP Blueprint
+                      </Button>
 
-                  <button
-                    onClick={() => onNavigateToBrainstorm && onNavigateToBrainstorm(`Brainstorm startup execution strategy for: ${opp.title}. Problem: ${opp.problem_statement}`)}
-                    className="btn btn-secondary"
-                    style={{
-                      fontSize: 12,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      padding: "6px 12px",
-                    }}
-                  >
-                    <ChatIcon size={14} />
-                    Brainstorm
-                  </button>
-                </div>
-              </div>
-            )
-          })}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                          onNavigateToBrainstorm &&
+                          onNavigateToBrainstorm(
+                            `Brainstorm startup execution strategy for: ${opp.title}. Problem: ${opp.problem_statement}`
+                          )
+                        }
+                      >
+                        <ChatIcon size={14} />
+                        Brainstorm
+                      </Button>
+                    </div>
+                  </div>
+                </Card>
+              )
+            })}
+          </div>
+
           {totalOpportunities > PAGE_SIZE && (
             <Pagination
               total={totalOpportunities}
@@ -584,9 +486,10 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
               onPageChange={setPage}
             />
           )}
-        </div>
+        </>
       )}
-      <div style={{ marginTop: 24 }}>
+
+      <div className="studio-tracker-section">
         <MvpMilestoneTracker />
       </div>
     </div>
