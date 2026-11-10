@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useMemo } from "react"
 import {
   ClockIcon,
   ExternalLinkIcon,
@@ -19,13 +19,32 @@ import { WeeklyBriefingHero } from "../components/overview/WeeklyBriefingHero"
 import { KpiCards } from "../components/overview/KpiCards"
 import { QuickBrainstormBar } from "../components/overview/QuickBrainstormBar"
 import { FounderOsNodeHub } from "../components/overview/FounderOsNodeHub"
-import { getLatestWeeklyBriefing, generateWeeklyBriefing } from "../services/api"
+import {
+  fetchIdeas,
+  fetchProblems,
+  generateWeeklyBriefing,
+  getLatestWeeklyBriefing,
+} from "../services/api"
 
 function statusToneForJob(status) {
   const s = (status || "").toLowerCase()
   if (s === "completed" || s === "success") return "success"
   if (s === "failed" || s === "error") return "danger"
   if (s === "pending" || s === "running" || s === "queued") return "warning"
+  return "neutral"
+}
+
+function formatRecommendationLevel(level) {
+  if (!level) return "Signal"
+  return level
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+}
+
+function recommendationTone(level) {
+  if (level === "high_priority") return "cyan"
+  if (level === "worth_investigating") return "violet"
+  if (level === "keep_in_kb") return "indigo"
   return "neutral"
 }
 
@@ -49,16 +68,37 @@ export function Overview({
   const isRunning = schedulerStatus?.running ?? false
 
   const [briefing, setBriefing] = useState(null)
+  const [briefingLoaded, setBriefingLoaded] = useState(false)
   const [briefingLoading, setBriefingLoading] = useState(false)
   const [briefingError, setBriefingError] = useState("")
+  const [ideasSummary, setIdeasSummary] = useState(null)
+  const [problemsList, setProblemsList] = useState([])
+  const [problemsLoaded, setProblemsLoaded] = useState(false)
 
   useEffect(() => {
     let isMounted = true
-    getLatestWeeklyBriefing()
-      .then((data) => {
-        if (isMounted && data) setBriefing(data)
-      })
-      .catch((err) => console.warn("Failed to load weekly briefing:", err))
+    Promise.allSettled([
+      getLatestWeeklyBriefing(),
+      fetchIdeas("", 1, 0),
+      fetchProblems({ limit: 200, offset: 0 }),
+    ]).then(([briefingRes, ideasRes, problemsRes]) => {
+      if (!isMounted) return
+      if (briefingRes.status === "fulfilled") {
+        if (briefingRes.value) setBriefing(briefingRes.value)
+        setBriefingLoaded(true)
+      } else {
+        console.warn("Failed to load weekly briefing:", briefingRes.reason)
+      }
+
+      if (ideasRes.status === "fulfilled" && ideasRes.value?.stats) {
+        setIdeasSummary(ideasRes.value.stats)
+      }
+
+      if (problemsRes.status === "fulfilled" && Array.isArray(problemsRes.value?.problems)) {
+        setProblemsList(problemsRes.value.problems)
+        setProblemsLoaded(true)
+      }
+    })
 
     return () => {
       isMounted = false
@@ -71,6 +111,7 @@ export function Overview({
     try {
       const data = await generateWeeklyBriefing(true)
       setBriefing(data)
+      setBriefingLoaded(true)
     } catch (err) {
       console.error("Failed to generate briefing:", err)
       setBriefingError("Could not generate the briefing. Check the backend and try again.")
@@ -80,7 +121,30 @@ export function Overview({
   }
 
   const displayDiscoveries = discoveries.length > 0 ? discoveries.slice(0, 3) : []
-  const displayRecommendations = recommendations.length > 0 ? recommendations.slice(0, 3) : []
+
+  const discoveryById = useMemo(() => {
+    const map = new Map()
+    for (const d of discoveries) {
+      if (d?.id != null) map.set(d.id, d)
+    }
+    return map
+  }, [discoveries])
+
+  const displayRecommendations = useMemo(() => {
+    return recommendations.slice(0, 3).map((rec, idx) => {
+      const matched = discoveryById.get(rec.discovered_item_id)
+      const confidencePct = Math.round((rec.confidence ?? 0) * 100)
+      return {
+        id: rec.id ?? idx,
+        num: idx + 1,
+        title: matched?.title || rec.suggested_action || `Discovery #${rec.discovered_item_id}`,
+        subtitle: rec.reason || rec.suggested_action || "Queued for evaluation",
+        levelLabel: formatRecommendationLevel(rec.recommendation_level),
+        tone: recommendationTone(rec.recommendation_level),
+        confidenceText: `${confidencePct}% confidence`,
+      }
+    })
+  }, [recommendations, discoveryById])
 
   const activityItems = recentJobs.slice(0, 5).map((job) => ({
     title: `${job.worker_type || job.job_type || "Research"} job`,
@@ -113,11 +177,16 @@ export function Overview({
         stats={stats}
         schedulerStatus={schedulerStatus}
         discoveries={discoveries}
+        discoveriesLoaded={!initialLoading && backendReachable !== false}
         cycles={cycles}
         recentJobs={recentJobs}
         briefing={briefing}
+        briefingLoaded={briefingLoaded}
         healthData={healthData}
         kbStatsData={kbStatsData}
+        ideasSummary={ideasSummary}
+        problemsList={problemsList}
+        problemsLoaded={problemsLoaded}
         backendReachable={backendReachable}
         loading={initialLoading}
         onRetry={onRetry}
@@ -158,7 +227,7 @@ export function Overview({
           <div className="execution-summary">
             {cycles[0] ? (
               <>
-                <strong>Latest cycle</strong>
+                <strong>Latest cycle ({cycles[0].status})</strong>
                 <span>
                   {cycles[0].items_collected ?? 0} collected · {cycles[0].items_new ?? 0} new ·{" "}
                   {cycles[0].high_potential_count ?? 0} high potential
@@ -195,7 +264,17 @@ export function Overview({
             ) : (
               activityItems.map((item, idx) => (
                 <div key={idx} className="activity-row">
-                  <StatusDot status={statusToneForJob(item.status) === "success" ? "active" : statusToneForJob(item.status) === "danger" ? "error" : statusToneForJob(item.status) === "warning" ? "warning" : "idle"} />
+                  <StatusDot
+                    status={
+                      statusToneForJob(item.status) === "success"
+                        ? "active"
+                        : statusToneForJob(item.status) === "danger"
+                        ? "error"
+                        : statusToneForJob(item.status) === "warning"
+                        ? "warning"
+                        : "idle"
+                    }
+                  />
                   <div className="activity-row__body">
                     <div className="activity-row__top">
                       <div className="activity-row__title">{item.title}</div>
@@ -300,7 +379,7 @@ export function Overview({
               <StarIcon size={16} color="var(--violet-soft)" />
               <h3 className="panel-title">Top Recommendations</h3>
             </div>
-            <Button variant="ghost" size="sm" onClick={() => onNavigate("trending")}>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate("discoveries")}>
               View All →
             </Button>
           </div>
@@ -317,7 +396,8 @@ export function Overview({
                     </div>
                   </div>
                   <div className="recommendation-card__foot">
-                    <Pill tone="violet">{rec.score}</Pill>
+                    <Pill tone={rec.tone}>{rec.levelLabel}</Pill>
+                    <span className="style-guide-meta">{rec.confidenceText}</span>
                     <Button variant="ghost" size="sm" onClick={() => onNavigate("discoveries")}>
                       Inspect →
                     </Button>

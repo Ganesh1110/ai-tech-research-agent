@@ -1,32 +1,65 @@
 import React, { memo, useMemo } from "react"
 import { ErrorState, Pill, Skeleton, StatusDot } from "../common/ui"
 
-function countBySource(discoveries, sourceName) {
+/**
+ * Data source map for every node in the Founder OS Agent hub:
+ * - Founder OS Agent (center): `schedulerStatus.running`, `recentJobs` pending/running count, `cycles` started/completed counts
+ *   (Note: backend `DiscoveryCycle.status` can stay "running" when collector jobs fail/stall; label reflects started vs completed.)
+ * - Memory (top): `kbStatsData.total_documents` (fallback `stats.totalDocuments`) from `/api/kb/stats`
+ * - Tools (top): Not loaded on Overview (lives on `/api/skills` in Skills & MCP); explicitly marked "not loaded here"
+ * - Vector Store (top): `kbStatsData.embedded_chunks` from `/api/kb/stats`
+ * - GitHub / arXiv / RSS (left inputs): counts filtered by `source` from `discoveries` (`/api/autonomous/discoveries`)
+ * - Hacker News / Reddit (left inputs): counts filtered by `source` from `problemsList` (`/api/problems` for Problem Radar), routing to `?tab=problem_radar`
+ * - Ollama / Infospica (left input): `healthData` (`/api/health`) and `backendReachable`
+ * - Ideas (right output): `ideasSummary.all` / `ideasTotal` from `/api/ideas?limit=1`
+ * - Opportunities (right output): `briefing.top_opportunities.length` from `/api/startup/briefings/latest`
+ * - Blueprints (right output): `briefing.recommended_mvp` from `/api/startup/briefings/latest`
+ * - Briefing (right output): `briefing.week_identifier` from `/api/startup/briefings/latest`
+ * - Skills (right output): `briefing.skill_focus` from `/api/startup/briefings/latest`
+ */
+
+function countByDiscoverySource(discoveries, sourceName) {
   const target = sourceName.toLowerCase()
   return discoveries.filter((d) => (d.source || "").toLowerCase() === target).length
+}
+
+function countByProblemSource(problems, sourceName) {
+  const target = sourceName.toLowerCase().replace(/\s+/g, "")
+  return problems.filter(
+    (p) => (p.source || "").toLowerCase().replace(/\s+/g, "") === target
+  ).length
 }
 
 function buildHubModel({
   stats,
   schedulerStatus,
   discoveries,
+  discoveriesLoaded,
   cycles,
   recentJobs,
   briefing,
+  briefingLoaded,
   healthData,
   kbStatsData,
+  ideasSummary,
+  problemsList,
+  problemsLoaded,
   backendReachable,
 }) {
   const isRunning = Boolean(schedulerStatus?.running)
-  const pendingJobs = recentJobs.filter((j) => j.status === "pending" || j.status === "running").length
+  const pendingJobs = recentJobs.filter(
+    (j) => j.status === "pending" || j.status === "running"
+  ).length
+  const kbLoaded = kbStatsData !== null && kbStatsData !== undefined
   const totalDocs = kbStatsData?.total_documents ?? stats?.totalDocuments ?? 0
   const embeddedChunks = kbStatsData?.embedded_chunks ?? 0
 
-  const githubCount = countBySource(discoveries, "github")
-  const arxivCount = countBySource(discoveries, "arxiv")
-  const rssCount = countBySource(discoveries, "rss")
-  const hnCount = countBySource(discoveries, "hackernews")
-  const redditCount = countBySource(discoveries, "reddit")
+  const githubCount = countByDiscoverySource(discoveries, "github")
+  const arxivCount = countByDiscoverySource(discoveries, "arxiv")
+  const rssCount = countByDiscoverySource(discoveries, "rss")
+
+  const hnCount = countByProblemSource(problemsList, "hackernews")
+  const redditCount = countByProblemSource(problemsList, "reddit")
 
   const runtimeOnline = Boolean(healthData?.ollama_available) && backendReachable !== false
   const runtimeProvider =
@@ -50,52 +83,67 @@ function buildHubModel({
       ? "offline"
       : healthData && !healthData.ollama_available
       ? "unreachable"
-      : healthData?.ollama_model || "no data"
+      : healthData?.ollama_model || "not loaded here"
 
   const inputs = [
     {
       id: "github",
       label: "GitHub",
       tab: "discoveries",
-      countText: githubCount > 0 ? `${githubCount} items` : "no data",
+      countText: !discoveriesLoaded
+        ? "not loaded here"
+        : githubCount > 0
+        ? `${githubCount} items`
+        : "0 items",
       status: githubCount > 0 ? "active" : "idle",
-      tone: "cyan",
       y: 50,
     },
     {
       id: "arxiv",
       label: "arXiv",
       tab: "papers",
-      countText: arxivCount > 0 ? `${arxivCount} papers` : "no data",
+      countText: !discoveriesLoaded
+        ? "not loaded here"
+        : arxivCount > 0
+        ? `${arxivCount} papers`
+        : "0 papers",
       status: arxivCount > 0 ? "active" : "idle",
-      tone: "violet",
       y: 122,
     },
     {
       id: "rss",
       label: "RSS",
       tab: "discoveries",
-      countText: rssCount > 0 ? `${rssCount} items` : "no data",
+      countText: !discoveriesLoaded
+        ? "not loaded here"
+        : rssCount > 0
+        ? `${rssCount} items`
+        : "0 items",
       status: rssCount > 0 ? "active" : "idle",
-      tone: "indigo",
       y: 194,
     },
     {
       id: "hn",
       label: "Hacker News",
       tab: "problem_radar",
-      countText: hnCount > 0 ? `${hnCount} signals` : "no data",
+      countText: !problemsLoaded
+        ? "not loaded here"
+        : hnCount > 0
+        ? `${hnCount} signals`
+        : "0 signals",
       status: hnCount > 0 ? "active" : "idle",
-      tone: "magenta",
       y: 266,
     },
     {
       id: "reddit",
       label: "Reddit",
       tab: "problem_radar",
-      countText: redditCount > 0 ? `${redditCount} signals` : "no data",
+      countText: !problemsLoaded
+        ? "not loaded here"
+        : redditCount > 0
+        ? `${redditCount} signals`
+        : "0 signals",
       status: redditCount > 0 ? "active" : "idle",
-      tone: "magenta",
       y: 338,
     },
     {
@@ -104,7 +152,6 @@ function buildHubModel({
       tab: "settings",
       countText: runtimeValue,
       status: runtimeStatus,
-      tone: "cyan",
       y: 410,
     },
   ]
@@ -114,7 +161,7 @@ function buildHubModel({
       id: "memory",
       label: "Memory",
       tab: "graph",
-      countText: totalDocs > 0 ? `${totalDocs} docs` : "no data",
+      countText: !kbLoaded && totalDocs === 0 ? "not loaded here" : `${totalDocs} docs`,
       status: totalDocs > 0 ? "active" : "idle",
       x: 350,
     },
@@ -122,7 +169,7 @@ function buildHubModel({
       id: "tools",
       label: "Tools",
       tab: "skills",
-      countText: "no data",
+      countText: "not loaded here",
       status: "idle",
       x: 500,
     },
@@ -130,12 +177,14 @@ function buildHubModel({
       id: "vector_store",
       label: "Vector Store",
       tab: "graph",
-      countText: embeddedChunks > 0 ? `${embeddedChunks} vectors` : "no data",
+      countText: !kbLoaded ? "not loaded here" : `${embeddedChunks} vectors`,
       status: embeddedChunks > 0 ? "active" : "idle",
       x: 650,
     },
   ]
 
+  const ideasTotal = ideasSummary?.all
+  const ideasLoaded = ideasTotal !== null && ideasTotal !== undefined
   const oppCount = briefing?.top_opportunities?.length || 0
   const hasBlueprint = Boolean(briefing?.recommended_mvp?.name)
   const hasSkill = Boolean(briefing?.skill_focus?.skill_name)
@@ -145,55 +194,62 @@ function buildHubModel({
       id: "ideas",
       label: "Ideas",
       tab: "idea_vault",
-      countText: "no data",
-      status: "idle",
-      tone: "violet",
+      countText: !ideasLoaded ? "not loaded here" : `${ideasTotal} ideas`,
+      status: ideasTotal > 0 ? "active" : "idle",
       y: 66,
     },
     {
       id: "opportunities",
       label: "Opportunities",
       tab: "startup_studio",
-      countText: oppCount > 0 ? `${oppCount} in brief` : "no data",
+      countText: !briefingLoaded
+        ? "not loaded here"
+        : oppCount > 0
+        ? `${oppCount} in brief`
+        : "0 in brief",
       status: oppCount > 0 ? "active" : "idle",
-      tone: "cyan",
       y: 160,
     },
     {
       id: "blueprints",
       label: "Blueprints",
       tab: "product_lab",
-      countText: hasBlueprint ? "1 MVP ready" : "no data",
+      countText: !briefingLoaded
+        ? "not loaded here"
+        : hasBlueprint
+        ? "1 MVP ready"
+        : "0 in brief",
       status: hasBlueprint ? "active" : "idle",
-      tone: "indigo",
       y: 254,
     },
     {
       id: "briefing",
       label: "Briefing",
       tab: "startup_studio",
-      countText: briefing?.week_identifier || "no data",
+      countText: !briefingLoaded
+        ? "not loaded here"
+        : briefing?.week_identifier || "0 generated",
       status: briefing ? "active" : "idle",
-      tone: "magenta",
       y: 348,
     },
     {
       id: "skills",
       label: "Skills",
       tab: "growth_center",
-      countText: hasSkill ? "1 focus skill" : "no data",
+      countText: !briefingLoaded
+        ? "not loaded here"
+        : hasSkill
+        ? "1 focus skill"
+        : "0 in brief",
       status: hasSkill ? "active" : "idle",
-      tone: "violet",
       y: 424,
     },
   ]
 
+  const startedCycles = cycles.length
+  const completedCycles = cycles.filter((c) => c.status === "completed").length
   const centerStatus =
-    backendReachable === false
-      ? "error"
-      : isRunning
-      ? "active"
-      : "idle"
+    backendReachable === false ? "error" : isRunning ? "active" : "idle"
 
   const center = {
     id: "founder_agent",
@@ -204,8 +260,8 @@ function buildHubModel({
       backendReachable === false
         ? "backend offline"
         : isRunning
-        ? `${pendingJobs} queued · ${cycles.length} cycles`
-        : `paused · ${pendingJobs} queued`,
+        ? `${pendingJobs} queued · ${startedCycles} started (${completedCycles} done)`
+        : `paused · ${pendingJobs} queued · ${startedCycles} started`,
   }
 
   return { inputs, topNodes, outputs, center, isActiveFlow: isRunning || pendingJobs > 0 }
@@ -238,11 +294,16 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
   stats,
   schedulerStatus,
   discoveries = [],
+  discoveriesLoaded = false,
   cycles = [],
   recentJobs = [],
   briefing = null,
+  briefingLoaded = false,
   healthData = null,
   kbStatsData = null,
+  ideasSummary = null,
+  problemsList = [],
+  problemsLoaded = false,
   backendReachable = null,
   loading = false,
   error = "",
@@ -255,22 +316,32 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
         stats,
         schedulerStatus,
         discoveries,
+        discoveriesLoaded,
         cycles,
         recentJobs,
         briefing,
+        briefingLoaded,
         healthData,
         kbStatsData,
+        ideasSummary,
+        problemsList,
+        problemsLoaded,
         backendReachable,
       }),
     [
       stats,
       schedulerStatus,
       discoveries,
+      discoveriesLoaded,
       cycles,
       recentJobs,
       briefing,
+      briefingLoaded,
       healthData,
       kbStatsData,
+      ideasSummary,
+      problemsList,
+      problemsLoaded,
       backendReachable,
     ]
   )
@@ -302,7 +373,7 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
     )
   }
 
-  const allNodesForSr = [
+  const allNodes = [
     ...model.inputs.map((n) => ({ group: "Input", ...n })),
     ...model.topNodes.map((n) => ({ group: "Runtime Module", ...n })),
     { group: "Core Hub", ...model.center },
@@ -326,7 +397,7 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
         </div>
       </div>
 
-      {/* Desktop Inline SVG Hub + Real Interactive <a> Nodes */}
+      {/* Desktop Inline SVG Hub + Primary Interactive <a> Nodes (single SR announcement path) */}
       <div className="hub-desktop-stage">
         <svg
           className="hub-svg"
@@ -364,7 +435,6 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
 
           <rect x="0" y="0" width="1000" height="460" fill="url(#hub-center-halo)" />
 
-          {/* Left Inputs -> Center */}
           {model.inputs.map((node, idx) => {
             const grad = idx % 2 === 0 ? "url(#hub-grad-in-cyan)" : "url(#hub-grad-in-magenta)"
             const d = `M 192,${node.y} C 292,${node.y} 308,260 398,260`
@@ -379,7 +449,6 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
             )
           })}
 
-          {/* Top Capabilities -> Center */}
           {model.topNodes.map((node) => {
             const d = `M ${node.x},82 C ${node.x},146 500,152 500,214`
             return (
@@ -393,7 +462,6 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
             )
           })}
 
-          {/* Center -> Right Outputs */}
           {model.outputs.map((node, idx) => {
             const grad = idx % 2 === 0 ? "url(#hub-grad-out-cyan)" : "url(#hub-grad-out-magenta)"
             const d = `M 602,260 C 696,260 708,${node.y} 808,${node.y}`
@@ -409,31 +477,32 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
           })}
         </svg>
 
-        {/* Left Inputs */}
-        {model.inputs.map((node) => (
-          <HubNodeLink
-            key={node.id}
-            node={node}
-            groupName="Input"
-            onNavigate={onNavigate}
-            className="hub-node--input"
-            style={{ top: `${(node.y / 460) * 100}%`, left: "1.5%" }}
-          />
-        ))}
+        <div role="group" aria-label="Input sources">
+          {model.inputs.map((node) => (
+            <HubNodeLink
+              key={node.id}
+              node={node}
+              groupName="Input"
+              onNavigate={onNavigate}
+              className="hub-node--input"
+              style={{ top: `${(node.y / 460) * 100}%`, left: "1.5%" }}
+            />
+          ))}
+        </div>
 
-        {/* Top Capabilities */}
-        {model.topNodes.map((node) => (
-          <HubNodeLink
-            key={node.id}
-            node={node}
-            groupName="Module"
-            onNavigate={onNavigate}
-            className="hub-node--top"
-            style={{ top: "4%", left: `${(node.x / 1000) * 100}%` }}
-          />
-        ))}
+        <div role="group" aria-label="Agent modules">
+          {model.topNodes.map((node) => (
+            <HubNodeLink
+              key={node.id}
+              node={node}
+              groupName="Module"
+              onNavigate={onNavigate}
+              className="hub-node--top"
+              style={{ top: "4%", left: `${(node.x / 1000) * 100}%` }}
+            />
+          ))}
+        </div>
 
-        {/* Central Founder OS Agent Node */}
         <HubNodeLink
           node={model.center}
           groupName="Core Hub"
@@ -442,17 +511,18 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
           style={{ top: `${(260 / 460) * 100}%`, left: "50%" }}
         />
 
-        {/* Right Outputs */}
-        {model.outputs.map((node) => (
-          <HubNodeLink
-            key={node.id}
-            node={node}
-            groupName="Output"
-            onNavigate={onNavigate}
-            className="hub-node--output"
-            style={{ top: `${(node.y / 460) * 100}%`, right: "1.5%" }}
-          />
-        ))}
+        <div role="group" aria-label="Output artifacts">
+          {model.outputs.map((node) => (
+            <HubNodeLink
+              key={node.id}
+              node={node}
+              groupName="Output"
+              onNavigate={onNavigate}
+              className="hub-node--output"
+              style={{ top: `${(node.y / 460) * 100}%`, right: "1.5%" }}
+            />
+          ))}
+        </div>
       </div>
 
       {/* Simplified Stacked Layout for <= 768px */}
@@ -513,19 +583,15 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
         </div>
       </div>
 
-      {/* Text-equivalent table for screen readers */}
-      <table className="sr-only">
-        <caption>Founder OS Agent topology nodes, live counts, and statuses</caption>
-        <thead>
-          <tr>
-            <th>Group</th>
-            <th>Node</th>
-            <th>Count / Value</th>
-            <th>Status</th>
-          </tr>
-        </thead>
+      {/*
+        Screen-reader strategy: keep the 15 interactive <a> node links (which carry full
+        group/count/status aria-labels inside semantic role="group" containers) as the
+        single announced interaction path; mark the visual summary table aria-hidden to
+        prevent duplicate announcements of all 15 nodes.
+      */}
+      <table className="sr-only" aria-hidden="true">
         <tbody>
-          {allNodesForSr.map((row) => (
+          {allNodes.map((row) => (
             <tr key={`${row.group}-${row.id}`}>
               <td>{row.group}</td>
               <td>{row.label}</td>

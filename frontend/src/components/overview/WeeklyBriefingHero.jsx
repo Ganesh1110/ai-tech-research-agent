@@ -34,9 +34,6 @@ export function WeeklyBriefingHero({
         <div>
           <div className="briefing-hero-meta">
             <Pill tone="violet">Personal AI Founder OS</Pill>
-            {(briefing.is_fallback || briefing.metadata_json?.heuristic_fallback || briefing.metadata_json?.fallback) ? (
-              <Pill tone="warning">Heuristic fallback</Pill>
-            ) : null}
             <span className="briefing-hero-week">
               {briefing.week_identifier} · Autonomous Synthesis
             </span>
