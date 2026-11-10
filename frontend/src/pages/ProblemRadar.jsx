@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react"
+import React, { useState, useEffect } from "react"
 import {
   fetchProblems,
   scanProblems,
@@ -9,19 +9,56 @@ import {
 } from "../services/api"
 import {
   RadarIcon,
-  RefreshIcon,
   PlusIcon,
-  AlertCircleIcon,
-  TrendingUpIcon,
   ExternalLinkIcon,
   LightbulbIcon,
   CheckCircleIcon,
 } from "../components/common/Icons"
 import { Pagination } from "../components/common/Pagination"
-import { useConfirm } from "../components/common/ui"
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  KpiTile,
+  Pill,
+  SectionHeader,
+  Skeleton,
+  StatusDot,
+  useConfirm,
+  useToast,
+} from "../components/common/ui"
+
+const SOURCE_TONE = {
+  GitHub: "violet",
+  HackerNews: "magenta",
+  Reddit: "indigo",
+  AppStore: "cyan",
+  "Dev.to": "violet",
+  "G2 / Reviews": "indigo",
+  "X / Social": "cyan",
+  StackOverflow: "magenta",
+  Manual: "neutral",
+}
+
+function getPainSeverityMeta(score) {
+  const n = Number(score) || 0
+  if (n >= 80) return { tier: "Critical", valueClass: "score-badge__value--danger", pillTone: "danger" }
+  if (n >= 60) return { tier: "High", valueClass: "score-badge__value--warning", pillTone: "warning" }
+  return { tier: "Moderate", valueClass: "", pillTone: "neutral" }
+}
+
+function getMeterTone(score) {
+  const n = Number(score) || 0
+  if (n >= 8) return { label: "High", progressClass: "ui-progress--danger" }
+  if (n >= 5.5) return { label: "Elevated", progressClass: "ui-progress--warning" }
+  return { label: "Steady", progressClass: "ui-progress--success" }
+}
 
 export default function ProblemRadar({ onNavigate }) {
   const confirmDialog = useConfirm()
+  const toast = useToast()
+
   const [problems, setProblems] = useState([])
   const [loading, setLoading] = useState(true)
   const [scanning, setScanning] = useState(false)
@@ -42,7 +79,8 @@ export default function ProblemRadar({ onNavigate }) {
   // Dynamic filter options from DB
   const [dbCategories, setDbCategories] = useState([])
   const [dbSources, setDbSources] = useState([])
-  const [filtersLoaded, setFiltersLoaded] = useState(false)
+
+  // Pagination state
   const [page, setPage] = useState(1)
   const PAGE_SIZE = 10
   const [totalProblems, setTotalProblems] = useState(0)
@@ -66,10 +104,6 @@ export default function ProblemRadar({ onNavigate }) {
         }
       } catch (err) {
         console.warn("Filter options load failed:", err)
-      } finally {
-        if (!cancelled) {
-          setFiltersLoaded(true)
-        }
       }
     }
     loadFilters()
@@ -113,7 +147,6 @@ export default function ProblemRadar({ onNavigate }) {
     setScanning(true)
     try {
       await scanProblems(15)
-      // Refresh dynamic filter options from DB and reset to page 1
       const [cats, srcs] = await Promise.all([
         fetchProblemCategories(),
         fetchProblemSources(),
@@ -122,8 +155,9 @@ export default function ProblemRadar({ onNavigate }) {
       setDbSources(srcs.sources || [])
       setPage(1)
       await loadProblems(1, selectedCategory, selectedSource)
+      toast.success("Problem feeds scanned and refreshed.")
     } catch (err) {
-      alert("Radar scan failed: " + err.message)
+      toast.error("Radar scan failed: " + (err.message || "Unknown error"))
     } finally {
       setScanning(false)
     }
@@ -158,8 +192,9 @@ export default function ProblemRadar({ onNavigate }) {
       setShowAddModal(false)
       setPage(1)
       await loadProblems(1, selectedCategory, selectedSource)
+      toast.success("Pain point logged to radar.")
     } catch (err) {
-      alert("Failed to save pain point: " + err.message)
+      toast.error("Failed to save pain point: " + (err.message || "Unknown error"))
     } finally {
       setSavingProblem(false)
     }
@@ -188,30 +223,16 @@ export default function ProblemRadar({ onNavigate }) {
         onNavigate("idea-vault")
       }
     } catch (err) {
-      alert("Failed to convert to idea: " + err.message)
+      toast.error("Failed to convert to idea: " + (err.message || "Unknown error"))
     } finally {
       setConvertingId(null)
     }
   }
 
-  // Cross-domain categories list (from DB)
   const categories = ["All", ...dbCategories]
-
-  // Multi-source list (from DB)
   const sources = ["All", ...dbSources]
 
-  const sourceMeta = {
-    GitHub: { icon: "🐙", color: "#a855f7", bg: "rgba(168, 85, 247, 0.15)" },
-    HackerNews: { icon: "🟠", color: "#f97316", bg: "rgba(249, 115, 22, 0.15)" },
-    Reddit: { icon: "🔴", color: "#ef4444", bg: "rgba(239, 68, 68, 0.15)" },
-    AppStore: { icon: "📱", color: "#3b82f6", bg: "rgba(59, 130, 246, 0.15)" },
-    "G2 / Reviews": { icon: "⭐", color: "#f59e0b", bg: "rgba(245, 158, 11, 0.15)" },
-    "X / Social": { icon: "🐦", color: "#0ea5e9", bg: "rgba(14, 165, 233, 0.15)" },
-    StackOverflow: { icon: "🥞", color: "#eab308", bg: "rgba(234, 179, 8, 0.15)" },
-    Manual: { icon: "✍️", color: "#10b981", bg: "rgba(16, 185, 129, 0.15)" },
-  }
-
-  // KPI Calculations
+  // KPI Calculations (explicitly scoped to matching total vs loaded page)
   const totalCount = totalProblems
   const criticalCount = problems.filter((p) => p.severity_score >= 8.0).length
   const matchedCount = problems.filter((p) => p.matched_ideas_count > 0).length
@@ -220,170 +241,122 @@ export default function ProblemRadar({ onNavigate }) {
     : 0
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      {/* Page Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 16 }}>
-        <div>
-          <h2 style={{ fontSize: 24, fontWeight: 700, margin: "0 0 6px 0", display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ color: "#ef4444" }}><RadarIcon size={24} /></span>
-            Global Problem & Pain-Point Radar
-          </h2>
-          <p style={{ margin: 0, color: "var(--text-muted, #94a3b8)", fontSize: 14 }}>
-            Autonomous discovery scanning Reddit, Hacker News, and public reviews for real customer friction, complaints, and unmet needs.
-          </p>
-        </div>
+    <div className="page-stack">
+      <SectionHeader
+        as="h1"
+        kicker="Discover / Pain Signals"
+        title="Global Problem & Pain-Point Radar"
+        subtitle="Autonomous discovery scanning Reddit, Hacker News, and public developer channels for friction, complaints, and unmet needs."
+        icon={<RadarIcon size={20} />}
+        actions={
+          <div className="signal-card__actions">
+            <Button
+              variant="primary"
+              pill
+              loading={scanning}
+              onClick={handleScan}
+            >
+              <RadarIcon size={14} />
+              {scanning ? "Scanning Feeds..." : "Scan Problem Feeds"}
+            </Button>
+            <Button
+              variant="secondary"
+              pill
+              onClick={() => setShowAddModal((v) => !v)}
+              aria-expanded={showAddModal}
+            >
+              <PlusIcon size={14} />
+              Log Pain Point
+            </Button>
+          </div>
+        }
+      />
 
-        <div style={{ display: "flex", gap: 10 }}>
-          <button
-            onClick={handleScan}
-            disabled={scanning}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "8px 16px",
-              background: "#ef4444",
-              color: "#fff",
-              border: "none",
-              borderRadius: 8,
-              fontWeight: 600,
-              cursor: "pointer",
-              fontSize: 13,
-            }}
-          >
-            <RadarIcon size={14} />
-            {scanning ? "Scanning Feeds..." : "Scan Problem Feeds"}
-          </button>
-
-          <button
-            onClick={() => setShowAddModal(true)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "8px 14px",
-              background: "var(--surface-card, #1e293b)",
-              color: "var(--text, #f8fafc)",
-              border: "1px solid var(--border, #334155)",
-              borderRadius: 8,
-              cursor: "pointer",
-              fontSize: 13,
-            }}
-          >
-            <PlusIcon size={14} />
-            Log Pain Point
-          </button>
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 }}>
-        <div style={{ background: "var(--surface-card, #1e293b)", padding: 18, borderRadius: 12, border: "1px solid var(--border, #334155)" }}>
-          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Matching pain points</div>
-          <div style={{ fontSize: 26, fontWeight: 700 }}>{totalCount}</div>
-        </div>
-        <div style={{ background: "var(--surface-card, #1e293b)", padding: 18, borderRadius: 12, border: "1px solid var(--border, #334155)" }}>
-          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>High severity on this page</div>
-          <div style={{ fontSize: 26, fontWeight: 700, color: "#ef4444" }}>{criticalCount}</div>
-        </div>
-        <div style={{ background: "var(--surface-card, #1e293b)", padding: 18, borderRadius: 12, border: "1px solid var(--border, #334155)" }}>
-          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Idea matches on this page</div>
-          <div style={{ fontSize: 26, fontWeight: 700, color: "#10b981" }}>{matchedCount}</div>
-        </div>
-        <div style={{ background: "var(--surface-card, #1e293b)", padding: 18, borderRadius: 12, border: "1px solid var(--border, #334155)" }}>
-          <div style={{ fontSize: 13, color: "var(--text-muted, #94a3b8)", marginBottom: 4 }}>Average pain on this page</div>
-          <div style={{ fontSize: 26, fontWeight: 700, color: "#f59e0b" }}>{avgPainScore}%</div>
-        </div>
+      {/* KPI Summary Strip */}
+      <div className="kpi-grid">
+        <KpiTile
+          label="Matching Pain Points"
+          value={totalCount}
+          note="Across active filters"
+          accent="violet"
+          loading={loading && problems.length === 0}
+        />
+        <KpiTile
+          label="Critical Severity"
+          value={criticalCount}
+          note="Severity >= 8.0 on page"
+          accent="magenta"
+          badge={<Pill tone={criticalCount > 0 ? "danger" : "neutral"}>{criticalCount > 0 ? "Urgent" : "Calm"}</Pill>}
+          loading={loading && problems.length === 0}
+        />
+        <KpiTile
+          label="Idea Matches"
+          value={matchedCount}
+          note="Linked on current page"
+          accent="cyan"
+          badge={<Pill tone={matchedCount > 0 ? "success" : "neutral"}>{matchedCount > 0 ? "Mapped" : "Unmapped"}</Pill>}
+          loading={loading && problems.length === 0}
+        />
+        <KpiTile
+          label="Average Pain Index"
+          value={`${avgPainScore}%`}
+          note="Mean score on page"
+          accent="indigo"
+          loading={loading && problems.length === 0}
+        />
       </div>
 
       {/* Manual Entry Form */}
       {showAddModal && (
-        <form
-          onSubmit={handleCreateManual}
-          style={{
-            background: "var(--surface-card, #1e293b)",
-            border: "1px solid #ef4444",
-            borderRadius: 12,
-            padding: 24,
-            display: "flex",
-            flexDirection: "column",
-            gap: 16,
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Log Observed Pain Point / Complaint</h3>
-            <button
-              type="button"
-              onClick={() => setShowAddModal(false)}
-              style={{ background: "none", border: "none", color: "var(--text-muted, #94a3b8)", cursor: "pointer" }}
-            >
-              ✕
-            </button>
+        <Card as="form" variant="solid" className="ui-form-card" onSubmit={handleCreateManual}>
+          <div className="ui-form-head">
+            <h2 className="ui-form-title">Log Observed Pain Point / Complaint</h2>
+            <Button variant="ghost" size="sm" onClick={() => setShowAddModal(false)} aria-label="Close form">
+              Close
+            </Button>
           </div>
 
-          <div>
-            <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor="radar-title-input">
               Problem Headline *
             </label>
             <input
+              id="radar-title-input"
+              className="ui-input"
               type="text"
               required
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
               placeholder="e.g. Stripe webhook failures silently dropped during high traffic bursts"
-              style={{
-                width: "100%",
-                padding: "8px 12px",
-                borderRadius: 8,
-                background: "var(--surface, #0f172a)",
-                border: "1px solid var(--border, #334155)",
-                color: "#fff",
-                fontSize: 13,
-                boxSizing: "border-box",
-              }}
             />
           </div>
 
-          <div>
-            <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor="radar-desc-input">
               Description & Context
             </label>
             <textarea
+              id="radar-desc-input"
+              className="ui-textarea"
               rows={3}
               value={formDesc}
               onChange={(e) => setFormDesc(e.target.value)}
               placeholder="Explain how users suffer from this and why existing tools fail..."
-              style={{
-                width: "100%",
-                padding: "8px 12px",
-                borderRadius: 8,
-                background: "var(--surface, #0f172a)",
-                border: "1px solid var(--border, #334155)",
-                color: "#fff",
-                fontSize: 13,
-                boxSizing: "border-box",
-              }}
             />
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-            <div>
-              <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Category</label>
+          <div className="ui-form-grid ui-form-grid--2">
+            <div className="ui-field">
+              <label className="ui-label" htmlFor="radar-category-select">
+                Category
+              </label>
               <select
+                id="radar-category-select"
+                className="ui-select"
                 value={formCat}
                 onChange={(e) => setFormCat(e.target.value)}
-                style={{
-                  width: "100%",
-                  padding: "8px 12px",
-                  borderRadius: 8,
-                  background: "var(--surface, #0f172a)",
-                  border: "1px solid var(--border, #334155)",
-                  color: "#fff",
-                  fontSize: 13,
-                  boxSizing: "border-box",
-                }}
               >
-                {dbCategories.map((c) => (
+                {(dbCategories.length > 0 ? dbCategories : ["SaaS"]).map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -391,370 +364,242 @@ export default function ProblemRadar({ onNavigate }) {
               </select>
             </div>
 
-            <div>
-              <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
-                Frustration Severity ({formSeverity}/10)
+            <div className="ui-field">
+              <label className="ui-label" htmlFor="radar-severity-range">
+                Frustration Severity ({formSeverity} / 10)
               </label>
               <input
+                id="radar-severity-range"
+                className="ui-range"
                 type="range"
                 min="1"
                 max="10"
                 step="0.5"
                 value={formSeverity}
                 onChange={(e) => setFormSeverity(e.target.value)}
-                style={{ width: "100%", marginTop: 8 }}
               />
             </div>
           </div>
 
-          <div>
-            <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+          <div className="ui-field">
+            <label className="ui-label" htmlFor="radar-quotes-input">
               User Quote / Verbatim Complaint (one per line)
             </label>
             <textarea
+              id="radar-quotes-input"
+              className="ui-textarea"
               rows={2}
               value={formQuotes}
               onChange={(e) => setFormQuotes(e.target.value)}
               placeholder='"We lost $8,000 in subscription renewals because webhooks timed out"'
-              style={{
-                width: "100%",
-                padding: "8px 12px",
-                borderRadius: 8,
-                background: "var(--surface, #0f172a)",
-                border: "1px solid var(--border, #334155)",
-                color: "#fff",
-                fontSize: 13,
-                boxSizing: "border-box",
-              }}
             />
           </div>
 
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
-            <button
-              type="button"
-              onClick={() => setShowAddModal(false)}
-              style={{
-                padding: "8px 16px",
-                background: "transparent",
-                color: "var(--text-muted, #94a3b8)",
-                border: "1px solid var(--border, #334155)",
-                borderRadius: 8,
-                cursor: "pointer",
-                fontSize: 13,
-              }}
-            >
+          <div className="ui-form-actions">
+            <Button variant="ghost" onClick={() => setShowAddModal(false)}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={savingProblem}
-              style={{
-                padding: "8px 20px",
-                background: "#ef4444",
-                color: "#fff",
-                border: "none",
-                borderRadius: 8,
-                fontWeight: 600,
-                cursor: "pointer",
-                fontSize: 13,
-              }}
-            >
+            </Button>
+            <Button type="submit" variant="primary" loading={savingProblem}>
               {savingProblem ? "Saving..." : "Save Pain Point"}
-            </button>
+            </Button>
           </div>
-        </form>
+        </Card>
       )}
 
-      {/* Category Filter Pills */}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        <span style={{ fontSize: 12, color: "var(--text-muted, #94a3b8)", fontWeight: 600, marginRight: 4 }}>
-          Category:
-        </span>
-        {categories.map((cat) => (
-          <button
-            key={cat}
-            onClick={() => handleCategoryChange(cat)}
-            style={{
-              padding: "5px 12px",
-              borderRadius: 20,
-              fontSize: 12,
-              fontWeight: 500,
-              cursor: "pointer",
-              background: selectedCategory === cat ? "#ef4444" : "var(--surface-card, #1e293b)",
-              color: selectedCategory === cat ? "#fff" : "var(--text-muted, #94a3b8)",
-              border: "1px solid var(--border, #334155)",
-            }}
-          >
-            {cat}
-          </button>
-        ))}
-      </div>
+      {/* Filter Bar */}
+      <Card variant="glass" compact className="filter-bar">
+        <div className="filter-row" role="group" aria-label="Filter by category">
+          <span className="filter-label">Category:</span>
+          <div className="filter-pills">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                className="filter-pill"
+                aria-pressed={selectedCategory === cat}
+                onClick={() => handleCategoryChange(cat)}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
 
-      {/* Multi-Source Filter Pills */}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", borderBottom: "1px solid var(--border, #334155)", paddingBottom: 14 }}>
-        <span style={{ fontSize: 12, color: "var(--text-muted, #94a3b8)", fontWeight: 600, marginRight: 4 }}>
-          Source:
-        </span>
-        {sources.map((src) => {
-          const meta = sourceMeta[src]
-          const isSelected = selectedSource === src
-          return (
-            <button
-              key={src}
-              onClick={() => handleSourceChange(src)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 5,
-                padding: "5px 12px",
-                borderRadius: 20,
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-                background: isSelected ? (meta?.color || "var(--accent, #6366f1)") : "var(--surface-card, #1e293b)",
-                color: isSelected ? "#fff" : (meta?.color || "var(--text-muted, #94a3b8)"),
-                border: isSelected ? "none" : "1px solid var(--border, #334155)",
-              }}
-            >
-              {meta?.icon && <span>{meta.icon}</span>}
-              <span>{src}</span>
-            </button>
-          )
-        })}
-      </div>
+        <div className="filter-row filter-row--divided" role="group" aria-label="Filter by source">
+          <span className="filter-label">Source:</span>
+          <div className="filter-pills">
+            {sources.map((src) => {
+              const active = selectedSource === src
+              return (
+                <button
+                  key={src}
+                  type="button"
+                  className="filter-pill"
+                  aria-pressed={active}
+                  onClick={() => handleSourceChange(src)}
+                >
+                  <StatusDot status={active ? "active" : "idle"} />
+                  <span>{src}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </Card>
 
-      {/* Problems Feed */}
-      {loading ? (
-        <div style={{ textAlign: "center", padding: 60, color: "var(--text-muted, #94a3b8)" }}>
-          <RefreshIcon size={28} spinning />
-          <div style={{ marginTop: 12 }}>Scanning Global Problem Radar...</div>
+      {/* Main Content Area: Error -> Loading -> Empty -> Populated */}
+      {error ? (
+        <ErrorState
+          title="Could not load Problem Radar"
+          message={error}
+          onRetry={() => loadProblems()}
+        />
+      ) : loading ? (
+        <div className="signal-list" aria-busy="true" aria-label="Loading pain points">
+          <Skeleton variant="card" lines={4} />
+          <Skeleton variant="card" lines={4} />
+          <Skeleton variant="card" lines={3} />
         </div>
       ) : problems.length === 0 ? (
-        <div
-          style={{
-            textAlign: "center",
-            padding: 60,
-            background: "var(--surface-card, #1e293b)",
-            borderRadius: 12,
-            border: "1px dashed var(--border, #334155)",
-          }}
-        >
-          <RadarIcon size={36} color="#ef4444" />
-          <h3 style={{ margin: "14px 0 6px 0", fontSize: 16 }}>No pain points found for this filter</h3>
-          <p style={{ margin: "0 0 16px 0", color: "var(--text-muted, #94a3b8)", fontSize: 13 }}>
-            Trigger a live scan to pull the latest complaint threads from Reddit & Hacker News.
-          </p>
-          <button
-            onClick={handleScan}
-            style={{
-              padding: "8px 16px",
-              background: "#ef4444",
-              color: "#fff",
-              border: "none",
-              borderRadius: 8,
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            Scan Problem Feeds Now
-          </button>
-        </div>
+        <EmptyState
+          icon={<RadarIcon size={28} />}
+          title="No pain points found for this filter"
+          description="Trigger a live scan to pull the latest complaint threads from Reddit, Hacker News, and developer channels."
+          action={
+            <Button variant="primary" pill loading={scanning} onClick={handleScan}>
+              <RadarIcon size={14} />
+              Scan Problem Feeds Now
+            </Button>
+          }
+        />
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div className="signal-list">
           {problems.map((prob) => {
             const isConverting = convertingId === prob.id
+            const painMeta = getPainSeverityMeta(prob.composite_pain_score)
+            const sevMeter = getMeterTone(prob.severity_score)
+            const freqMeter = getMeterTone(prob.frequency_score)
+            const srcTone = SOURCE_TONE[prob.source] || "neutral"
 
             return (
-              <div
-                key={prob.id}
-                style={{
-                  background: "var(--surface-card, #1e293b)",
-                  border: "1px solid var(--border, #334155)",
-                  borderRadius: 12,
-                  padding: 20,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 14,
-                }}
-              >
-                {/* Header row */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8, flexWrap: "wrap" }}>
-                      <span
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 700,
-                          padding: "2px 8px",
-                          borderRadius: 4,
-                          background: "rgba(239, 68, 68, 0.15)",
-                          color: "#ef4444",
-                        }}
-                      >
-                        {prob.category}
-                      </span>
-
-                      <span
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 600,
-                          padding: "2px 8px",
-                          borderRadius: 4,
-                          background: sourceMeta[prob.source]?.bg || "var(--surface, #0f172a)",
-                          color: sourceMeta[prob.source]?.color || "var(--text-muted, #94a3b8)",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                        }}
-                      >
-                        {sourceMeta[prob.source]?.icon && <span>{sourceMeta[prob.source].icon}</span>}
-                        <span>{prob.source}</span>
-                      </span>
-
+              <Card key={prob.id} variant="glass" interactive className="signal-card">
+                <div className="signal-card__head">
+                  <div className="signal-card__main">
+                    <div className="signal-card__badges">
+                      <Pill tone="indigo">{prob.category}</Pill>
+                      <Pill tone={srcTone}>{prob.source}</Pill>
                       {prob.matched_ideas_count > 0 && (
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 600,
-                            padding: "2px 8px",
-                            borderRadius: 4,
-                            background: "rgba(16, 185, 129, 0.15)",
-                            color: "#10b981",
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 4,
-                          }}
-                        >
-                          <CheckCircleIcon size={12} /> {prob.matched_ideas_count} Idea Match{prob.matched_ideas_count > 1 ? "es" : ""}
-                        </span>
+                        <Pill tone="success">
+                          <CheckCircleIcon size={12} />
+                          {prob.matched_ideas_count} Idea Match{prob.matched_ideas_count > 1 ? "es" : ""}
+                        </Pill>
                       )}
                     </div>
 
-                    <h3 style={{ margin: "0 0 8px 0", fontSize: 17, fontWeight: 700 }}>
-                      {prob.title}
-                    </h3>
-
-                    <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted, #cbd5e1)", lineHeight: 1.5 }}>
-                      {prob.description}
-                    </p>
+                    <h2 className="signal-card__title">{prob.title}</h2>
+                    <p className="signal-card__desc">{prob.description}</p>
                   </div>
 
-                  {/* Pain score badge */}
-                  <div
-                    style={{
-                      background: "var(--surface, #0f172a)",
-                      padding: "10px 14px",
-                      borderRadius: 10,
-                      border: "1px solid var(--border, #334155)",
-                      textAlign: "center",
-                      minWidth: 90,
-                    }}
-                  >
-                    <div style={{ fontSize: 11, color: "var(--text-muted, #94a3b8)", marginBottom: 2 }}>Pain Score</div>
-                    <div style={{ fontSize: 20, fontWeight: 800, color: prob.composite_pain_score >= 80 ? "#ef4444" : "#f59e0b" }}>
+                  <div className="score-badge">
+                    <span className="score-badge__label">Pain Score</span>
+                    <span className={`score-badge__value ${painMeta.valueClass}`}>
                       {prob.composite_pain_score}%
+                    </span>
+                    <Pill tone={painMeta.pillTone}>{painMeta.tier} pain</Pill>
+                  </div>
+                </div>
+
+                {/* Sub-scores with numeric label, rating text, and progress meter */}
+                <div className="score-meter-grid">
+                  <div className="score-meter">
+                    <div className="score-meter__top">
+                      <span className="score-meter__label">Frustration Severity</span>
+                      <span className="score-meter__val">
+                        {prob.severity_score} / 10 · {sevMeter.label}
+                      </span>
                     </div>
+                    <progress
+                      className={`ui-progress ${sevMeter.progressClass}`}
+                      max={10}
+                      value={Number(prob.severity_score) || 0}
+                      aria-label={`Frustration severity ${prob.severity_score} out of 10 (${sevMeter.label})`}
+                    />
+                  </div>
+
+                  <div className="score-meter">
+                    <div className="score-meter__top">
+                      <span className="score-meter__label">Complaint Frequency</span>
+                      <span className="score-meter__val">
+                        {prob.frequency_score} / 10 · {freqMeter.label}
+                      </span>
+                    </div>
+                    <progress
+                      className={`ui-progress ${freqMeter.progressClass}`}
+                      max={10}
+                      value={Number(prob.frequency_score) || 0}
+                      aria-label={`Complaint frequency ${prob.frequency_score} out of 10 (${freqMeter.label})`}
+                    />
+                  </div>
+
+                  <div className="score-meter">
+                    <div className="score-meter__top">
+                      <span className="score-meter__label">Commercial Viability</span>
+                      <span className="score-meter__val">
+                        {prob.commercial_viability} / 10
+                      </span>
+                    </div>
+                    <progress
+                      className="ui-progress ui-progress--success"
+                      max={10}
+                      value={Number(prob.commercial_viability) || 0}
+                      aria-label={`Commercial viability ${prob.commercial_viability} out of 10`}
+                    />
                   </div>
                 </div>
 
-                {/* Sub-scores */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10 }}>
-                  <div style={{ background: "var(--surface, #0f172a)", padding: 8, borderRadius: 6, fontSize: 12 }}>
-                    <div style={{ color: "var(--text-muted, #94a3b8)", fontSize: 11 }}>Frustration Severity</div>
-                    <div style={{ fontWeight: 700, color: "#ef4444" }}>{prob.severity_score} / 10</div>
-                  </div>
-                  <div style={{ background: "var(--surface, #0f172a)", padding: 8, borderRadius: 6, fontSize: 12 }}>
-                    <div style={{ color: "var(--text-muted, #94a3b8)", fontSize: 11 }}>Complaint Frequency</div>
-                    <div style={{ fontWeight: 700, color: "#f59e0b" }}>{prob.frequency_score} / 10</div>
-                  </div>
-                  <div style={{ background: "var(--surface, #0f172a)", padding: 8, borderRadius: 6, fontSize: 12 }}>
-                    <div style={{ color: "var(--text-muted, #94a3b8)", fontSize: 11 }}>Commercial Viability</div>
-                    <div style={{ fontWeight: 700, color: "#10b981" }}>{prob.commercial_viability} / 10</div>
-                  </div>
-                </div>
-
-                {/* User Quotes */}
                 {prob.sentiment_quotes && prob.sentiment_quotes.length > 0 && (
-                  <div
-                    style={{
-                      background: "rgba(15, 23, 42, 0.6)",
-                      borderLeft: "3px solid #ef4444",
-                      padding: "8px 12px",
-                      borderRadius: "0 6px 6px 0",
-                      fontSize: 12,
-                      fontStyle: "italic",
-                      color: "var(--text-muted, #cbd5e1)",
-                    }}
-                  >
+                  <blockquote className="signal-quote">
                     "{prob.sentiment_quotes[0]}"
-                  </div>
+                  </blockquote>
                 )}
 
-                {/* Card footer: Tech Stack & Actions */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginTop: 4 }}>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                    <span style={{ fontSize: 11, color: "var(--text-muted, #94a3b8)" }}>Solvable with:</span>
+                <div className="signal-card__footer">
+                  <div className="signal-card__tags">
+                    <span className="filter-label">Solvable with:</span>
                     {(prob.suggested_tech_stack || []).map((t, idx) => (
-                      <span
-                        key={idx}
-                        style={{
-                          fontSize: 11,
-                          padding: "2px 6px",
-                          borderRadius: 4,
-                          background: "var(--surface, #0f172a)",
-                          color: "#cbd5e1",
-                        }}
-                      >
+                      <Pill key={idx} tone="neutral">
                         {t}
-                      </span>
+                      </Pill>
                     ))}
                   </div>
 
-                  <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                  <div className="signal-card__actions">
                     {prob.source_url && (
                       <a
                         href={prob.source_url}
                         target="_blank"
                         rel="noreferrer"
-                        style={{
-                          fontSize: 12,
-                          color: "var(--text-muted, #94a3b8)",
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 4,
-                          textDecoration: "none",
-                        }}
+                        className="ui-btn ui-btn--ghost ui-btn--sm"
                       >
                         Source <ExternalLinkIcon size={12} />
                       </a>
                     )}
 
-                    <button
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      loading={isConverting}
                       onClick={() => handleConvertToIdea(prob)}
-                      disabled={isConverting}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 6,
-                        padding: "6px 14px",
-                        background: "var(--accent, #6366f1)",
-                        color: "#fff",
-                        border: "none",
-                        borderRadius: 6,
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
                     >
                       <LightbulbIcon size={14} />
                       {isConverting ? "Converting..." : "Turn into Idea"}
-                    </button>
+                    </Button>
                   </div>
                 </div>
-              </div>
+              </Card>
             )
           })}
+
           {totalProblems > PAGE_SIZE && (
             <Pagination
               total={totalProblems}
