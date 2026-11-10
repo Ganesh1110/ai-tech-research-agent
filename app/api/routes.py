@@ -1255,6 +1255,8 @@ def run_agent(request: AgentRunRequest) -> AgentRunResponse:
             objective=request.objective,
             enable_web_search=request.enable_web_search,
             search_engines=engines,
+            search_mode=request.search_mode or "standard",
+            source_focus=request.source_focus or "all",
         )
     except Exception as exc:
         logger.error("Agent run error: %s", exc, exc_info=True)
@@ -1295,6 +1297,54 @@ def search_web_endpoint(
         "engine": engine,
         "count": len(results),
         "results": results,
+    }
+
+
+@router.get("/search/fetch")
+def fetch_web_source(url: str) -> Dict[str, Any]:
+    """Fetch and extract readable content from a public web URL for Perplexity-style source reader."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+    from app.agent.tools import WebTools
+
+    parsed = urlparse(url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(status_code=400, detail="Valid http:// or https:// URL required")
+
+    host = parsed.hostname.lower()
+    if host in ("localhost", "127.0.0.1", "0.0.0.0", "::1") or host.endswith(".local"):
+        raise HTTPException(status_code=403, detail="Private or local URLs are not allowed")
+
+    try:
+        resolved = socket.getaddrinfo(host, None)
+        for item in resolved:
+            ip = ipaddress.ip_address(item[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                raise HTTPException(status_code=403, detail="Target resolves to a non-public IP address")
+    except HTTPException:
+        raise
+    except Exception:
+        pass
+
+    result = WebTools.fetch_webpage(url=url.strip(), max_chars=8000)
+    if not result.success:
+        return {
+            "success": False,
+            "url": url,
+            "title": "",
+            "content": "",
+            "error": result.error or "Failed to extract page content",
+        }
+
+    data = result.data or {}
+    return {
+        "success": True,
+        "url": data.get("url", url),
+        "title": data.get("title", ""),
+        "content": data.get("content", ""),
+        "length": data.get("length", 0),
+        "status_code": data.get("status_code", 200),
     }
 
 

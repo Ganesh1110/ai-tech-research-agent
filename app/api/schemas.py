@@ -17,8 +17,10 @@ class AgentRunRequest(BaseModel):
     objective: str = Field(..., description="Research objective")
     enable_web_search: bool = Field(True, description="Enable live web research via Google & Bing")
     search_engine: Optional[str] = Field("all", description="Search engine to use: all, google, or bing")
+    search_mode: Optional[str] = Field("standard", description="Perplexity mode: standard, pro, deep, or internal")
+    source_focus: Optional[str] = Field("all", description="Source focus: all, academic, code, government, or internal")
     provider: Optional[str] = Field(None, description="Provider override: 'local', 'hosted', or 'custom'")
-    model: Optional[str] = Field(None, description="Model override (e.g. gemma-4-12b-it or llama3.1:8b)")
+    model: Optional[str] = Field(None, description="Model override (e.g. qwen2.5:14b or llama3.1:8b)")
     base_url: Optional[str] = Field(None, description="Ollama endpoint override")
 
 

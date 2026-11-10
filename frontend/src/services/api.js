@@ -171,6 +171,8 @@ export async function runAgent(objective, options = {}) {
       objective: payload.objective,
       enable_web_search: payload.enableWebSearch !== undefined ? payload.enableWebSearch : (payload.enable_web_search !== undefined ? payload.enable_web_search : true),
       search_engine: payload.searchEngine || payload.search_engine || "all",
+      search_mode: payload.searchMode || payload.search_mode || "standard",
+      source_focus: payload.sourceFocus || payload.source_focus || "all",
       provider: payload.provider,
       model: payload.model,
       base_url: payload.baseUrl || payload.base_url,
@@ -207,6 +209,10 @@ export async function runOrchestrate({ objective, specialists, parallel, enableW
 
 export async function searchWeb({ query, engine = "all", limit = 6 }) {
   return apiFetch(`/search/web?query=${encodeURIComponent(query)}&engine=${engine}&limit=${limit}`)
+}
+
+export async function fetchWebSourceContent(url) {
+  return apiFetch(`/search/fetch?url=${encodeURIComponent(url)}`)
 }
 
 // Knowledge Base

@@ -1,7 +1,32 @@
 import React, { useState } from "react"
-import { CopyIcon, CheckCircleIcon, ExternalLinkIcon } from "./Icons"
+import { CopyIcon, CheckCircleIcon, ExternalLinkIcon, GlobeIcon, ShieldCheckIcon } from "./Icons"
 
-export function FormattedMessage({ content, isUser = false, onFollowUp, sources = [] }) {
+function getShortDomain(url, domainHint, fallbackSource) {
+  let host = domainHint || ""
+  if (!host && url) {
+    try {
+      host = new URL(url).hostname.replace(/^www\./, "")
+    } catch (_) {
+      host = ""
+    }
+  }
+  if (!host) return fallbackSource || "web"
+  // Keep concise domain label like Perplexity (e.g., "ibm.com" -> "ibm", "ai.meta.com" -> "ai.meta")
+  const parts = host.split(".")
+  if (parts.length >= 2 && ["com", "org", "io", "ai", "dev", "net", "edu", "gov"].includes(parts[parts.length - 1])) {
+    return parts.slice(0, -1).join(".")
+  }
+  return host
+}
+
+export function FormattedMessage({
+  content,
+  isUser = false,
+  onFollowUp,
+  sources = [],
+  onSelectSource,
+  onOpenSourcesDrawer,
+}) {
   const [copied, setCopied] = useState(false)
   const [expandedSources, setExpandedSources] = useState(false)
 
@@ -52,10 +77,7 @@ export function FormattedMessage({ content, isUser = false, onFollowUp, sources 
     }
   }
 
-  // Parse lines for markdown formatting
-  const lines = mainText.split("\n")
-
-  // Parse sources section into clean cards
+  // Parse sources section into structured objects if not provided by API
   const sourceLines = sourcesText ? sourcesText.split("\n").filter((l) => l.trim()) : []
   const parsedSources = []
   let currentSource = null
@@ -64,13 +86,22 @@ export function FormattedMessage({ content, isUser = false, onFollowUp, sources 
     const trimmed = sLine.trim()
     if (trimmed.startsWith("- **[") || trimmed.startsWith("[") || /^\d+\./.test(trimmed)) {
       if (currentSource) parsedSources.push(currentSource)
-      currentSource = { title: trimmed, url: "" }
+      const cleanedTitle = trimmed
+        .replace(/^-\s*\*\*\[?\d+\]?\s*/, "")
+        .replace(/\*\*$/, "")
+        .trim()
+      currentSource = { title: cleanedTitle || trimmed, url: "", source: "Web Search" }
     } else if (trimmed.startsWith("http") || trimmed.startsWith("<http")) {
       if (currentSource) {
         currentSource.url = trimmed.replace(/[<>]/g, "")
+        try {
+          const host = new URL(currentSource.url).hostname.replace(/^www\./, "")
+          currentSource.domain = host
+          currentSource.favicon = `https://www.google.com/s2/favicons?domain=${host}&sz=64`
+        } catch (_) {}
       }
     } else if (currentSource && !currentSource.title.includes(trimmed)) {
-      currentSource.title += ` • ${trimmed}`
+      currentSource.snippet = currentSource.snippet ? `${currentSource.snippet} ${trimmed}` : trimmed
     }
   }
   if (currentSource) parsedSources.push(currentSource)
@@ -89,10 +120,8 @@ export function FormattedMessage({ content, isUser = false, onFollowUp, sources 
     if (!text) return text
 
     const parts = []
-    let remaining = text
-
-    // Regex for inline code `code`, **bold**, citations [1], or URLs
-    const regex = /(\*\*[^*]+\*\*|`[^`]+`|\[\d+\]|<https?:\/\/[^>]+>|https?:\/\/[^\s]+)/g
+    // Regex for **bold**, `code`, grouped or single citations [1] or [1][2], or URLs
+    const regex = /(\*\*[^*]+\*\*|`[^`]+`|(?:\[\d+\])+(?:\s*(?:\[\d+\]))*|<https?:\/\/[^>]+>|https?:\/\/[^\s]+)/g
     let match
     let lastIndex = 0
 
@@ -106,7 +135,7 @@ export function FormattedMessage({ content, isUser = false, onFollowUp, sources 
       if (matchText.startsWith("**") && matchText.endsWith("**")) {
         parts.push(
           <strong key={match.index} style={{ color: "#ffffff", fontWeight: 700 }}>
-            {matchText.slice(2, -2)}
+            {renderInlineElements(matchText.slice(2, -2))}
           </strong>
         )
       } else if (matchText.startsWith("`") && matchText.endsWith("`")) {
@@ -125,48 +154,74 @@ export function FormattedMessage({ content, isUser = false, onFollowUp, sources 
             {matchText.slice(1, -1)}
           </code>
         )
-      } else if (/^\[\d+\]$/.test(matchText)) {
-        // Perplexity & Gemini inline superscript citation pill [1]
-        const num = parseInt(matchText.slice(1, -1))
-        const matchedSrc = activeSources[num - 1]
+      } else if (/^(\[\d+\]\s*)+$/.test(matchText)) {
+        // Perplexity-style inline domain pill e.g. [ibm +1]
+        const nums = [...matchText.matchAll(/\[(\d+)\]/g)].map((m) => parseInt(m[1], 10))
+        const firstNum = nums[0]
+        const matchedSrc = activeSources[firstNum - 1]
+        const shortDomain = matchedSrc
+          ? getShortDomain(matchedSrc.url, matchedSrc.domain, matchedSrc.source)
+          : `source ${firstNum}`
+        const extraCount = nums.length > 1 ? ` +${nums.length - 1}` : ""
+        const pillLabel = `${shortDomain}${extraCount}`
         const targetUrl = matchedSrc?.url || ""
-        const targetTitle = matchedSrc?.title || `Source ${num}`
-        const targetDomain = matchedSrc?.domain || ""
+        const targetTitle = matchedSrc?.title || `Source ${firstNum}`
 
         parts.push(
-          <span
+          <button
             key={match.index}
+            type="button"
             onClick={(e) => {
               e.stopPropagation()
-              if (targetUrl) window.open(targetUrl, "_blank", "noopener,noreferrer")
+              if (onSelectSource && matchedSrc) {
+                onSelectSource(matchedSrc, firstNum - 1)
+              } else if (onOpenSourcesDrawer && activeSources.length > 0) {
+                onOpenSourcesDrawer(activeSources, matchedSrc || activeSources[0])
+              } else if (targetUrl) {
+                window.open(targetUrl, "_blank", "noopener,noreferrer")
+              }
             }}
-            title={targetUrl ? `${targetTitle}\n${targetDomain || targetUrl}` : `Citation [${num}]`}
+            title={`${targetTitle}${matchedSrc?.domain ? ` (${matchedSrc.domain})` : ""}\nClick to inspect source data`}
             style={{
               display: "inline-flex",
               alignItems: "center",
-              justifyContent: "center",
-              fontSize: "0.72rem",
-              fontWeight: 700,
-              color: "#38bdf8",
-              background: "rgba(56, 189, 248, 0.16)",
-              border: "1px solid rgba(56, 189, 248, 0.4)",
-              borderRadius: 6,
-              padding: "0 5px",
-              margin: "0 2px",
-              cursor: targetUrl ? "pointer" : "default",
-              verticalAlign: "super",
-              lineHeight: "14px",
+              gap: 4,
+              fontSize: "11px",
+              fontWeight: 600,
+              color: "#cbd5e1",
+              background: "rgba(148, 163, 184, 0.14)",
+              border: "1px solid rgba(148, 163, 184, 0.25)",
+              borderRadius: 999,
+              padding: "1px 7px",
+              margin: "0 3px",
+              cursor: matchedSrc || targetUrl ? "pointer" : "default",
+              verticalAlign: "middle",
+              lineHeight: "16px",
               transition: "all 0.15s ease",
             }}
             onMouseEnter={(e) => {
-              if (targetUrl) e.currentTarget.style.background = "rgba(56, 189, 248, 0.3)"
+              e.currentTarget.style.background = "rgba(56, 189, 248, 0.22)"
+              e.currentTarget.style.borderColor = "rgba(56, 189, 248, 0.5)"
+              e.currentTarget.style.color = "#ffffff"
             }}
             onMouseLeave={(e) => {
-              if (targetUrl) e.currentTarget.style.background = "rgba(56, 189, 248, 0.16)"
+              e.currentTarget.style.background = "rgba(148, 163, 184, 0.14)"
+              e.currentTarget.style.borderColor = "rgba(148, 163, 184, 0.25)"
+              e.currentTarget.style.color = "#cbd5e1"
             }}
           >
-            {num}
-          </span>
+            {matchedSrc?.favicon ? (
+              <img
+                src={matchedSrc.favicon}
+                alt=""
+                style={{ width: 11, height: 11, borderRadius: 2 }}
+                onError={(e) => { e.target.style.display = "none" }}
+              />
+            ) : (
+              <ShieldCheckIcon size={11} color="#38bdf8" />
+            )}
+            <span>{pillLabel}</span>
+          </button>
         )
       } else if (matchText.startsWith("<http") || matchText.startsWith("http")) {
         const cleanUrl = matchText.replace(/[<>]/g, "")
@@ -185,7 +240,7 @@ export function FormattedMessage({ content, isUser = false, onFollowUp, sources 
               fontSize: 12,
             }}
           >
-            {cleanUrl.length > 40 ? cleanUrl.substring(0, 37) + "..." : cleanUrl}
+            {cleanUrl.length > 42 ? cleanUrl.substring(0, 39) + "..." : cleanUrl}
             <ExternalLinkIcon size={11} />
           </a>
         )
@@ -201,28 +256,157 @@ export function FormattedMessage({ content, isUser = false, onFollowUp, sources 
     return parts.length > 0 ? parts : text
   }
 
+  // Parse blocks including Markdown tables, code blocks, and regular lines
+  const renderContentBlocks = () => {
+    const rawLines = mainText.split("\n")
+    const blocks = []
+    let i = 0
+
+    while (i < rawLines.length) {
+      const line = rawLines[i]
+      const trimmed = line.trim()
+
+      // Code block
+      if (trimmed.startsWith("```")) {
+        const lang = trimmed.slice(3).trim()
+        const codeLines = []
+        i++
+        while (i < rawLines.length && !rawLines[i].trim().startsWith("```")) {
+          codeLines.push(rawLines[i])
+          i++
+        }
+        blocks.push(
+          <pre
+            key={`code-${i}`}
+            style={{
+              background: "rgba(9, 13, 24, 0.9)",
+              border: "1px solid rgba(255, 255, 255, 0.1)",
+              borderRadius: 8,
+              padding: "12px 14px",
+              overflowX: "auto",
+              fontSize: 12,
+              fontFamily: "monospace",
+              color: "#e2e8f0",
+              margin: "8px 0",
+            }}
+          >
+            {lang && (
+              <div style={{ fontSize: 10, color: "#64748b", marginBottom: 6, textTransform: "uppercase", fontWeight: 700 }}>
+                {lang}
+              </div>
+            )}
+            <code>{codeLines.join("\n")}</code>
+          </pre>
+        )
+        i++
+        continue
+      }
+
+      // Markdown table block detection
+      if (
+        trimmed.startsWith("|") &&
+        i + 1 < rawLines.length &&
+        /^\|?[\s:-]+\|/.test(rawLines[i + 1].trim())
+      ) {
+        const parseRow = (r) =>
+          r
+            .trim()
+            .replace(/^\|/, "")
+            .replace(/\|$/, "")
+            .split("|")
+            .map((cell) => cell.trim())
+
+        const headers = parseRow(trimmed)
+        i += 2 // Skip header + separator
+        const rows = []
+        while (i < rawLines.length && rawLines[i].trim().startsWith("|")) {
+          rows.push(parseRow(rawLines[i]))
+          i++
+        }
+
+        blocks.push(
+          <div
+            key={`table-${i}`}
+            style={{
+              overflowX: "auto",
+              margin: "10px 0",
+              borderRadius: 10,
+              border: "1px solid rgba(255, 255, 255, 0.1)",
+              background: "rgba(15, 23, 42, 0.65)",
+            }}
+          >
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <thead>
+                <tr style={{ background: "rgba(30, 41, 59, 0.7)", borderBottom: "1px solid rgba(255, 255, 255, 0.12)" }}>
+                  {headers.map((h, hIdx) => (
+                    <th
+                      key={hIdx}
+                      style={{
+                        padding: "10px 12px",
+                        textAlign: "left",
+                        fontWeight: 700,
+                        color: "#f8fafc",
+                        fontSize: 12.5,
+                      }}
+                    >
+                      {renderInlineElements(h)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row, rIdx) => (
+                  <tr
+                    key={rIdx}
+                    style={{
+                      borderBottom: rIdx < rows.length - 1 ? "1px solid rgba(255, 255, 255, 0.06)" : "none",
+                    }}
+                  >
+                    {row.map((cell, cIdx) => (
+                      <td
+                        key={cIdx}
+                        style={{
+                          padding: "10px 12px",
+                          color: cIdx === 0 ? "#e2e8f0" : "#cbd5e1",
+                          fontWeight: cIdx === 0 ? 600 : 400,
+                          verticalAlign: "top",
+                          lineHeight: 1.5,
+                        }}
+                      >
+                        {renderInlineElements(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+        continue
+      }
+
+      blocks.push(renderFormattedLine(line, i))
+      i++
+    }
+
+    return blocks
+  }
+
   const renderFormattedLine = (line, idx) => {
     const trimmed = line.trim()
 
-    // Empty line
     if (!trimmed) {
-      return <div key={idx} style={{ height: 8 }} />
+      return <div key={idx} style={{ height: 7 }} />
     }
 
-    // Code block demarcation
-    if (trimmed.startsWith("```")) {
-      return null // handled in block parsing if needed
-    }
-
-    // Header 1
     if (trimmed.startsWith("# ")) {
       return (
         <h1
           key={idx}
           style={{
-            fontSize: 20,
+            fontSize: 19,
             fontWeight: 800,
-            margin: "14px 0 8px 0",
+            margin: "12px 0 8px 0",
             color: "#ffffff",
             display: "flex",
             alignItems: "center",
@@ -231,32 +415,30 @@ export function FormattedMessage({ content, isUser = false, onFollowUp, sources 
             paddingBottom: 6,
           }}
         >
-          {trimmed.replace("# ", "")}
+          {renderInlineElements(trimmed.replace("# ", ""))}
         </h1>
       )
     }
 
-    // Header 2
     if (trimmed.startsWith("## ")) {
       return (
         <h2
           key={idx}
           style={{
-            fontSize: 16,
+            fontSize: 15.5,
             fontWeight: 700,
-            margin: "16px 0 8px 0",
+            margin: "14px 0 6px 0",
             color: "#38bdf8",
             display: "flex",
             alignItems: "center",
             gap: 6,
           }}
         >
-          {trimmed.replace("## ", "")}
+          {renderInlineElements(trimmed.replace("## ", ""))}
         </h2>
       )
     }
 
-    // Header 3
     if (trimmed.startsWith("### ")) {
       return (
         <h3
@@ -268,12 +450,11 @@ export function FormattedMessage({ content, isUser = false, onFollowUp, sources 
             color: "#a78bfa",
           }}
         >
-          {trimmed.replace("### ", "")}
+          {renderInlineElements(trimmed.replace("### ", ""))}
         </h3>
       )
     }
 
-    // Blockquote
     if (trimmed.startsWith("> ")) {
       return (
         <div
@@ -288,12 +469,11 @@ export function FormattedMessage({ content, isUser = false, onFollowUp, sources 
             margin: "6px 0",
           }}
         >
-          {parseInlineFormatting(trimmed.replace("> ", ""))}
+          {renderInlineElements(trimmed.replace("> ", ""))}
         </div>
       )
     }
 
-    // Bullet points
     if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
       const text = trimmed.substring(2)
       return (
@@ -307,15 +487,14 @@ export function FormattedMessage({ content, isUser = false, onFollowUp, sources 
             paddingLeft: 4,
           }}
         >
-          <span style={{ color: "#38bdf8", fontSize: 16, lineHeight: "18px" }}>•</span>
-          <span style={{ flex: 1, fontSize: 13.5, lineHeight: 1.5 }}>
-            {parseInlineFormatting(text)}
+          <span style={{ color: "#38bdf8", fontSize: 15, lineHeight: "20px" }}>•</span>
+          <span style={{ flex: 1, fontSize: 13.5, lineHeight: 1.55 }}>
+            {renderInlineElements(text)}
           </span>
         </div>
       )
     }
 
-    // Numbered lists
     if (/^\d+\.\s/.test(trimmed)) {
       const match = trimmed.match(/^(\d+\.)\s(.*)/)
       return (
@@ -335,282 +514,219 @@ export function FormattedMessage({ content, isUser = false, onFollowUp, sources 
               fontWeight: 700,
               fontSize: 12,
               minWidth: 20,
-              lineHeight: "20px",
+              lineHeight: "21px",
             }}
           >
             {match[1]}
           </span>
-          <span style={{ flex: 1, fontSize: 13.5, lineHeight: 1.5 }}>
-            {parseInlineFormatting(match[2])}
+          <span style={{ flex: 1, fontSize: 13.5, lineHeight: 1.55 }}>
+            {renderInlineElements(match[2])}
           </span>
         </div>
       )
     }
 
-    // Standard paragraph line
     return (
       <div key={idx} style={{ margin: "2px 0", fontSize: 13.5, lineHeight: 1.6 }}>
-        {parseInlineFormatting(line)}
+        {renderInlineElements(line)}
       </div>
     )
   }
 
-  // Parse inline bold, inline code, and URLs
-  function parseInlineFormatting(text) {
-    if (!text) return ""
-
-    // Handle code blocks or inline code
-    const parts = []
-    let remaining = text
-
-    // Regex for inline code `code` or **bold**
-    const regex = /(\*\*[^*]+\*\*|`[^`]+`|<https?:\/\/[^>]+>|https?:\/\/[^\s]+)/g
-    let match
-    let lastIndex = 0
-
-    while ((match = regex.exec(text)) !== null) {
-      if (match.index > lastIndex) {
-        parts.push(text.substring(lastIndex, match.index))
-      }
-
-      const matchText = match[0]
-
-      if (matchText.startsWith("**") && matchText.endsWith("**")) {
-        parts.push(
-          <strong key={match.index} style={{ color: "#ffffff", fontWeight: 700 }}>
-            {matchText.slice(2, -2)}
-          </strong>
-        )
-      } else if (matchText.startsWith("`") && matchText.endsWith("`")) {
-        parts.push(
-          <code
-            key={match.index}
-            style={{
-              background: "rgba(255, 255, 255, 0.08)",
-              padding: "1px 5px",
-              borderRadius: 4,
-              fontFamily: "monospace",
-              color: "#38bdf8",
-              fontSize: 12,
-            }}
-          >
-            {matchText.slice(1, -1)}
-          </code>
-        )
-      } else if (matchText.startsWith("<http") || matchText.startsWith("http")) {
-        const cleanUrl = matchText.replace(/[<>]/g, "")
-        parts.push(
-          <a
-            key={match.index}
-            href={cleanUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              color: "#38bdf8",
-              textDecoration: "underline",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 3,
-              fontSize: 12,
-            }}
-          >
-            {cleanUrl.length > 40 ? cleanUrl.substring(0, 37) + "..." : cleanUrl}
-            <ExternalLinkIcon size={11} />
-          </a>
-        )
-      }
-
-      lastIndex = regex.lastIndex
-    }
-
-    if (lastIndex < text.length) {
-      parts.push(text.substring(lastIndex))
-    }
-
-    return parts.length > 0 ? parts : text
-  }
-
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}>
-      {/* Top Action Bar */}
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, marginBottom: -4 }}>
-        <button
-          onClick={handleCopy}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 4,
-            padding: "3px 8px",
-            background: "rgba(255, 255, 255, 0.05)",
-            border: "1px solid rgba(255, 255, 255, 0.1)",
-            borderRadius: 6,
-            fontSize: 11,
-            color: copied ? "#10b981" : "var(--text-muted, #94a3b8)",
-            cursor: "pointer",
-            transition: "all 0.15s ease",
-          }}
-        >
-          {copied ? <CheckCircleIcon size={12} color="#10b981" /> : <CopyIcon size={12} />}
-          <span>{copied ? "Copied" : "Copy Report"}</span>
-        </button>
-      </div>
+      {/* Main Formatted Answer Content */}
+      <div>{renderContentBlocks()}</div>
 
-      {/* Main Text Content */}
-      <div>{lines.map((l, i) => renderFormattedLine(l, i))}</div>
-
-      {/* Collapsible Sources Drawer */}
-      {parsedSources.length > 0 && (
-        <div
-          style={{
-            marginTop: 14,
-            borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-            paddingTop: 12,
-          }}
-        >
+      {/* Perplexity Bottom Action Bar & Sources Pill */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 10,
+          marginTop: 6,
+          paddingTop: 10,
+          borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <button
             type="button"
-            onClick={() => setExpandedSources(!expandedSources)}
+            onClick={handleCopy}
             style={{
-              display: "flex",
+              display: "inline-flex",
               alignItems: "center",
-              justifyContent: "space-between",
-              width: "100%",
-              padding: "8px 12px",
-              background: "rgba(30, 41, 59, 0.5)",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              borderRadius: 8,
+              gap: 5,
+              padding: "5px 10px",
+              background: "rgba(255, 255, 255, 0.04)",
+              border: "1px solid rgba(255, 255, 255, 0.1)",
+              borderRadius: 999,
+              fontSize: 11.5,
+              color: copied ? "#10b981" : "var(--text-muted, #94a3b8)",
               cursor: "pointer",
-              color: "#38bdf8",
-              fontSize: 12,
-              fontWeight: 600,
+              transition: "all 0.15s ease",
             }}
           >
-            <span>🌐 Live Web & Technical Citations ({parsedSources.length} Sources Verified)</span>
-            <span>{expandedSources ? "▲ Hide" : "▼ Show"}</span>
+            {copied ? <CheckCircleIcon size={13} color="#10b981" /> : <CopyIcon size={13} />}
+            <span>{copied ? "Copied" : "Copy"}</span>
           </button>
 
-          {expandedSources && (
-            <div
+          {activeSources.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenSourcesDrawer) {
+                  onOpenSourcesDrawer(activeSources, null)
+                } else {
+                  setExpandedSources(!expandedSources)
+                }
+              }}
               style={{
-                display: "grid",
-                gridTemplateColumns: "1fr",
-                gap: 6,
-                marginTop: 8,
-                maxHeight: 280,
-                overflowY: "auto",
-                padding: "4px",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 7,
+                padding: "4px 12px 4px 8px",
+                background: "rgba(30, 41, 59, 0.7)",
+                border: "1px solid rgba(56, 189, 248, 0.25)",
+                borderRadius: 999,
+                fontSize: 12,
+                fontWeight: 600,
+                color: "#e2e8f0",
+                cursor: "pointer",
+                transition: "all 0.15s ease",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "rgba(56, 189, 248, 0.15)"
+                e.currentTarget.style.borderColor = "rgba(56, 189, 248, 0.5)"
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "rgba(30, 41, 59, 0.7)"
+                e.currentTarget.style.borderColor = "rgba(56, 189, 248, 0.25)"
               }}
             >
-              {parsedSources.map((src, i) => {
-                const titleLower = src.title.toLowerCase()
-                const isGoogle = titleLower.includes("google")
-                const isBing = titleLower.includes("bing")
-                const isArxiv = src.url.includes("arxiv.org") || titleLower.includes("arxiv")
-                const isGithub = src.url.includes("github.com") || titleLower.includes("github")
-
-                return (
-                  <div
-                    key={i}
+              <div style={{ display: "flex", alignItems: "center" }}>
+                {activeSources.slice(0, 3).map((s, sIdx) => (
+                  <span
+                    key={sIdx}
                     style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 10,
-                      padding: "8px 12px",
+                      width: 16,
+                      height: 16,
+                      borderRadius: "50%",
                       background: "#0f172a",
-                      border: "1px solid rgba(255, 255, 255, 0.06)",
-                      borderRadius: 6,
-                      fontSize: 12,
+                      border: "1px solid rgba(255,255,255,0.2)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      marginLeft: sIdx > 0 ? -5 : 0,
+                      overflow: "hidden",
                     }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
-                      {isGoogle && (
-                        <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(66, 133, 244, 0.18)", color: "#60a5fa", fontWeight: 700, border: "1px solid rgba(66, 133, 244, 0.3)" }}>
-                          Google
-                        </span>
-                      )}
-                      {isBing && (
-                        <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(13, 148, 136, 0.18)", color: "#2dd4bf", fontWeight: 700, border: "1px solid rgba(13, 148, 136, 0.3)" }}>
-                          Bing
-                        </span>
-                      )}
-                      {isGithub && !isGoogle && !isBing && (
-                        <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(255, 255, 255, 0.1)", color: "#e2e8f0", fontWeight: 700, border: "1px solid rgba(255, 255, 255, 0.2)" }}>
-                          GitHub
-                        </span>
-                      )}
-                      {isArxiv && !isGoogle && !isBing && (
-                        <span style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(168, 85, 247, 0.18)", color: "#c084fc", fontWeight: 700, border: "1px solid rgba(168, 85, 247, 0.3)" }}>
-                          ArXiv
-                        </span>
-                      )}
-                      <span style={{ color: "#f8fafc", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {src.title}
-                      </span>
-                    </div>
-
-                    {src.url && (
-                      <a
-                        href={src.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          color: "#38bdf8",
-                          textDecoration: "none",
-                          fontSize: 11,
-                          fontWeight: 600,
-                          flexShrink: 0,
-                          background: "rgba(56, 189, 248, 0.08)",
-                          padding: "3px 8px",
-                          borderRadius: 4,
-                          border: "1px solid rgba(56, 189, 248, 0.2)",
-                        }}
-                      >
-                        <span>
-                          {isArxiv ? "Read Paper" : isGithub ? "View Repo" : "Visit Source"}
-                        </span>
-                        <ExternalLinkIcon size={12} />
-                      </a>
+                    {s.favicon ? (
+                      <img
+                        src={s.favicon}
+                        alt=""
+                        style={{ width: 12, height: 12, borderRadius: "50%" }}
+                        onError={(e) => { e.target.style.display = "none" }}
+                      />
+                    ) : (
+                      <GlobeIcon size={10} color="#38bdf8" />
                     )}
-                  </div>
-                )
-              })}
-            </div>
+                  </span>
+                ))}
+              </div>
+              <span>{activeSources.length} {activeSources.length === 1 ? "source" : "sources"}</span>
+            </button>
           )}
+        </div>
+      </div>
+
+      {/* Inline fallback collapsible sources (if no side drawer callback) */}
+      {!onOpenSourcesDrawer && expandedSources && activeSources.length > 0 && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr",
+            gap: 6,
+            marginTop: 4,
+            maxHeight: 280,
+            overflowY: "auto",
+            padding: 4,
+          }}
+        >
+          {activeSources.map((src, i) => (
+            <div
+              key={i}
+              onClick={() => onSelectSource && onSelectSource(src, i)}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 10,
+                padding: "8px 12px",
+                background: "#0f172a",
+                border: "1px solid rgba(255, 255, 255, 0.08)",
+                borderRadius: 8,
+                fontSize: 12,
+                cursor: "pointer",
+              }}
+            >
+              <span style={{ color: "#f8fafc", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                [{i + 1}] {src.title}
+              </span>
+              {src.url && (
+                <a
+                  href={src.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  style={{ color: "#38bdf8", fontSize: 11, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
+                >
+                  Open <ExternalLinkIcon size={11} />
+                </a>
+              )}
+            </div>
+          ))}
         </div>
       )}
 
-      {/* Perplexity / Gemini Style Related Questions */}
+      {/* Perplexity Style Related Questions with ↳ arrow */}
       {followUpLines.length > 0 && onFollowUp && (
-        <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid rgba(255, 255, 255, 0.08)" }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted, #94a3b8)", marginBottom: 6 }}>
-            Related Research Questions:
+        <div style={{ marginTop: 8, paddingTop: 10, borderTop: "1px solid rgba(255, 255, 255, 0.08)" }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted, #94a3b8)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 6 }}>
+            Related
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column" }}>
             {followUpLines.slice(0, 3).map((item, idx) => (
               <button
                 key={idx}
                 type="button"
                 onClick={() => onFollowUp(item)}
                 style={{
-                  padding: "4px 10px",
-                  borderRadius: 6,
-                  background: "rgba(30, 41, 59, 0.6)",
-                  border: "1px solid rgba(56, 189, 248, 0.25)",
-                  color: "#38bdf8",
-                  fontSize: 11,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  padding: "9px 6px",
+                  background: "transparent",
+                  border: "none",
+                  borderBottom: idx < Math.min(followUpLines.length, 3) - 1 ? "1px solid rgba(255, 255, 255, 0.06)" : "none",
+                  color: "#cbd5e1",
+                  fontSize: 13,
                   fontWeight: 500,
                   cursor: "pointer",
                   textAlign: "left",
-                  transition: "all 0.15s ease",
+                  transition: "color 0.15s ease",
                 }}
-                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(56, 189, 248, 0.18)" }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(30, 41, 59, 0.6)" }}
+                onMouseEnter={(e) => { e.currentTarget.style.color = "#38bdf8" }}
+                onMouseLeave={(e) => { e.currentTarget.style.color = "#cbd5e1" }}
               >
-                + {item}
+                <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ color: "#38bdf8", fontWeight: 700 }}>↳</span>
+                  <span>{item}</span>
+                </span>
+                <span style={{ color: "#64748b", fontSize: 14 }}>+</span>
               </button>
             ))}
           </div>

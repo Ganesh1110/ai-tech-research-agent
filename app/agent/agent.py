@@ -49,7 +49,7 @@ PREVIOUS STEPS: {previous_steps}
 
 Based on the current context and findings, decide what to do next:
 
-1. If you have enough information to answer the objective, return a final answer. Make sure to cite specific findings and live web discoveries from Google and Bing when relevant.
+1. If you have enough information to answer the objective, return a final answer. Cite claims inline using numbered references like [1], [2] matching the Numbered Sources in CURRENT CONTEXT. Use markdown headings, bullet lists, and markdown comparison tables where helpful.
 2. If you need more information or need to look up documentation or benchmarks on the web, call one or more tools (e.g. search_google, search_bing, search_web, search_by_keyword).
 3. If a tool failed, try a different approach or search engine.
 
@@ -427,6 +427,8 @@ class AutonomousAgent:
         enable_web_search: Optional[bool] = None,
         search_engines: Optional[List[str]] = None,
         deadline: Optional[float] = None,
+        search_mode: str = "standard",
+        source_focus: str = "all",
     ) -> AgentResult:
 
         deadline = deadline or new_deadline(DEFAULT_EXECUTION_BUDGET_SECONDS)
@@ -469,13 +471,67 @@ class AutonomousAgent:
             )
 
         search_queries: List[str] = []
-        search_activity: List[Dict[str, Any]] = []
+        search_activity: List[Dict[str, Any]] = [
+            {
+                "step": "understand",
+                "title": f"Understood intent ({search_mode} mode, focus: {source_focus}): \"{objective[:55]}\"",
+                "status": "completed",
+            }
+        ]
 
-        # Pre-seed research memory with live Google and Bing search results if web search is enabled
+        # Pre-seed research memory with live Google/Bing and/or Internal KB search results
         use_web_search = self.enable_web_search if enable_web_search is None else enable_web_search
         engines_to_use = search_engines or self.search_engines or ["google", "bing"]
+        mode_key = (search_mode or "standard").lower()
+        focus_key = (source_focus or "all").lower()
 
-        if use_web_search:
+        if mode_key == "pro":
+            web_limit, read_pages = 10, 5
+        elif mode_key == "deep":
+            web_limit, read_pages = 12, 6
+        else:
+            web_limit, read_pages = 6, 2
+
+        if mode_key == "internal" or focus_key == "internal":
+            try:
+                from app.knowledge_base.store import KnowledgeBaseStore
+                from app.knowledge_base.embeddings import OllamaEmbeddingProvider
+                from app.knowledge_base.retrieval import HybridRetriever
+
+                store = KnowledgeBaseStore()
+                embedder = OllamaEmbeddingProvider()
+                q_emb = embedder.embed(objective)
+                retriever = HybridRetriever(store)
+                kb_hits = retriever.retrieve(query=objective, query_embedding=q_emb, top_k=5)
+                if kb_hits:
+                    kb_sources = []
+                    for idx, hit in enumerate(kb_hits):
+                        kb_sources.append({
+                            "id": f"kb-{hit.get('chunk_id', idx)}",
+                            "title": hit.get("document_title") or hit.get("title") or "Internal Knowledge Document",
+                            "url": hit.get("source_url") or f"kb://document/{hit.get('document_id', idx)}",
+                            "domain": "internal.kb",
+                            "source": "Internal KB",
+                            "source_label": "Internal KB",
+                            "snippet": (hit.get("content") or "")[:240],
+                            "content": hit.get("content") or "",
+                            "relevance_score": int(round(float(hit.get("score", 0.85)) * 100)) if float(hit.get("score", 0)) <= 1.0 else 90,
+                        })
+                    memory.add_finding({
+                        "tool": "internal_kb",
+                        "data": kb_sources,
+                        "timestamp": datetime.now().isoformat(),
+                    })
+                    search_activity.append({
+                        "step": "search",
+                        "title": f"Retrieved {len(kb_sources)} sections from Internal Knowledge Base",
+                        "status": "completed",
+                        "count": len(kb_sources),
+                    })
+            except Exception as kb_err:
+                logger.debug("Internal KB retrieval skipped: %s", kb_err)
+
+        if use_web_search and focus_key != "internal":
             try:
                 remaining_seconds(deadline)
                 from app.services.search_engine import SEARCH_ENGINE_SERVICE
@@ -484,7 +540,7 @@ class AutonomousAgent:
                 search_activity.append(
                     {
                         "step": "search",
-                        "title": f"Searched {', '.join(e.capitalize() for e in engines_to_use)}: \"{objective[:60]}\"",
+                        "title": f"Searched {', '.join(e.capitalize() for e in engines_to_use)} ({focus_key}): \"{objective[:55]}\"",
                         "status": "completed",
                         "count": 0,
                     }
@@ -494,7 +550,9 @@ class AutonomousAgent:
                     SEARCH_ENGINE_SERVICE.search_web,
                     query=objective,
                     engines=engines_to_use,
-                    limit=6,
+                    limit=web_limit,
+                    focus=focus_key,
+                    read_pages=read_pages,
                     deadline=deadline,
                 )
                 if web_results:
@@ -504,7 +562,7 @@ class AutonomousAgent:
                         search_activity.append(
                             {
                                 "step": "read",
-                                "title": f"Extracted web content from {', '.join(domains[:4])}",
+                                "title": f"Selected & read {min(read_pages, len(web_results))} sources from {', '.join(domains[:4])}",
                                 "status": "completed",
                             }
                         )

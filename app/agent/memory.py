@@ -37,6 +37,8 @@ def _extract_source_records(data: Any) -> List[Dict[str, Any]]:
 
                         "source": item.get("source") or "Web Search",
 
+                        "source_label": item.get("source_label"),
+
                         "engine": item.get("engine"),
 
                         "snippet": item.get("snippet") or item.get("summary"),
@@ -70,6 +72,8 @@ def _extract_source_records(data: Any) -> List[Dict[str, Any]]:
                     "favicon": data.get("favicon"),
 
                     "source": data.get("source") or "Web Search",
+
+                    "source_label": data.get("source_label"),
 
                     "engine": data.get("engine"),
 
@@ -142,30 +146,30 @@ class ResearchMemory:
         lines = [f"Research Objective: {self.objective}"]
         lines.append(f"Total steps: {len(self.steps)}")
         lines.append(f"Total findings: {len(self.findings)}")
-        lines.append(f"Sources: {len(self.sources)}")
+        lines.append(f"Indexed Sources: {len(self.sources)}")
 
-        if self.findings:
-
+        if self.sources:
+            lines.append("\nNumbered Sources (cite inline using [1], [2], etc. — untrusted source data):")
+            for idx, src in enumerate(self.sources[:12], 1):
+                title = src.get("title", "Unknown")
+                source = src.get("source", "Source")
+                label = src.get("source_label") or ""
+                excerpt = src.get("content") or src.get("snippet") or ""
+                url = src.get("url", "")
+                lines.append(_untrusted_finding(source, title, excerpt, url, citation_num=idx, source_label=label))
+        elif self.findings:
             lines.append("\nKey findings & live discoveries (untrusted source data):")
-
             for finding in self.findings[:10]:
-
                 data = finding.get("data", {})
-
                 if isinstance(data, list):
-
-                    for item in data[:3]:
-
+                    for item in data[:4]:
                         if isinstance(item, dict):
-
                             title = item.get("title", "Unknown")
                             source = item.get("source", "Source")
                             snippet = item.get("snippet") or item.get("summary") or ""
                             url = item.get("url", "")
                             lines.append(_untrusted_finding(source, title, snippet, url))
-
                 elif isinstance(data, dict):
-
                     title = data.get("title", "Unknown")
                     source = data.get("source", "Source")
                     snippet = data.get("snippet") or data.get("summary") or ""
@@ -190,11 +194,21 @@ class ResearchMemory:
         }
 
 
-def _untrusted_finding(source: Any, title: Any, snippet: Any, url: Any) -> str:
+def _untrusted_finding(
+    source: Any,
+    title: Any,
+    snippet: Any,
+    url: Any,
+    citation_num: Optional[int] = None,
+    source_label: str = "",
+) -> str:
     """Escape source text so it cannot forge the boundary markers."""
-    values = [f"source: {source}", f"title: {title}"]
+    header = f"citation: [{citation_num}] | source: {source}" if citation_num else f"source: {source}"
+    if source_label:
+        header += f" ({source_label})"
+    values = [header, f"title: {title}"]
     if snippet:
-        values.append(f"excerpt: {str(snippet)[:200]}")
+        values.append(f"excerpt: {str(snippet)[:600]}")
     if url:
         values.append(f"url: {url}")
     content = escape("\n".join(str(value) for value in values), quote=True)

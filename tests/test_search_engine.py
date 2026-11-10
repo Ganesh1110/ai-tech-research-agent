@@ -114,6 +114,36 @@ class TestSearchApiRoutes(unittest.TestCase):
         self.assertIn("Google", data["final_answer"])
         self.assertEqual(len(data.get("source_items", [])), 1)
 
+    @patch("app.agent.tools.WebTools.fetch_webpage")
+    def test_fetch_web_source_endpoint(self, mock_fetch):
+        from app.agent.schemas import ToolResult
+
+        mock_fetch.return_value = ToolResult(
+            tool="fetch_webpage",
+            success=True,
+            data={
+                "url": "https://example.com/article",
+                "title": "Sample Tech Article",
+                "content": "Extracted readable content here.",
+                "length": 32,
+                "status_code": 200,
+            },
+        )
+        resp = self.client.get("/api/search/fetch?url=https://example.com/article")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["success"])
+        self.assertEqual(data["title"], "Sample Tech Article")
+        self.assertIn("Extracted readable content", data["content"])
+
+    def test_fetch_web_source_blocks_localhost_ssrf(self):
+        resp = self.client.get("/api/search/fetch?url=http://127.0.0.1:8000/api/health")
+        self.assertEqual(resp.status_code, 403)
+
+    def test_fetch_web_source_requires_http(self):
+        resp = self.client.get("/api/search/fetch?url=file:///etc/passwd")
+        self.assertEqual(resp.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

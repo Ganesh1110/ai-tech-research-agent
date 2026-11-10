@@ -53,6 +53,47 @@ def _build_favicon_url(domain: str) -> str:
     return f"https://www.google.com/s2/favicons?domain={domain}&sz=64"
 
 
+def _classify_source_label(domain: str) -> str:
+    """Classify domain authority type similar to Perplexity source labels."""
+    d = (domain or "").lower()
+    if not d:
+        return "Web"
+    if d.endswith(".gov") or ".gov." in d or d.endswith(".nic.in") or d.endswith(".mil") or "europa.eu" in d:
+        return "Government"
+    if (
+        "arxiv.org" in d
+        or d.endswith(".edu")
+        or ".edu." in d
+        or any(h in d for h in ("ncbi.nlm.nih.gov", "pubmed", "ieee.org", "acm.org", "nature.com", "springer.com", "sciencedirect.com", "scholar.google"))
+    ):
+        return "Academic"
+    if any(h in d for h in ("github.com", "gitlab.com", "huggingface.co", "pypi.org", "npmjs.com", "stackoverflow.com")):
+        return "Code & Repo"
+    if any(
+        h in d
+        for h in (
+            "ibm.com",
+            "microsoft.com",
+            "cloud.google.com",
+            "ai.meta.com",
+            "openai.com",
+            "anthropic.com",
+            "pytorch.org",
+            "tensorflow.org",
+            "docs.python.org",
+            "wikipedia.org",
+            "britannica.com",
+            "cisco.com",
+            "fastapi.tiangolo.com",
+            "react.dev",
+        )
+    ) or d.startswith("docs.") or d.startswith("developer."):
+        return "Trusted"
+    if any(h in d for h in ("reddit.com", "news.ycombinator.com", "dev.to", "medium.com", "substack.com")):
+        return "Community"
+    return "Web"
+
+
 def _format_result_item(
     item_id: str,
     title: str,
@@ -62,6 +103,7 @@ def _format_result_item(
     engine: str,
     relevance_score: int = 88,
     content: str = "",
+    source_label: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Uniformly format web search citations like Perplexity and Gemini."""
     domain = _extract_domain(url)
@@ -75,6 +117,7 @@ def _format_result_item(
         "summary": snippet,
         "content": content,
         "source": source,
+        "source_label": source_label or _classify_source_label(domain),
         "engine": engine,
         "relevance_score": relevance_score,
     }
@@ -558,6 +601,8 @@ class SearchEngineService:
         engines: Optional[List[str]] = None,
         limit: int = 6,
         fetch_content: bool = True,
+        focus: Optional[str] = None,
+        read_pages: int = 2,
     ) -> List[Dict[str, Any]]:
         """Search both Google and Bing simultaneously, deduplicating, balancing results, and extracting page excerpts."""
         query = query.strip()
@@ -567,8 +612,18 @@ class SearchEngineService:
         if not engines:
             engines = ["google", "bing"]
 
+        # Apply Perplexity Focus filter to target specific source categories
+        effective_query = query
+        focus_key = (focus or "all").lower()
+        if focus_key == "academic" and "site:" not in query.lower():
+            effective_query = f"{query} (site:arxiv.org OR research paper OR benchmark)"
+        elif focus_key == "code" and "site:" not in query.lower():
+            effective_query = f"{query} (site:github.com OR site:stackoverflow.com OR docs)"
+        elif focus_key == "government" and "site:" not in query.lower():
+            effective_query = f"{query} (site:gov OR site:gov.in OR official regulations)"
+
         active_engines = [e.lower() for e in engines]
-        cache_key = f"web:{','.join(sorted(active_engines))}:{query}:{limit}"
+        cache_key = f"web:{','.join(sorted(active_engines))}:{focus_key}:{query}:{limit}"
         cached = self.cache.get(cache_key)
         if cached is not None:
             return cached
@@ -577,9 +632,35 @@ class SearchEngineService:
         combined: List[Dict[str, Any]] = []
         seen_urls: set = set()
 
+        # Focus: Academic also queries arXiv directly
+        if focus_key == "academic":
+            try:
+                from app.agent.tools import ArxivTools
+                arxiv_res = ArxivTools.search_arxiv(query, max_results=min(4, limit))
+                if arxiv_res.success and isinstance(arxiv_res.data, list):
+                    for idx, paper in enumerate(arxiv_res.data):
+                        p_url = (paper.get("url") or "").rstrip("/")
+                        if p_url and p_url not in seen_urls:
+                            seen_urls.add(p_url)
+                            combined.append(
+                                _format_result_item(
+                                    item_id=f"arxiv-{idx}",
+                                    title=paper.get("title", "arXiv Paper"),
+                                    url=p_url,
+                                    snippet=paper.get("summary", ""),
+                                    source="arXiv",
+                                    engine="arxiv",
+                                    relevance_score=94,
+                                    content=paper.get("summary", ""),
+                                    source_label="Academic",
+                                )
+                            )
+            except Exception as err:
+                logger.debug("Academic arXiv focus skipped: %s", err)
+
         # 1. Google
         if "google" in active_engines or "all" in active_engines:
-            google_results = self.search_google(query, limit=per_engine_limit)
+            google_results = self.search_google(effective_query, limit=per_engine_limit)
             for r in google_results:
                 clean_url = r.get("url", "").rstrip("/")
                 if clean_url and clean_url not in seen_urls:
@@ -588,7 +669,7 @@ class SearchEngineService:
 
         # 2. Bing
         if "bing" in active_engines or "all" in active_engines:
-            bing_results = self.search_bing(query, limit=per_engine_limit)
+            bing_results = self.search_bing(effective_query, limit=per_engine_limit)
             for r in bing_results:
                 clean_url = r.get("url", "").rstrip("/")
                 if clean_url and clean_url not in seen_urls:
@@ -597,7 +678,7 @@ class SearchEngineService:
 
         # Fallback if both returned nothing
         if not combined:
-            fallback_results = self._duckduckgo_fallback(query, limit=limit, engine_tag="Live Web Search")
+            fallback_results = self._duckduckgo_fallback(effective_query, limit=limit, engine_tag="Live Web Search")
             for r in fallback_results:
                 clean_url = r.get("url", "").rstrip("/")
                 if clean_url and clean_url not in seen_urls:
@@ -607,9 +688,9 @@ class SearchEngineService:
         # Truncate to desired limit
         final_results = combined[:limit]
 
-        # Extract real text excerpt from top 2 pages for Perplexity-style deep reading
-        if fetch_content:
-            for item in final_results[:2]:
+        # Extract real text excerpt from top N pages for Perplexity-style deep reading
+        if fetch_content and read_pages > 0:
+            for item in final_results[:read_pages]:
                 if not item.get("content"):
                     try:
                         content = self.fetch_page_content(item.get("url", ""))
