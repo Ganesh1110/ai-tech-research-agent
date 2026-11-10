@@ -18,8 +18,10 @@ import {
   CheckCircleIcon,
 } from "../components/common/Icons"
 import { Pagination } from "../components/common/Pagination"
+import { useConfirm } from "../components/common/ui"
 
 export default function ProblemRadar({ onNavigate }) {
+  const confirmDialog = useConfirm()
   const [problems, setProblems] = useState([])
   const [loading, setLoading] = useState(true)
   const [scanning, setScanning] = useState(false)
@@ -176,10 +178,14 @@ export default function ProblemRadar({ onNavigate }) {
       }
 
       await createIdea(ideaPayload)
-      if (confirm("Pain point converted into a draft in your Idea Vault! Open Idea Vault now?")) {
-        if (onNavigate) {
-          onNavigate("idea-vault")
-        }
+      const openVault = await confirmDialog({
+        title: "Draft saved to Idea Vault",
+        description: "Pain point converted into a draft in your Idea Vault. Open Idea Vault now?",
+        confirmLabel: "Open Idea Vault",
+        cancelLabel: "Stay here",
+      })
+      if (openVault && onNavigate) {
+        onNavigate("idea-vault")
       }
     } catch (err) {
       alert("Failed to convert to idea: " + err.message)

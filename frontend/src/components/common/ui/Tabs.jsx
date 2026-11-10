@@ -1,12 +1,15 @@
-import React, { useRef } from "react"
+import React, { useId, useRef } from "react"
 
 export function Tabs({
   tabs = [],
   value,
   onChange,
   ariaLabel = "Sections",
+  idPrefix,
   className = "",
 }) {
+  const generatedPrefix = useId()
+  const prefix = idPrefix || generatedPrefix
   const listRef = useRef(null)
 
   const handleKeyDown = (event, index) => {
@@ -44,9 +47,11 @@ export function Tabs({
         return (
           <button
             key={tab.id}
+            id={`${prefix}-tab-${tab.id}`}
             type="button"
             role="tab"
             aria-selected={selected}
+            aria-controls={`${prefix}-panel-${tab.id}`}
             tabIndex={selected ? 0 : -1}
             disabled={tab.disabled}
             className="ui-tabs__tab"

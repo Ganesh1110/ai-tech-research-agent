@@ -19,10 +19,11 @@ import {
   ExternalLinkIcon,
 } from "../components/common/Icons"
 import { Pagination } from "../components/common/Pagination"
-import { useToast } from "../components/common/ui"
+import { useConfirm, useToast } from "../components/common/ui"
 
 export default function IdeaVault({ onNavigate }) {
   const toast = useToast()
+  const confirmDialog = useConfirm()
   const [ideas, setIdeas] = useState([])
   const [totalIdeas, setTotalIdeas] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -153,7 +154,14 @@ export default function IdeaVault({ onNavigate }) {
   }
 
   async function handleDelete(id) {
-    if (!confirm("Are you sure you want to delete this idea?")) return
+    const ok = await confirmDialog({
+      title: "Delete idea",
+      description: "Are you sure you want to delete this idea? This action cannot be undone.",
+      confirmLabel: "Delete idea",
+      cancelLabel: "Keep idea",
+      variant: "danger",
+    })
+    if (!ok) return
     try {
       await deleteIdea(id)
       const targetPage = ideas.length === 1 && page > 1 ? page - 1 : page

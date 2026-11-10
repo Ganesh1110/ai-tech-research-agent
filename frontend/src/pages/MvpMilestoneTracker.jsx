@@ -9,6 +9,7 @@ import {
   updateMvpMilestone,
   updateMvpTask,
 } from "../services/api"
+import { useConfirm } from "../components/common/ui"
 
 const MILESTONE_STATUSES = ["planned", "in_progress", "completed", "blocked"]
 const TASK_STATUSES = ["todo", "in_progress", "done", "blocked"]
@@ -23,6 +24,7 @@ const selectStyle = {
 }
 
 export function MvpMilestoneTracker() {
+  const confirmDialog = useConfirm()
   const [ideas, setIdeas] = useState([])
   const [selectedIdeaId, setSelectedIdeaId] = useState("")
   const [milestones, setMilestones] = useState([])
@@ -100,7 +102,14 @@ export function MvpMilestoneTracker() {
   }
 
   const handleDeleteMilestone = async (milestone) => {
-    if (!window.confirm(`Delete “${milestone.title}” and its tasks?`)) return
+    const ok = await confirmDialog({
+      title: "Delete milestone",
+      description: `Delete “${milestone.title}” and all of its tasks?`,
+      confirmLabel: "Delete milestone",
+      cancelLabel: "Cancel",
+      variant: "danger",
+    })
+    if (!ok) return
     try {
       await deleteMvpMilestone(milestone.id)
       setMilestones((items) => items.filter((item) => item.id !== milestone.id))

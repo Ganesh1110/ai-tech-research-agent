@@ -12,8 +12,10 @@ import {
 } from "../components/common/Icons"
 import { runAgent, runOrchestrate, fetchConfig, fetchWebSourceContent } from "../services/api"
 import { FormattedMessage } from "../components/common/FormattedMessage"
+import { useConfirm } from "../components/common/ui"
 
 export function Brainstorming({ initialQuery = "", onGenerateFeasibility, initialRuntimeProvider = "hosted" }) {
+  const confirmDialog = useConfirm()
   const [config, setConfig] = useState(null)
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState("")
@@ -250,8 +252,15 @@ export function Brainstorming({ initialQuery = "", onGenerateFeasibility, initia
     }
   }
 
-  function handleClear() {
-    if (confirm("Clear brainstorming session history?")) {
+  async function handleClear() {
+    const ok = await confirmDialog({
+      title: "Clear brainstorming session",
+      description: "Clear all messages from your local brainstorming session history?",
+      confirmLabel: "Clear history",
+      cancelLabel: "Keep history",
+      variant: "danger",
+    })
+    if (ok) {
       const resetMsg = config || "Brainstorming workspace reset. What technology, architecture, or repository should we explore next?"
       const initial = [
         {

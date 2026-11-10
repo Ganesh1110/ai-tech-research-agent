@@ -11,6 +11,7 @@ import {
   Skeleton,
   StatusDot,
   Tabs,
+  useConfirm,
   useToast,
 } from "../components/common/ui"
 import { DonutChart } from "../components/common/DonutChart"
@@ -36,6 +37,7 @@ const SWATCHES = [
 
 export function DevStyleGuide({ onExit }) {
   const toast = useToast()
+  const confirmDialog = useConfirm()
   const [activeTab, setActiveTab] = useState("overview")
   const [checkpointLoading, setCheckpointLoading] = useState(false)
 
@@ -152,6 +154,7 @@ export function DevStyleGuide({ onExit }) {
             </div>
             <div>
               <Tabs
+                idPrefix="sg"
                 ariaLabel="Style guide tabs"
                 value={activeTab}
                 onChange={setActiveTab}
@@ -161,6 +164,15 @@ export function DevStyleGuide({ onExit }) {
                   { id: "locked", label: "Disabled", disabled: true },
                 ]}
               />
+              <div
+                id={`sg-panel-${activeTab}`}
+                role="tabpanel"
+                aria-labelledby={`sg-tab-${activeTab}`}
+                tabIndex={0}
+                className="ui-tabpanel"
+              >
+                Active tab panel: <strong>{activeTab}</strong>
+              </div>
             </div>
           </div>
         </Card>
@@ -222,7 +234,7 @@ export function DevStyleGuide({ onExit }) {
       />
 
       <Card variant="glass">
-        <SectionHeader title="Toast Notifications" subtitle="Replaces browser alert() dialogs across App and IdeaVault." />
+        <SectionHeader title="Toast & ConfirmDialog" subtitle="ARIA live notifications (max 3, pause on hover/focus) and focus-trapped ConfirmDialog." />
         <div className="style-guide-row" style={{ marginTop: 14 }}>
           <Button variant="primary" size="sm" onClick={() => toast.success("Saved to Idea Vault.", { title: "Success" })}>
             Trigger Success Toast
@@ -235,6 +247,35 @@ export function DevStyleGuide({ onExit }) {
           </Button>
           <Button variant="danger" size="sm" onClick={() => toast.error("Failed to reach runtime endpoint.", { title: "Error" })}>
             Trigger Error Toast
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={async () => {
+              const ok = await confirmDialog({
+                title: "Confirm action",
+                description: "Proceed with this operation?",
+                confirmLabel: "Proceed",
+              })
+              toast.info(ok ? "Confirmed" : "Cancelled")
+            }}
+          >
+            Open ConfirmDialog
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            onClick={async () => {
+              const ok = await confirmDialog({
+                title: "Delete record",
+                description: "This permanent action cannot be undone.",
+                confirmLabel: "Delete",
+                variant: "danger",
+              })
+              toast.info(ok ? "Deleted" : "Kept")
+            }}
+          >
+            Open Danger ConfirmDialog
           </Button>
         </div>
       </Card>
