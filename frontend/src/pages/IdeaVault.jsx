@@ -19,8 +19,10 @@ import {
   ExternalLinkIcon,
 } from "../components/common/Icons"
 import { Pagination } from "../components/common/Pagination"
+import { useToast } from "../components/common/ui"
 
 export default function IdeaVault({ onNavigate }) {
+  const toast = useToast()
   const [ideas, setIdeas] = useState([])
   const [totalIdeas, setTotalIdeas] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -106,8 +108,9 @@ export default function IdeaVault({ onNavigate }) {
       setShowCreateForm(false)
       setPage(1)
       await loadIdeas(1, filterStatus)
+      toast.success("Idea saved to Idea Vault.")
     } catch (err) {
-      alert("Failed to save idea: " + err.message)
+      toast.error(err.message, { title: "Failed to save idea" })
     } finally {
       setSubmitting(false)
     }
@@ -121,8 +124,9 @@ export default function IdeaVault({ onNavigate }) {
       setExpandedIdeaId(id)
       // Refresh global stats silently
       loadIdeas(page, filterStatus)
+      toast.success("Validation completed.")
     } catch (err) {
-      alert("Validation failed: " + err.message)
+      toast.error(err.message, { title: "Validation failed" })
     } finally {
       setValidatingId(null)
     }
@@ -136,13 +140,13 @@ export default function IdeaVault({ onNavigate }) {
         ideas.map((item) => (item.id === id ? { ...item, status: "promoted" } : item))
       )
       loadIdeas(page, filterStatus)
-      if (onNavigate) {
-        if (confirm("Idea promoted to Startup Opportunity! Jump to Startup Studio now?")) {
-          onNavigate("startup-studio")
-        }
-      }
+      toast.success("Idea promoted to Startup Opportunity.", {
+        action: onNavigate
+          ? { label: "Open Studio →", onClick: () => onNavigate("startup-studio") }
+          : undefined,
+      })
     } catch (err) {
-      alert("Promotion failed: " + err.message)
+      toast.error(err.message, { title: "Promotion failed" })
     } finally {
       setPromotingId(null)
     }
@@ -155,8 +159,9 @@ export default function IdeaVault({ onNavigate }) {
       const targetPage = ideas.length === 1 && page > 1 ? page - 1 : page
       setPage(targetPage)
       await loadIdeas(targetPage, filterStatus)
+      toast.info("Idea removed from Idea Vault.")
     } catch (err) {
-      alert("Failed to delete idea: " + err.message)
+      toast.error(err.message, { title: "Failed to delete idea" })
     }
   }
 

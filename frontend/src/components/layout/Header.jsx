@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react"
 import { SearchIcon, ClockIcon, PlayIcon, SquareIcon } from "../common/Icons"
+import { Button, StatusDot } from "../common/ui"
 
 export function Header({
   searchQuery,
@@ -28,25 +29,16 @@ export function Header({
 
   return (
     <header className="header">
-      {/* Search Bar */}
       <form
         className="header-search"
         role="search"
         aria-label="Search research and founder workspace"
-        onSubmit={(event) => { event.preventDefault(); onSearchSubmit?.(searchQuery) }}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          background: "rgba(13, 23, 42, 0.85)",
-          border: `1px solid var(--color-border)`,
-          borderRadius: "var(--radius-md)",
-          padding: "8px 14px",
-          width: "min(460px, 44vw)",
-          maxWidth: "100%",
+        onSubmit={(event) => {
+          event.preventDefault()
+          onSearchSubmit?.(searchQuery)
         }}
       >
-        <SearchIcon size={16} color="var(--text-muted)" aria-hidden="true" />
+        <SearchIcon size={16} color="var(--text-faint)" aria-hidden="true" />
         <input
           ref={searchRef}
           type="text"
@@ -54,13 +46,6 @@ export function Header({
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Search discoveries…"
-          style={{
-            background: "transparent",
-            border: "none",
-            color: "var(--color-foreground)",
-            fontSize: 13,
-            width: "100%",
-          }}
         />
         <kbd className="search-shortcut">⌘ K</kbd>
         <button type="submit" className="header-search-submit" aria-label="Search">
@@ -68,64 +53,33 @@ export function Header({
         </button>
       </form>
 
-      {/* Right Controls */}
-      <div className="header-controls" style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        {/* Autonomous Scheduler Status & Toggle */}
-        <button
+      <div className="header-controls">
+        <Button
+          variant={isSchedulerRunning ? "secondary" : "danger"}
+          size="sm"
+          pill
           onClick={onToggleScheduler}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            background: isSchedulerRunning
-              ? "rgba(16, 185, 129, 0.12)"
-              : "rgba(244, 63, 94, 0.12)",
-            border: `1px solid ${isSchedulerRunning ? "rgba(16, 185, 129, 0.3)" : "rgba(244, 63, 94, 0.3)"}`,
-            borderRadius: "var(--radius-full)",
-            padding: "5px 12px",
-            color: isSchedulerRunning ? "var(--color-accent)" : "var(--accent-rose)",
-            fontSize: 12,
-            fontWeight: 600,
-            cursor: "pointer",
-            transition: "all 0.2s ease",
-            minHeight: 44, /* touch target */
-          }}
           title={isSchedulerRunning ? "Stop autonomous research" : "Start autonomous research"}
           aria-label={isSchedulerRunning ? "Stop autonomous research" : "Start autonomous research"}
         >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: "50%",
-              background: isSchedulerRunning ? "var(--color-accent)" : "var(--accent-rose)",
-            }}
+          <StatusDot
+            status={isSchedulerRunning ? "active" : "paused"}
+            pulse={isSchedulerRunning}
+            label={isSchedulerRunning ? "Research active" : "Research paused"}
           />
-          <span className="scheduler-label">{isSchedulerRunning ? "Research active" : "Research paused"}</span>
           {isSchedulerRunning ? (
-            <SquareIcon size={10} color="var(--color-accent)" />
+            <SquareIcon size={10} color="var(--success-text)" />
           ) : (
-            <PlayIcon size={10} color="var(--accent-rose)" />
+            <PlayIcon size={10} color="var(--danger-text)" />
           )}
-        </button>
+        </Button>
 
-        {/* Next Scan Countdown */}
         {isSchedulerRunning && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              background: "rgba(255, 255, 255, 0.04)",
-              border: "1px solid var(--color-border)",
-              borderRadius: "var(--radius-full)",
-              padding: "5px 12px",
-              fontSize: 12,
-              color: "var(--text-dim)",
-            }}
-          >
-            <ClockIcon size={13} color="var(--accent-cyan)" />
-            <span>Next scan: <strong style={{ color: "var(--color-foreground)" }}>{nextScanCountdown}</strong></span>
+          <div className="header-countdown">
+            <ClockIcon size={13} color="var(--cyan)" />
+            <span>
+              Next scan: <strong>{nextScanCountdown}</strong>
+            </span>
           </div>
         )}
 

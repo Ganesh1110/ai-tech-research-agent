@@ -21,6 +21,7 @@ import { GrowthCenter } from "./pages/GrowthCenter"
 import IdeaVault from "./pages/IdeaVault"
 import ProblemRadar from "./pages/ProblemRadar"
 import { ErrorBoundary } from "./components/common/ErrorBoundary"
+import { Button, useToast } from "./components/common/ui"
 
 import {
   health,
@@ -41,6 +42,7 @@ import {
 const VALID_TABS = new Set(["overview", "discoveries", "trending", "models", "papers", "skills", "brainstorming", "feasibility", "graph", "metrics", "settings", "startup_studio", "product_lab", "growth_center", "idea_vault", "problem_radar"])
 
 export default function App() {
+  const toast = useToast()
   const tabFromLocation = () => {
     const tab = new URLSearchParams(window.location.search).get("tab")
     return VALID_TABS.has(tab) ? tab : "overview"
@@ -218,7 +220,7 @@ export default function App() {
         setSecondsRemaining(schedulerStatus?.interval_seconds || 300)
       }
     } catch (err) {
-      alert("Failed to toggle scheduler: " + (err.message || String(err)))
+      toast.error(err.message || String(err), { title: "Failed to toggle scheduler" })
     }
   }
 
@@ -294,50 +296,39 @@ export default function App() {
         <main id="main-content" className="content-body">
           {backendReachable === false && (
             <div className="connection-banner" role="status">
-              Backend unavailable. Live research data may be incomplete.
-              <button type="button" className="btn-secondary" onClick={() => loadInitialData()}>Retry connection</button>
+              <span>Backend unavailable. Live research data may be incomplete.</span>
+              <Button variant="secondary" size="sm" onClick={() => loadInitialData()}>
+                Retry connection
+              </Button>
             </div>
           )}
           {authRequired && (
-            <div
-              role="alert"
-              style={{
-                background: "rgba(239, 68, 68, 0.15)",
-                border: "1px solid rgba(239, 68, 68, 0.4)",
-                padding: "10px 18px",
-                borderRadius: 10,
-                marginBottom: 16,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                color: "#fca5a5",
-                fontSize: 13,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span>🔒</span>
+            <div className="auth-banner" role="alert">
+              <div className="auth-banner__msg">
+                <span aria-hidden="true">🔒</span>
                 <span>
                   <strong>Authentication Required</strong>: The server rejected requests with 401 Unauthorized. Configure your API key in Settings.
                 </span>
               </div>
-              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <button
+              <div className="auth-banner__actions">
+                <Button
+                  variant="primary"
+                  size="sm"
                   onClick={() => {
                     setAuthRequired(false)
                     navigateToTab("settings")
                   }}
-                  className="btn btn-primary"
-                  style={{ padding: "4px 12px", fontSize: 12 }}
                 >
                   Configure in Settings →
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setAuthRequired(false)}
-                  style={{ background: "transparent", border: "none", color: "#fca5a5", cursor: "pointer", fontSize: 16 }}
                   aria-label="Dismiss auth alert"
                 >
                   ✕
-                </button>
+                </Button>
               </div>
             </div>
           )}

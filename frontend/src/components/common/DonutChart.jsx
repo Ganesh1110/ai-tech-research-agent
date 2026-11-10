@@ -1,36 +1,60 @@
-import React from "react"
+import React, { useId } from "react"
 
 export function DonutChart({
   data = [
-    { label: "Research Papers", value: 35, color: "#10b981" },
-    { label: "GitHub Projects", value: 40, color: "#a855f7" },
-    { label: "Tools & Skills", value: 15, color: "#3b82f6" },
-    { label: "Datasets", value: 10, color: "#ec4899" },
+    { label: "Research Papers", value: 35, color: "var(--violet)" },
+    { label: "GitHub Projects", value: 40, color: "var(--cyan)" },
+    { label: "Tools & Skills", value: 15, color: "var(--indigo-bright)" },
+    { label: "Datasets", value: 10, color: "var(--magenta)" },
   ],
   centerText = "3.2K",
   centerSubtext = "Sources",
-  size = 140,
+  size = 148,
 }) {
+  const uid = useId().replace(/:/g, "")
   const total = data.reduce((sum, d) => sum + d.value, 0) || 1
   const radius = 54
-  const strokeWidth = 14
+  const strokeWidth = 13
   const circumference = 2 * Math.PI * radius
   let accumulatedPercent = 0
 
+  const summaryLabel = data.map((d) => `${d.label}: ${d.value}%`).join(", ")
+
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
-      <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
-        <svg width={size} height={size} viewBox="0 0 140 140" style={{ transform: "rotate(-90deg)" }}>
-          {/* Background circle track */}
+    <div className="ui-donut">
+      <div className="ui-donut__ring" style={{ width: size, height: size }}>
+        <svg
+          width={size}
+          height={size}
+          viewBox="0 0 140 140"
+          className="ui-donut__svg"
+          role="img"
+          aria-label={`${centerSubtext}: ${centerText}. ${summaryLabel}`}
+        >
+          <title>{`${centerSubtext}: ${centerText} (${summaryLabel})`}</title>
+          <defs>
+            {data.map((item, idx) => (
+              <linearGradient
+                key={idx}
+                id={`donut-grad-${uid}-${idx}`}
+                x1="0%"
+                y1="0%"
+                x2="100%"
+                y2="100%"
+              >
+                <stop offset="0%" stopColor={item.color} stopOpacity="1" />
+                <stop offset="100%" stopColor={item.color} stopOpacity="0.65" />
+              </linearGradient>
+            ))}
+          </defs>
           <circle
             cx="70"
             cy="70"
             r={radius}
             fill="transparent"
-            stroke="rgba(255, 255, 255, 0.05)"
+            stroke="rgba(255, 255, 255, 0.06)"
             strokeWidth={strokeWidth}
           />
-          {/* Segments */}
           {data.map((item, idx) => {
             const fraction = item.value / total
             const strokeDasharray = `${fraction * circumference} ${circumference}`
@@ -44,64 +68,37 @@ export function DonutChart({
                 cy="70"
                 r={radius}
                 fill="transparent"
-                stroke={item.color}
+                stroke={`url(#donut-grad-${uid}-${idx})`}
                 strokeWidth={strokeWidth}
                 strokeDasharray={strokeDasharray}
                 strokeDashoffset={strokeDashoffset}
                 strokeLinecap="round"
                 style={{
-                  filter: `drop-shadow(0 0 5px ${item.color}88)`,
-                  transition: "stroke-dasharray 0.8s ease, stroke-dashoffset 0.8s ease",
+                  transition: "stroke-dasharray 0.6s ease, stroke-dashoffset 0.6s ease",
                 }}
               />
             )
           })}
         </svg>
 
-        {/* Center label */}
-        <div
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            width: "100%",
-            height: "100%",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            textAlign: "center",
-            pointerEvents: "none",
-          }}
-        >
-          <span style={{ fontSize: 18, fontWeight: 700, color: "#ffffff", letterSpacing: -0.5 }}>
-            {centerText}
-          </span>
-          <span style={{ fontSize: 11, color: "var(--text-dim)", textTransform: "uppercase", letterSpacing: 0.5 }}>
-            {centerSubtext}
-          </span>
+        <div className="ui-donut__center">
+          <span className="ui-donut__value">{centerText}</span>
+          <span className="ui-donut__subtext">{centerSubtext}</span>
         </div>
       </div>
 
-      {/* Legend */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1, minWidth: 140 }}>
+      <div className="ui-donut__legend">
         {data.map((item, idx) => (
-          <div key={idx} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div key={idx} className="ui-donut__legend-row">
+            <div className="ui-donut__legend-label">
               <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: "50%",
-                  background: item.color,
-                  boxShadow: `0 0 6px ${item.color}`,
-                }}
+                className="ui-donut__swatch"
+                style={{ background: item.color }}
+                aria-hidden="true"
               />
-              <span style={{ color: "var(--text-dim)" }}>{item.label}</span>
+              <span>{item.label}</span>
             </div>
-            <span style={{ fontWeight: 600, color: "var(--text-main)" }}>
-              {item.value}%
-            </span>
+            <span className="ui-donut__legend-val">{item.value}%</span>
           </div>
         ))}
       </div>

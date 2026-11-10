@@ -1,21 +1,45 @@
 import React from "react"
+import { KpiTile } from "../common/ui"
 
-export function KpiCards({ stats = {} }) {
+export function KpiCards({ stats = {}, loading = false }) {
   const cards = [
-    { label: "Recent discoveries", value: stats.totalDiscoveries ?? 0, note: "Loaded in this view" },
-    { label: "High potential", value: stats.highPotential ?? 0, note: "Score 85+ in loaded results" },
-    { label: "New in latest cycle", value: stats.newToday ?? 0, note: "Most recent completed cycle" },
-    { label: "Knowledge documents", value: stats.totalDocuments ?? 0, note: "Indexed in your knowledge base" },
+    {
+      label: "Recent discoveries",
+      value: stats.totalDiscoveries ?? 0,
+      note: "Loaded in this view",
+      accent: "violet",
+    },
+    {
+      label: "High potential",
+      value: stats.highPotential ?? 0,
+      note: "Score 85+ in loaded results",
+      accent: "cyan",
+    },
+    {
+      label: "New in latest cycle",
+      value: stats.newToday ?? 0,
+      note: "Most recent completed cycle",
+      accent: "indigo",
+    },
+    {
+      label: "Knowledge documents",
+      value: stats.totalDocuments ?? 0,
+      note: "Indexed in your knowledge base",
+      accent: "magenta",
+    },
   ]
 
   return (
     <section className="kpi-grid" aria-label="Workspace summary">
       {cards.map((card) => (
-        <article className="summary-card" key={card.label}>
-          <div className="summary-value">{Number(card.value).toLocaleString()}</div>
-          <div className="summary-label">{card.label}</div>
-          <div className="summary-note">{card.note}</div>
-        </article>
+        <KpiTile
+          key={card.label}
+          label={card.label}
+          value={card.value}
+          note={card.note}
+          accent={card.accent}
+          loading={loading}
+        />
       ))}
     </section>
   )
