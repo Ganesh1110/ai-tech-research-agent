@@ -83,12 +83,14 @@ export function WeeklyBriefingHero({
           {(briefing.top_technologies || []).slice(0, 3).map((tech, idx) => (
             <div key={idx} className="briefing-item">
               <div className="briefing-item__row">
-                <span className="briefing-item__name">
-                  {tech.name?.length > 28 ? tech.name.slice(0, 26) + "…" : tech.name}
+                <span className="briefing-item__name" title={tech.name || ""}>
+                  {tech.name}
                 </span>
                 <span className="briefing-item__score">{tech.score}/100</span>
               </div>
-              <div className="briefing-item__sub">{tech.category}</div>
+              <div className="briefing-item__sub" title={tech.category || ""}>
+                {tech.category}
+              </div>
             </div>
           ))}
         </div>
@@ -98,19 +100,22 @@ export function WeeklyBriefingHero({
             <span className="briefing-pillar__num" aria-hidden="true">02</span>
             <span className="briefing-pillar__title">3 Startup Ideas</span>
           </div>
-          {(briefing.top_opportunities || []).slice(0, 3).map((opp, idx) => (
-            <div key={idx} className="briefing-item">
-              <div className="briefing-item__row">
-                <span className="briefing-item__name">
-                  {opp.title?.length > 28 ? opp.title.slice(0, 26) + "…" : opp.title}
-                </span>
-                <span className="briefing-item__score">{opp.overall_score}/100</span>
+          {(briefing.top_opportunities || []).slice(0, 3).map((opp, idx) => {
+            const subText = [opp.business_model, opp.target_audience].filter(Boolean).join(" · ")
+            return (
+              <div key={idx} className="briefing-item">
+                <div className="briefing-item__row">
+                  <span className="briefing-item__name" title={opp.title || ""}>
+                    {opp.title}
+                  </span>
+                  <span className="briefing-item__score">{opp.overall_score}/100</span>
+                </div>
+                <div className="briefing-item__sub" title={subText}>
+                  {subText}
+                </div>
               </div>
-              <div className="briefing-item__sub">
-                {opp.business_model} · {opp.target_audience?.slice(0, 24)}
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
 
         <div className="briefing-pillar">

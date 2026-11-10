@@ -310,6 +310,27 @@ export default function App() {
     ? new Date(cycles[0].started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     : "No cycles"
 
+  const tickerInsight = useMemo(() => {
+    if (backendReachable === false) {
+      return "Backend API unreachable — telemetry paused"
+    }
+    const sourceMap = discoveries.reduce((acc, item) => {
+      const key = item?.source || "other"
+      acc[key] = (acc[key] || 0) + 1
+      return acc
+    }, {})
+    const sourceParts = Object.entries(sourceMap)
+      .filter(([, count]) => count > 0)
+      .map(([name, count]) => `${count} ${name}`)
+    const queuedCount = jobs.filter((j) => j.status === "pending" || j.status === "running").length
+    const parts = [
+      ...sourceParts,
+      `${stats.totalDocuments} KB ${stats.totalDocuments === 1 ? "doc" : "docs"}`,
+      `${queuedCount} queued`,
+    ]
+    return parts.join(" · ")
+  }, [backendReachable, discoveries, jobs, stats.totalDocuments])
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
@@ -529,8 +550,8 @@ export default function App() {
       />
 
       <BottomTicker
-        isSchedulerRunning={Boolean(schedulerStatus?.running)}
         lastRunText={lastCycleTime}
+        insightText={tickerInsight}
         runtimeLabel={`${runtimeState.label} · ${runtimeState.detail}`}
         runtimeStatus={runtimeState.dotStatus}
       />

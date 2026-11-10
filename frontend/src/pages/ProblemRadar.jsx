@@ -276,31 +276,31 @@ export default function ProblemRadar({ onNavigate }) {
       <div className="kpi-grid">
         <KpiTile
           label="Matching Pain Points"
-          value={totalCount}
-          note="Across active filters"
+          value={error ? "—" : totalCount}
+          note={error ? "Unavailable" : "Across active filters"}
           accent="violet"
           loading={loading && problems.length === 0}
         />
         <KpiTile
           label="Critical Severity"
-          value={criticalCount}
-          note="Severity >= 8.0 on page"
+          value={error ? "—" : criticalCount}
+          note={error ? "Unavailable" : "Severity >= 8.0 on page"}
           accent="magenta"
-          badge={<Pill tone={criticalCount > 0 ? "danger" : "neutral"}>{criticalCount > 0 ? "Urgent" : "Calm"}</Pill>}
+          badge={!error && problems.length > 0 ? <Pill tone={criticalCount > 0 ? "danger" : "neutral"}>{criticalCount > 0 ? "Urgent" : "Calm"}</Pill> : null}
           loading={loading && problems.length === 0}
         />
         <KpiTile
           label="Idea Matches"
-          value={matchedCount}
-          note="Linked on current page"
+          value={error ? "—" : matchedCount}
+          note={error ? "Unavailable" : "Linked on current page"}
           accent="cyan"
-          badge={<Pill tone={matchedCount > 0 ? "success" : "neutral"}>{matchedCount > 0 ? "Mapped" : "Unmapped"}</Pill>}
+          badge={!error && problems.length > 0 ? <Pill tone={matchedCount > 0 ? "success" : "neutral"}>{matchedCount > 0 ? "Mapped" : "Unmapped"}</Pill> : null}
           loading={loading && problems.length === 0}
         />
         <KpiTile
           label="Average Pain Index"
-          value={`${avgPainScore}%`}
-          note="Mean score on page"
+          value={error || problems.length === 0 ? "—" : `${avgPainScore}%`}
+          note={error ? "Unavailable" : problems.length === 0 ? "No problems loaded" : "Mean score on page"}
           accent="indigo"
           loading={loading && problems.length === 0}
         />

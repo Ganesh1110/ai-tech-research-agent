@@ -3,10 +3,9 @@ import { BoltIcon } from "../common/Icons"
 import { StatusDot } from "../common/ui"
 
 export function BottomTicker({
-  isSchedulerRunning = false,
-  lastRunText = "Idle",
+  lastRunText = "No cycles",
   version = "v2.0.0",
-  insightText = "AI agents and MCP toolkits indexed across GitHub, arXiv, RSS, and HN",
+  insightText = "",
   runtimeLabel = "Infospica",
   runtimeStatus = "active",
 }) {
@@ -34,8 +33,12 @@ export function BottomTicker({
           <BoltIcon size={13} color="currentColor" />
           <span>TELEMETRY</span>
         </div>
-        <span className="ticker-meta">•</span>
-        <span className="ticker-copy">{insightText}</span>
+        {insightText ? (
+          <>
+            <span className="ticker-meta">•</span>
+            <span className="ticker-copy">{insightText}</span>
+          </>
+        ) : null}
       </div>
 
       <div className="ticker-right">
@@ -43,12 +46,6 @@ export function BottomTicker({
           status={runtimeStatus}
           pulse={!isHidden && runtimeStatus === "active"}
           label={runtimeLabel}
-        />
-        <span className="ticker-meta">|</span>
-        <StatusDot
-          status={isSchedulerRunning ? "active" : "idle"}
-          pulse={!isHidden && isSchedulerRunning}
-          label={`Scheduler: ${isSchedulerRunning ? "Active" : "Paused"}`}
         />
         <span className="ticker-meta">|</span>
         <span className="ticker-meta">Last Run: {lastRunText}</span>

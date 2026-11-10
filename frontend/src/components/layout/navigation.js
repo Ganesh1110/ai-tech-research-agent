@@ -31,7 +31,7 @@ export const NAV_SECTIONS = [
     icon: SearchIcon,
     items: [
       { id: "discoveries", label: "Discoveries", desc: "Scored tech signals", icon: SearchIcon },
-      { id: "problem_radar", label: "Problem radar", desc: "Real-world pain points", icon: RadarIcon },
+      { id: "problem_radar", label: "Problem radar", mobileLabel: "Radar", desc: "Real-world pain points", icon: RadarIcon },
       { id: "trending", label: "Tech & frameworks", desc: "Ecosystem momentum", icon: FlameIcon },
       { id: "graph", label: "Knowledge graph", desc: "Connected entities & KB", icon: GraphIcon },
     ],

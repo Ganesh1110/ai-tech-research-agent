@@ -162,10 +162,11 @@ export function MobileNavigation({ currentTab, onSelectTab, onOpenDrawer, drawer
             key={item.id}
             type="button"
             aria-current={currentTab === item.id ? "page" : undefined}
+            aria-label={item.label}
             onClick={() => onSelectTab(item.id)}
           >
             <Icon size={18} aria-hidden="true" />
-            <span>{item.label}</span>
+            <span>{item.mobileLabel || item.label}</span>
           </button>
         )
       })}

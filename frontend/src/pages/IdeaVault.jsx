@@ -69,6 +69,7 @@ export default function IdeaVault({ onNavigate }) {
   const [ideas, setIdeas] = useState([])
   const [totalIdeas, setTotalIdeas] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [statsLoaded, setStatsLoaded] = useState(false)
   const [error, setError] = useState(null)
   const [filterStatus, setFilterStatus] = useState("all")
   const [expandedIdeaId, setExpandedIdeaId] = useState(null)
@@ -114,7 +115,9 @@ export default function IdeaVault({ onNavigate }) {
       if (data.stats) {
         setIdeaStats(data.stats)
       }
+      setStatsLoaded(true)
     } catch (err) {
+      setStatsLoaded(false)
       setError(err.message || "Failed to load ideas from Idea Vault")
     } finally {
       setLoading(false)
@@ -153,7 +156,7 @@ export default function IdeaVault({ onNavigate }) {
       await loadIdeas(1, filterStatus)
       toast.success("Idea saved to Idea Vault.")
     } catch (err) {
-      toast.error(err.message, { title: "Failed to save idea" })
+      toast.error(`Failed to save idea: ${err.message || "Request failed"}`)
     } finally {
       setSubmitting(false)
     }
@@ -168,7 +171,7 @@ export default function IdeaVault({ onNavigate }) {
       loadIdeas(page, filterStatus)
       toast.success("Validation completed.")
     } catch (err) {
-      toast.error(err.message, { title: "Validation failed" })
+      toast.error(`Validation failed: ${err.message || "Request failed"}`)
     } finally {
       setValidatingId(null)
     }
@@ -188,7 +191,7 @@ export default function IdeaVault({ onNavigate }) {
           : undefined,
       })
     } catch (err) {
-      toast.error(err.message, { title: "Promotion failed" })
+      toast.error(`Promotion failed: ${err.message || "Request failed"}`)
     } finally {
       setPromotingId(null)
     }
@@ -210,26 +213,34 @@ export default function IdeaVault({ onNavigate }) {
       await loadIdeas(targetPage, filterStatus)
       toast.info("Idea removed from Idea Vault.")
     } catch (err) {
-      toast.error(err.message, { title: "Failed to delete idea" })
+      toast.error(`Failed to delete idea: ${err.message || "Request failed"}`)
     }
   }
 
   const filteredIdeas = ideas
 
   // KPI Calculations
+  const kpiUnknown = Boolean(error) || !statsLoaded
   const totalCount = ideaStats.all || totalIdeas
   const validatedCount = ideaStats.validated || 0
   const promotedCount = ideaStats.promoted || 0
   const avgScore = ideaStats.avg_score || 0
   const avgTier = getValidationTier(avgScore)
+  const hasAvgScore = !kpiUnknown && avgScore > 0
 
   const statusTabs = useMemo(
     () =>
-      FILTER_STATUSES.map((st) => ({
-        id: st.id,
-        label: `${st.label} (${ideaStats[st.id] ?? (st.id === "all" ? totalIdeas : 0)})`,
-      })),
-    [ideaStats, totalIdeas]
+      FILTER_STATUSES.map((st) => {
+        const countLabel =
+          loading || error || !statsLoaded
+            ? "—"
+            : ideaStats[st.id] ?? (st.id === "all" ? totalIdeas : 0)
+        return {
+          id: st.id,
+          label: `${st.label} (${countLabel})`,
+        }
+      }),
+    [ideaStats, totalIdeas, loading, error, statsLoaded]
   )
 
   return (
@@ -263,33 +274,33 @@ export default function IdeaVault({ onNavigate }) {
       <div className="kpi-grid">
         <KpiTile
           label="Total Ideas"
-          value={totalCount}
-          note="Across all statuses"
+          value={kpiUnknown ? "—" : totalCount}
+          note={error ? "Unavailable" : "Across all statuses"}
           accent="violet"
-          loading={loading && ideas.length === 0}
+          loading={loading && !error && !statsLoaded}
         />
         <KpiTile
           label="Validated"
-          value={validatedCount}
-          note="Passed viability review"
+          value={kpiUnknown ? "—" : validatedCount}
+          note={error ? "Unavailable" : "Passed viability review"}
           accent="cyan"
-          badge={<Pill tone={validatedCount > 0 ? "success" : "neutral"}>{validatedCount > 0 ? "Ready" : "Pending"}</Pill>}
-          loading={loading && ideas.length === 0}
+          badge={!kpiUnknown && validatedCount > 0 ? <Pill tone="success">Ready</Pill> : null}
+          loading={loading && !error && !statsLoaded}
         />
         <KpiTile
           label="Promoted to Studio"
-          value={promotedCount}
-          note="Active startup opportunities"
+          value={kpiUnknown ? "—" : promotedCount}
+          note={error ? "Unavailable" : "Active startup opportunities"}
           accent="indigo"
-          loading={loading && ideas.length === 0}
+          loading={loading && !error && !statsLoaded}
         />
         <KpiTile
           label="Avg Validation Score"
-          value={`${avgScore}%`}
-          note={`${avgTier.label} overall`}
+          value={hasAvgScore ? `${avgScore}%` : "—"}
+          note={error ? "Unavailable" : hasAvgScore ? `${avgTier.label} overall` : "No validated scores yet"}
           accent="magenta"
-          badge={<Pill tone={avgTier.tone}>{avgTier.label}</Pill>}
-          loading={loading && ideas.length === 0}
+          badge={hasAvgScore ? <Pill tone={avgTier.tone}>{avgTier.label}</Pill> : null}
+          loading={loading && !error && !statsLoaded}
         />
       </div>
 

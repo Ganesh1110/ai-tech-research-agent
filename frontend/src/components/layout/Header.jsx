@@ -193,24 +193,33 @@ export function Header({
             size="sm"
             pill
             onClick={onToggleScheduler}
-            title={isSchedulerRunning ? "Stop autonomous research" : "Start autonomous research"}
-            aria-label={isSchedulerRunning ? "Stop autonomous research" : "Start autonomous research"}
+            title={isSchedulerRunning ? "Stop scheduler" : "Start scheduler"}
+            aria-label={isSchedulerRunning ? "Stop scheduler" : "Start scheduler"}
           >
             <StatusDot
               status={isSchedulerRunning ? "active" : "paused"}
               pulse={isSchedulerRunning}
               label={isSchedulerRunning ? "Active" : "Paused"}
             />
-            {isSchedulerRunning ? (
-              <SquareIcon size={10} color="var(--success-text)" />
-            ) : (
-              <PlayIcon size={10} color="var(--danger-text)" />
-            )}
+            <span className="header-scheduler-action">
+              {isSchedulerRunning ? (
+                <>
+                  <SquareIcon size={10} color="var(--danger-text)" aria-hidden="true" />
+                  <span>Stop</span>
+                </>
+              ) : (
+                <>
+                  <PlayIcon size={10} color="var(--success-text)" aria-hidden="true" />
+                  <span>Start</span>
+                </>
+              )}
+            </span>
           </Button>
 
           {isSchedulerRunning && (
-            <div className="header-countdown" title="Next autonomous cycle">
-              <ClockIcon size={13} color="var(--cyan)" />
+            <div className="header-countdown" title="Time until next autonomous cycle">
+              <ClockIcon size={13} color="var(--cyan)" aria-hidden="true" />
+              <span className="header-countdown__prefix">Next cycle</span>
               <strong>{nextScanCountdown}</strong>
             </div>
           )}

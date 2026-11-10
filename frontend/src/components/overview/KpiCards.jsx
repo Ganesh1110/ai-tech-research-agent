@@ -1,30 +1,31 @@
 import React from "react"
 import { KpiTile } from "../common/ui"
 
-export function KpiCards({ stats = {}, loading = false }) {
+export function KpiCards({ stats = {}, loading = false, backendReachable = null, hasCycles = false }) {
+  const unknown = backendReachable === false
   const cards = [
     {
       label: "Recent discoveries",
-      value: stats.totalDiscoveries ?? 0,
-      note: "Loaded in this view",
+      value: unknown ? "—" : stats.totalDiscoveries ?? 0,
+      note: unknown ? "Unavailable" : "Loaded in this view",
       accent: "violet",
     },
     {
       label: "High potential",
-      value: stats.highPotential ?? 0,
-      note: "Score 85+ in loaded results",
+      value: unknown ? "—" : stats.highPotential ?? 0,
+      note: unknown ? "Unavailable" : "Score 85+ in loaded results",
       accent: "cyan",
     },
     {
       label: "New in latest cycle",
-      value: stats.newToday ?? 0,
-      note: "Most recent completed cycle",
+      value: unknown || !hasCycles ? "—" : stats.newToday ?? 0,
+      note: unknown ? "Unavailable" : hasCycles ? "Most recent completed cycle" : "No cycle recorded yet",
       accent: "indigo",
     },
     {
       label: "Knowledge documents",
-      value: stats.totalDocuments ?? 0,
-      note: "Indexed in your knowledge base",
+      value: unknown ? "—" : stats.totalDocuments ?? 0,
+      note: unknown ? "Unavailable" : "Indexed in your knowledge base",
       accent: "magenta",
     },
   ]

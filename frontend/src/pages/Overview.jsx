@@ -19,6 +19,8 @@ import { WeeklyBriefingHero } from "../components/overview/WeeklyBriefingHero"
 import { KpiCards } from "../components/overview/KpiCards"
 import { QuickBrainstormBar } from "../components/overview/QuickBrainstormBar"
 import { FounderOsNodeHub } from "../components/overview/FounderOsNodeHub"
+import { DonutChart } from "../components/common/DonutChart"
+import { Sparkline } from "../components/common/Sparkline"
 import {
   fetchIdeas,
   fetchProblems,
@@ -36,6 +38,7 @@ function statusToneForJob(status) {
 
 function formatRecommendationLevel(level) {
   if (!level) return "Signal"
+  if (level === "keep_in_kb") return "Keep in KB"
   return level
     .replaceAll("_", " ")
     .replace(/\b\w/g, (ch) => ch.toUpperCase())
@@ -46,6 +49,37 @@ function recommendationTone(level) {
   if (level === "worth_investigating") return "violet"
   if (level === "keep_in_kb") return "indigo"
   return "neutral"
+}
+
+const QUALIFYING_LEVELS = new Set(["high_priority", "worth_investigating", "keep_in_kb"])
+
+function extractOverallScore(reason) {
+  if (!reason) return null
+  const m = reason.match(/Overall score:\s*([\d.]+)\s*\/\s*100/i)
+  return m ? parseFloat(m[1]) : null
+}
+
+function humanizeFactors(reason) {
+  if (!reason) return "Queued for evaluation"
+  const factorsIdx = reason.indexOf("Top factors:")
+  if (factorsIdx === -1) {
+    return reason.replace(/Overall score:\s*[\d.]+\/100;?\s*/i, "").trim() || "Queued for evaluation"
+  }
+  const factorRaw = reason.slice(factorsIdx + "Top factors:".length).trim()
+  const parts = factorRaw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const [key, val] = entry.split("=").map((s) => s.trim())
+      if (!key) return entry
+      const niceKey = key
+        .replaceAll("_", " ")
+        .replace(/^\w/, (ch) => ch.toUpperCase())
+      const numVal = Number(val)
+      return Number.isFinite(numVal) ? `${niceKey} ${numVal.toFixed(1)}` : `${niceKey} ${val || ""}`.trim()
+    })
+  return parts.join(" · ") || "Queued for evaluation"
 }
 
 export function Overview({
@@ -135,20 +169,56 @@ export function Overview({
   }, [discoveries])
 
   const displayRecommendations = useMemo(() => {
-    return recommendations.slice(0, 3).map((rec, idx) => {
-      const matched = discoveryById.get(rec.discovered_item_id)
-      const confidencePct = Math.round((rec.confidence ?? 0) * 100)
-      return {
-        id: rec.id ?? idx,
-        num: idx + 1,
-        title: matched?.title || rec.suggested_action || `Discovery #${rec.discovered_item_id}`,
-        subtitle: rec.reason || rec.suggested_action || "Queued for evaluation",
-        levelLabel: formatRecommendationLevel(rec.recommendation_level),
-        tone: recommendationTone(rec.recommendation_level),
-        confidenceText: `${confidencePct}% confidence`,
-      }
-    })
+    return recommendations
+      .filter((rec) => {
+        if (!QUALIFYING_LEVELS.has(rec.recommendation_level)) return false
+        const parsedScore = extractOverallScore(rec.reason)
+        return parsedScore === null || parsedScore >= 50
+      })
+      .slice(0, 3)
+      .map((rec, idx) => {
+        const matched = discoveryById.get(rec.discovered_item_id)
+        const confidencePct = Math.round((rec.confidence ?? 0) * 100)
+        return {
+          id: rec.id ?? idx,
+          num: idx + 1,
+          title: matched?.title || rec.suggested_action || `Discovery #${rec.discovered_item_id}`,
+          subtitle: humanizeFactors(rec.reason || rec.suggested_action),
+          levelLabel: formatRecommendationLevel(rec.recommendation_level),
+          tone: recommendationTone(rec.recommendation_level),
+          confidenceText: confidencePct > 0 ? `${confidencePct}% confidence` : "",
+        }
+      })
   }, [recommendations, discoveryById])
+
+  const recommendationBreakdown = useMemo(() => {
+    const counts = {
+      high_priority: 0,
+      worth_investigating: 0,
+      keep_in_kb: 0,
+      low_priority: 0,
+    }
+    for (const r of recommendations) {
+      if (r?.recommendation_level in counts) counts[r.recommendation_level] += 1
+    }
+    const total = recommendations.length || 0
+    const toPct = (n) => (total > 0 ? Math.round((n / total) * 100) : 0)
+    return [
+      { label: "High priority", count: counts.high_priority, value: toPct(counts.high_priority), color: "var(--cyan)" },
+      { label: "Worth investigating", count: counts.worth_investigating, value: toPct(counts.worth_investigating), color: "var(--violet)" },
+      { label: "Keep in KB", count: counts.keep_in_kb, value: toPct(counts.keep_in_kb), color: "var(--indigo-bright)" },
+      { label: "Low priority", count: counts.low_priority, value: toPct(counts.low_priority), color: "var(--magenta)" },
+    ]
+  }, [recommendations])
+
+  const cycleItemsSeries = useMemo(
+    () =>
+      [...cycles]
+        .slice(0, 8)
+        .reverse()
+        .map((c) => Number(c.items_collected ?? 0)),
+    [cycles]
+  )
 
   const activityItems = recentJobs.slice(0, 5).map((job) => ({
     title: `${job.worker_type || job.job_type || "Research"} job`,
@@ -168,13 +238,6 @@ export function Overview({
           title="Command Center"
           subtitle="Control autonomous research, inspect new signals, and decide what deserves your attention."
         />
-        <div className="command-state">
-          <StatusDot status={isRunning ? "active" : "paused"} pulse={isRunning} />
-          <div className="command-state-meta">
-            <strong>{isRunning ? "Scheduler active" : "Scheduler paused"}</strong>
-            <small>{pendingCount} queued {pendingCount === 1 ? "job" : "jobs"}</small>
-          </div>
-        </div>
       </section>
 
       <FounderOsNodeHub
@@ -197,18 +260,19 @@ export function Overview({
         onNavigate={onNavigate}
       />
 
-      <KpiCards stats={stats} loading={initialLoading} />
+      <KpiCards
+        stats={stats}
+        loading={initialLoading}
+        backendReachable={backendReachable}
+        hasCycles={cycles.length > 0}
+      />
 
       <div className="operations-grid">
         <Card variant="elevated" className="command-center-panel">
           <div>
             <div className="panel-head-row">
               <div className="panel-title-group">
-                <StatusDot status={isRunning ? "active" : "paused"} pulse={isRunning} />
                 <h3 className="panel-title">Autonomous Research Engine</h3>
-                <Pill tone={isRunning ? "success" : "danger"}>
-                  {isRunning ? "Active" : "Paused"}
-                </Pill>
               </div>
 
               <Button
@@ -224,7 +288,7 @@ export function Overview({
               </Button>
             </div>
             <p className="panel-subcopy">
-              Scheduled collection every 5 minutes. The latest completed cycle is summarized below.
+              Scheduled collection runs every 5 minutes when enabled from the header scheduler control.
             </p>
           </div>
 
@@ -361,16 +425,38 @@ export function Overview({
 
         <Card variant="glass">
           <div className="panel-head-row">
-            <h3 className="panel-title">Knowledge Base</h3>
+            <h3 className="panel-title">Knowledge Base &amp; Triage</h3>
             <Button variant="ghost" size="sm" onClick={() => onNavigate("graph")}>
               View All →
             </Button>
           </div>
 
-          <div className="kb-metric-value">
-            {Number(stats.totalDocuments || 0).toLocaleString()}
+          <div className="kb-donut-layout">
+            <div>
+              <div className="kb-metric-value">
+                {backendReachable === false ? "—" : Number(stats.totalDocuments || 0).toLocaleString()}
+              </div>
+              <p className="kb-metric-note">Documents indexed in the knowledge base</p>
+            </div>
+
+            {recommendations.length > 0 ? (
+              <div className="kb-donut-wrap">
+                <DonutChart
+                  data={recommendationBreakdown.filter((d) => d.count > 0)}
+                  centerText={String(recommendations.length)}
+                  centerSubtext="Scored"
+                  size={112}
+                />
+                <div className="kb-metric-note">
+                  {recommendationBreakdown
+                    .map((item) => `${item.label}: ${item.count}`)
+                    .join(" · ")}
+                </div>
+              </div>
+            ) : (
+              <p className="kb-metric-note">No recommendation tiers scored yet.</p>
+            )}
           </div>
-          <p className="kb-metric-note">Documents indexed in the knowledge base</p>
         </Card>
 
         <QuickBrainstormBar onQuickBrainstorm={onQuickBrainstorm} />
@@ -401,7 +487,9 @@ export function Overview({
                   </div>
                   <div className="recommendation-card__foot">
                     <Pill tone={rec.tone}>{rec.levelLabel}</Pill>
-                    <span className="style-guide-meta">{rec.confidenceText}</span>
+                    {rec.confidenceText ? (
+                      <span className="style-guide-meta">{rec.confidenceText}</span>
+                    ) : null}
                     <Button variant="ghost" size="sm" onClick={() => onNavigate("discoveries")}>
                       Inspect →
                     </Button>
@@ -411,22 +499,20 @@ export function Overview({
             </div>
           ) : (
             <EmptyState
-              title="No recommendations yet"
-              description="Generate opportunities from discoveries to populate prioritized recommendations."
+              title="Nothing above the review threshold yet"
+              description="Only discoveries scoring 50+ (Keep in KB or higher) qualify for Top Recommendations."
             />
           )}
         </Card>
 
-        <Card variant="glass" className="command-center-panel">
+        <Card variant="glass">
           <div>
             <div className="panel-head-row">
               <div className="panel-title-group">
-                <StatusDot status={isRunning ? "active" : "paused"} pulse={isRunning} />
-                <h3 className="panel-title">Autonomous Status</h3>
+                <ClockIcon size={16} color="var(--cyan)" />
+                <h3 className="panel-title">Cycle Telemetry</h3>
               </div>
-              <Pill tone={isRunning ? "success" : "danger"}>
-                {isRunning ? "Running" : "Paused"}
-              </Pill>
+              <Pill tone="cyan">{cycles.length} logged</Pill>
             </div>
             <p className="panel-subcopy">
               {cycles[0]?.started_at
@@ -434,6 +520,26 @@ export function Overview({
                 : "No discovery cycle recorded yet."}
             </p>
           </div>
+
+          {cycleItemsSeries.length >= 2 ? (
+            <div className="cycle-sparkline-row">
+              <div>
+                <div className="cycle-sparkline-label">Items collected per cycle</div>
+                <div className="style-guide-meta">
+                  Recent {cycleItemsSeries.length} cycles · Queue: {pendingCount} pending
+                </div>
+              </div>
+              <Sparkline
+                data={cycleItemsSeries}
+                label="Items collected across recent discovery cycles"
+                width={136}
+                height={38}
+                color="var(--cyan)"
+              />
+            </div>
+          ) : (
+            <p className="panel-subcopy">Queue depth: {pendingCount} pending</p>
+          )}
         </Card>
       </div>
     </div>
