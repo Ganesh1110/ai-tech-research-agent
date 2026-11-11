@@ -135,7 +135,10 @@ class DiscoveryCoordinator:
 
             cycle.failed_collectors = failed_collectors or []
 
-            duration = (now - cycle.started_at).total_seconds()
+            started_at = cycle.started_at
+            if started_at and started_at.tzinfo is None:
+                started_at = started_at.replace(tzinfo=timezone.utc)
+            duration = max(0.0, (now - started_at).total_seconds()) if started_at else 0.0
 
             cycle.duration_seconds = duration
 
@@ -147,55 +150,43 @@ class DiscoveryCoordinator:
 
         """Enqueue one collection job per discovery category, skipping sources paused by circuit breaker."""
 
-        enqueued = 0
-
         from app.services.circuit_breaker import CIRCUIT_BREAKER
 
+        active_categories: List[str] = []
         for category in DISCOVERY_CATEGORIES:
-
             source_key = f"discovery:{category}"
-
             if not CIRCUIT_BREAKER.can_execute(source_key):
-
                 logger.info(
                     "Skipping collection job for category=%s: Circuit breaker active (paused for today)",
                     category,
                 )
-
                 continue
+            active_categories.append(category)
 
+        expected_jobs = len(active_categories)
+        if expected_jobs == 0:
+            self.finish_cycle(cycle_id=cycle_id, status="completed")
+            return 0
+
+        enqueued = 0
+        for category in active_categories:
             worker_type = CATEGORY_WORKER_MAP[category]
-
             payload: Dict[str, Any] = {
-
                 "cycle_id": cycle_id,
-
                 "category": category,
-
+                "expected_jobs": expected_jobs,
             }
-
             self.job_queue.enqueue(
-
                 job_type="collect_category",
-
                 worker_type=worker_type,
-
                 payload=payload,
-
             )
-
             enqueued += 1
-
             logger.info(
-
                 "Enqueued collection job: category=%s worker=%s cycle=%s",
-
                 category,
-
                 worker_type,
-
                 cycle_id,
-
             )
 
         return enqueued
@@ -224,12 +215,19 @@ class DiscoveryCoordinator:
             cycle.items_deduped = deduped
             cycle.high_potential_count = high
             cycle.failed_collectors = sorted({j.worker_type for j in failed})
-            # Jobs are enqueued sequentially; do not finish while the scheduler
-            # is still adding the remaining category jobs.
-            if len(jobs) >= len(DISCOVERY_CATEGORIES) and len(terminal) == len(jobs):
+            expected_jobs = max(
+                (int((j.payload or {}).get("expected_jobs") or 0) for j in jobs),
+                default=0,
+            )
+            if len(terminal) == len(jobs) and (expected_jobs == 0 or len(jobs) >= expected_jobs):
                 now = datetime.now(timezone.utc)
+                started_at = cycle.started_at
+                if started_at and started_at.tzinfo is None:
+                    started_at = started_at.replace(tzinfo=timezone.utc)
                 cycle.finished_at = now
-                cycle.duration_seconds = (now - cycle.started_at).total_seconds()
+                cycle.duration_seconds = (
+                    max(0.0, (now - started_at).total_seconds()) if started_at else 0.0
+                )
                 cycle.status = "failed" if failed else "completed"
             db.commit()
 

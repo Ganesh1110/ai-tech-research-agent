@@ -241,13 +241,17 @@ class JobQueue:
             ]
             if claimed_by is not None:
                 conditions.append(AgentJob.claimed_by == claimed_by)
+            cycle_id = (job.payload or {}).get("cycle_id")
             res = db.execute(
                 update(AgentJob)
                 .where(*conditions)
                 .values(**values)
             )
             db.commit()
-            return res.rowcount == 1
+            updated = res.rowcount == 1
+        if updated and cycle_id is not None:
+            self._finalize_cycle(cycle_id)
+        return updated
 
     # ---- fail ----------------------------------------------------------
 
@@ -286,7 +290,8 @@ class JobQueue:
             if claimed_by is not None and job.claimed_by != claimed_by:
                 return False
 
-            if retry and job.retry_count < job.max_retries:
+            is_terminal_failure = not (retry and job.retry_count < job.max_retries)
+            if not is_terminal_failure:
                 values = {
                     "error": error,
                     "finished_at": None,
@@ -311,13 +316,22 @@ class JobQueue:
             ]
             if claimed_by is not None:
                 conditions.append(AgentJob.claimed_by == claimed_by)
+            cycle_id = (job.payload or {}).get("cycle_id")
             res = db.execute(
                 update(AgentJob)
                 .where(*conditions)
                 .values(**values)
             )
             db.commit()
-            return res.rowcount == 1
+            updated = res.rowcount == 1
+        if updated and is_terminal_failure and cycle_id is not None:
+            self._finalize_cycle(cycle_id)
+        return updated
+
+    def _finalize_cycle(self, cycle_id: int) -> None:
+        from app.autonomous.coordinator import DiscoveryCoordinator
+
+        DiscoveryCoordinator(self).update_cycle_from_jobs(cycle_id)
 
     # ---- query ---------------------------------------------------------
 
