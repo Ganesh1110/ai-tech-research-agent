@@ -93,7 +93,9 @@ function buildHubModel({
       tab: "discoveries",
       countText: !discoveriesLoaded
         ? "not loaded here"
-        : `${githubCount} discovered`,
+        : discoveries.length > 0
+        ? `${githubCount} of latest ${discoveries.length}`
+        : "0 discovered",
       status: githubCount > 0 ? "active" : "idle",
       y: 50,
     },
@@ -103,7 +105,9 @@ function buildHubModel({
       tab: "papers",
       countText: !discoveriesLoaded
         ? "not loaded here"
-        : `${arxivCount} discovered`,
+        : discoveries.length > 0
+        ? `${arxivCount} of latest ${discoveries.length}`
+        : "0 discovered",
       status: arxivCount > 0 ? "active" : "idle",
       y: 122,
     },
@@ -113,7 +117,9 @@ function buildHubModel({
       tab: "discoveries",
       countText: !discoveriesLoaded
         ? "not loaded here"
-        : `${rssCount} discovered`,
+        : discoveries.length > 0
+        ? `${rssCount} of latest ${discoveries.length}`
+        : "0 discovered",
       status: rssCount > 0 ? "active" : "idle",
       y: 194,
     },

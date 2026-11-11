@@ -189,7 +189,7 @@ export function Header({
           </button>
 
           <Button
-            variant={isSchedulerRunning ? "secondary" : "danger"}
+            variant={isSchedulerRunning ? "secondary" : "warning"}
             size="sm"
             pill
             onClick={onToggleScheduler}
@@ -209,7 +209,7 @@ export function Header({
                 </>
               ) : (
                 <>
-                  <PlayIcon size={10} color="var(--success-text)" aria-hidden="true" />
+                  <PlayIcon size={10} color="var(--warning-text)" aria-hidden="true" />
                   <span>Start</span>
                 </>
               )}

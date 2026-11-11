@@ -8,6 +8,7 @@ export function BottomTicker({
   insightText = "",
   runtimeLabel = "Infospica",
   runtimeStatus = "active",
+  isOffline = false,
 }) {
   const [isHidden, setIsHidden] = useState(
     typeof document !== "undefined" ? document.visibilityState === "hidden" : false
@@ -23,8 +24,9 @@ export function BottomTicker({
 
   return (
     <div
-      className={`bottom-ticker ${isHidden ? "is-paused" : ""}`.trim()}
+      className={`bottom-ticker ${isHidden ? "is-paused" : ""} ${isOffline ? "is-offline" : ""}`.trim()}
       data-paused={isHidden ? "true" : "false"}
+      data-offline={isOffline ? "true" : "false"}
       role="status"
       aria-label="Live terminal telemetry strip"
     >

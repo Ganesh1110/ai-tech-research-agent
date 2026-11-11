@@ -88,6 +88,7 @@ export default function App() {
   const [feasibilityIdea, setFeasibilityIdea] = useState("")
   const [trendingTab, setTrendingTab] = useState("frameworks")
   const [backendReachable, setBackendReachable] = useState(null)
+  const [telemetryUpdatedAt, setTelemetryUpdatedAt] = useState(null)
   const [initialLoading, setInitialLoading] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const drawerTriggerRef = useRef(null)
@@ -161,6 +162,7 @@ export default function App() {
       const docs = await kbDocuments(50, options).catch(() => ({ documents: [] }))
       if (signal?.aborted) return
       if (docs && docs.documents) setKbDocs(docs.documents)
+      if (h) setTelemetryUpdatedAt(new Date())
     } catch (e) {
       console.warn("Initial data load encountered a non-fatal error:", e)
     } finally {
@@ -183,8 +185,20 @@ export default function App() {
       if (!active || document.hidden || statusRequestInFlight.current) return
       try {
         const s = await loadSchedulerStatus(controller.signal)
-        if (active && s) setSchedulerStatus(s)
-      } catch {}
+        if (active && s) {
+          setSchedulerStatus(s)
+          setBackendReachable(true)
+          setTelemetryUpdatedAt(new Date())
+        }
+      } catch {
+        const h = await health({ signal: controller.signal }).catch(() => null)
+        if (!active || controller.signal.aborted) return
+        setBackendReachable(Boolean(h))
+        if (h) {
+          setHealthData(h)
+          setTelemetryUpdatedAt(new Date())
+        }
+      }
     }
     const interval = setInterval(poll, 12000)
 
@@ -306,17 +320,20 @@ export default function App() {
 
   const runtimeState = getRuntimeChipState(healthData, backendReachable)
 
-  const lastCycleTime = cycles[0]?.started_at
-    ? new Date(cycles[0].started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : "No cycles"
+  const lastCycleTime =
+    backendReachable === false
+      ? "—"
+      : cycles[0]?.started_at
+      ? new Date(cycles[0].started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      : "No cycles"
 
   // Data sources shared cleanly across Overview hub & BottomTicker:
-  // - `discoveries`: GET /api/autonomous/discoveries?limit=50 (SQL table `discovered_items`)
+  // - `discoveries`: GET /api/autonomous/discoveries?limit=50 (SQL table `discovered_items`, latest 50 rows)
   // - `kbStatsData`: GET /api/kb/stats (SQL tables `knowledge_documents` & vector chunks)
   // - `jobs`: GET /api/autonomous/jobs?limit=30 (SQL table `autonomous_jobs`)
   const tickerInsight = useMemo(() => {
     if (backendReachable === false) {
-      return "Backend API unreachable — telemetry paused"
+      return "— · Offline (backend unreachable)"
     }
     const sourceMap = discoveries.reduce((acc, item) => {
       const key = item?.source || "other"
@@ -328,14 +345,20 @@ export default function App() {
       .map(([name, count]) => `${count} ${name}`)
     const queuedCount = jobs.filter((j) => j.status === "pending" || j.status === "running").length
     const discoveredPart = discoveries.length > 0
-      ? `${discoveries.length} discovered (${sourceParts.join(" · ")})`
+      ? `Latest ${discoveries.length} (${sourceParts.join(" · ")})`
       : "0 discovered items"
+    const updatedPart = telemetryUpdatedAt
+      ? `updated ${telemetryUpdatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+      : null
     return [
       discoveredPart,
       `${stats.totalDocuments} KB ${stats.totalDocuments === 1 ? "doc" : "docs"}`,
       `${queuedCount} queued`,
-    ].join(" · ")
-  }, [backendReachable, discoveries, jobs, stats.totalDocuments])
+      updatedPart,
+    ]
+      .filter(Boolean)
+      .join(" · ")
+  }, [backendReachable, discoveries, jobs, stats.totalDocuments, telemetryUpdatedAt])
 
   return (
     <div className="app-shell">
@@ -560,6 +583,7 @@ export default function App() {
         insightText={tickerInsight}
         runtimeLabel={`${runtimeState.label} · ${runtimeState.detail}`}
         runtimeStatus={runtimeState.dotStatus}
+        isOffline={backendReachable === false}
       />
     </div>
   )

@@ -793,6 +793,14 @@ textarea:focus-visible,
   opacity: 0.72;
 }
 
+.bottom-ticker.is-offline {
+  opacity: 0.68;
+}
+
+.bottom-ticker.is-offline .ticker-badge {
+  color: var(--warning-text);
+}
+
 .ticker-left,
 .ticker-right {
   display: flex;
@@ -942,6 +950,18 @@ textarea:focus-visible,
   border-color: var(--border-subtle);
 }
 
+.ui-btn--warning {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  border-color: var(--warning-border);
+}
+
+.ui-btn--warning:hover:not(:disabled),
+.ui-btn--warning.is-hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: var(--warning);
+}
+
 .ui-btn--danger {
   background: var(--danger-bg);
   color: var(--danger-text);
@@ -1088,6 +1108,8 @@ textarea:focus-visible,
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  align-items: stretch;
   gap: 14px;
 }
 
@@ -1100,6 +1122,7 @@ textarea:focus-visible,
   display: flex;
   flex-direction: column;
   gap: 6px;
+  height: 100%;
   min-width: 0;
   position: relative;
   overflow: hidden;
@@ -3784,6 +3807,20 @@ textarea:focus-visible,
   color: var(--text);
   line-height: 1.6;
   overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.lab-summary-text.is-collapsed {
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.lab-summary-toggle-row {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 2px;
 }
 
 .lab-stack-grid {

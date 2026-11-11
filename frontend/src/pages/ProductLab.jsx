@@ -146,6 +146,7 @@ export function ProductLab({ onNavigateToBrainstorm }) {
   const [error, setError] = useState(null)
   const [selectedBlueprint, setSelectedBlueprint] = useState(null)
   const [detailTab, setDetailTab] = useState("architecture")
+  const [isSummaryExpanded, setIsSummaryExpanded] = useState(false)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showReviewModal, setShowReviewModal] = useState(false)
   const [reviewTab, setReviewTab] = useState("audit") // audit | sprints | code
@@ -170,6 +171,11 @@ export function ProductLab({ onNavigateToBrainstorm }) {
     "Phase 3: Real-time React dashboard UI with streaming output",
     "Phase 4: Docker Compose deployment & automated test suite",
   ])
+
+  // Reset expanded summary state when switching blueprints
+  useEffect(() => {
+    setIsSummaryExpanded(false)
+  }, [selectedBlueprint?.id])
 
   // Close modals on Escape key
   useEffect(() => {
@@ -479,7 +485,6 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
           value={kpiUnknown ? "—" : draftCount}
           note={error ? "Unavailable" : "Awaiting MVP build"}
           accent="cyan"
-          badge={!kpiUnknown && draftCount > 0 ? <Pill tone="cyan">Draft</Pill> : null}
           loading={isLoading && !error && !hasLoaded}
         />
         <KpiTile
@@ -492,7 +497,7 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
         <KpiTile
           label="Selected Epics"
           value={kpiUnknown || !selectedBlueprint ? "—" : selectedEpics}
-          note={error ? "Unavailable" : selectedBlueprint ? selectedBlueprint.name : "No blueprint selected"}
+          note={error ? "Unavailable" : selectedBlueprint ? "In selected blueprint" : "No blueprint selected"}
           accent="magenta"
           loading={isLoading && !error && !hasLoaded}
         />
@@ -620,16 +625,40 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
                 />
 
                 {/* Architecture Overview */}
-                <section
-                  id="lab-mobile-detail-panel-architecture"
-                  className={`lab-section lab-section-box ${detailTab === "architecture" ? "is-active" : ""}`.trim()}
-                  aria-label="System Architecture Summary"
-                >
-                  <div className="lab-section-title">System Architecture Summary</div>
-                  <div className="lab-summary-text">
-                    {selectedBlueprint.architecture_summary || "No architectural description provided."}
-                  </div>
-                </section>
+                {(() => {
+                  const summaryText =
+                    selectedBlueprint.architecture_summary || "No architectural description provided."
+                  const canCollapseSummary =
+                    summaryText.length > 260 || summaryText.split(/\r?\n/).length > 4
+                  return (
+                    <section
+                      id="lab-mobile-detail-panel-architecture"
+                      className={`lab-section lab-section-box ${detailTab === "architecture" ? "is-active" : ""}`.trim()}
+                      aria-label="System Architecture Summary"
+                    >
+                      <div className="lab-section-title">System Architecture Summary</div>
+                      <div
+                        id="lab-architecture-summary-text"
+                        className={`lab-summary-text ${canCollapseSummary && !isSummaryExpanded ? "is-collapsed" : ""}`.trim()}
+                      >
+                        {summaryText}
+                      </div>
+                      {canCollapseSummary && (
+                        <div className="lab-summary-toggle-row">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-expanded={isSummaryExpanded}
+                            aria-controls="lab-architecture-summary-text"
+                            onClick={() => setIsSummaryExpanded((prev) => !prev)}
+                          >
+                            {isSummaryExpanded ? "Show less" : "Show more"}
+                          </Button>
+                        </div>
+                      )}
+                    </section>
+                  )
+                })()}
 
                 {/* Tech Stack Matrix */}
                 <section
