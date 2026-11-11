@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
+import tests  # noqa: F401
 from app.agent.tools import TOOL_REGISTRY, SearchTools
 from app.api.server import app
 from app.services.search_engine import SearchEngineService

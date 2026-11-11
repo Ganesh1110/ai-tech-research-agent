@@ -1,46 +1,33 @@
 """F05 safety gate tests: JOB_MAX_AGE_SECONDS claim expiry, cleanup CLI, backlog gate, and scheduler idempotency."""
 
 import io
-import os
 import sys
-import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from tests import IsolatedDBTestCase
+
+from app import main as main_module
+from app.autonomous.coordinator import DISCOVERY_CATEGORIES, DiscoveryCoordinator
+from app.autonomous.job_queue import (
+    JOB_STATUS_EXPIRED,
+    JOB_STATUS_PENDING,
+    JOB_STATUS_RUNNING,
+    JobQueue,
+    run_autonomous_cleanup,
+)
+from app.autonomous.worker import WorkerManager
+from app.config import settings
+from app.database.models import AgentJob, DiscoveryCycle
 
 
-class TestF05BacklogSafety(unittest.TestCase):
+class TestF05BacklogSafety(IsolatedDBTestCase):
     """Ensure stale backlogs cannot drain through live collectors and cleanup/idempotency work."""
-
-    def setUp(self):
-        from app.database.models import Base
-
-        tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-        self.db_path = tmp.name
-        tmp.close()
-        self.db_url = f"sqlite:///{self.db_path}"
-        self.engine = create_engine(
-            self.db_url,
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(bind=self.engine)
-        self.Session = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
-
-    def tearDown(self):
-        self.engine.dispose()
-        if os.path.exists(self.db_path):
-            os.unlink(self.db_path)
 
     def test_claim_next_skips_and_expires_pending_jobs_older_than_max_age(self):
         """claim_next must expire pending jobs older than JOB_MAX_AGE_SECONDS and only claim fresh ones."""
-        from app.autonomous.job_queue import JOB_STATUS_EXPIRED, JOB_STATUS_RUNNING, JobQueue
-        from app.config import settings
-        from app.database.models import AgentJob
-
         self.assertEqual(settings.JOB_MAX_AGE_SECONDS, 3600)
 
         with patch("app.autonomous.job_queue.SessionLocal", self.Session), \
@@ -75,9 +62,6 @@ class TestF05BacklogSafety(unittest.TestCase):
 
     def test_scheduler_idempotency_skips_existing_pending_or_running_worker_types(self):
         """DiscoveryCoordinator must not enqueue duplicate jobs for active pending/running worker_types."""
-        from app.autonomous.coordinator import DISCOVERY_CATEGORIES, DiscoveryCoordinator
-        from app.autonomous.job_queue import JobQueue
-
         with patch("app.autonomous.job_queue.SessionLocal", self.Session), \
              patch("app.autonomous.job_queue.engine", self.engine), \
              patch("app.autonomous.coordinator.SessionLocal", self.Session), \
@@ -101,14 +85,6 @@ class TestF05BacklogSafety(unittest.TestCase):
 
     def test_cleanup_dry_run_default_and_apply_marks_expired_and_abandoned(self):
         """Dry run prints counts without mutating DB; apply expires old pending jobs & abandons orphan cycles."""
-        from app.autonomous.job_queue import (
-            JOB_STATUS_EXPIRED,
-            JOB_STATUS_PENDING,
-            JobQueue,
-            run_autonomous_cleanup,
-        )
-        from app.database.models import AgentJob, DiscoveryCycle
-
         with patch("app.autonomous.job_queue.SessionLocal", self.Session), \
              patch("app.autonomous.job_queue.engine", self.engine):
             jq = JobQueue()
@@ -158,10 +134,6 @@ class TestF05BacklogSafety(unittest.TestCase):
 
     def test_worker_manager_blocks_startup_when_stale_backlog_present_until_cleaned(self):
         """WorkerManager must refuse to start on a DB with stale backlog instead of auto-cleaning or draining."""
-        from app.autonomous.job_queue import JOB_STATUS_PENDING, JobQueue, run_autonomous_cleanup
-        from app.autonomous.worker import WorkerManager
-        from app.database.models import AgentJob
-
         with patch("app.autonomous.job_queue.SessionLocal", self.Session), \
              patch("app.autonomous.job_queue.engine", self.engine):
             jq = JobQueue()
@@ -194,10 +166,6 @@ class TestF05BacklogSafety(unittest.TestCase):
 
     def test_cli_autonomous_cleanup_flag(self):
         """python -m app.main --autonomous-cleanup supports dry-run default and --apply."""
-        from app import main as main_module
-        from app.autonomous.job_queue import JOB_STATUS_EXPIRED, JOB_STATUS_PENDING, JobQueue
-        from app.database.models import AgentJob
-
         with patch("app.autonomous.job_queue.SessionLocal", self.Session), \
              patch("app.autonomous.job_queue.engine", self.engine), \
              patch("app.main.create_tables"):

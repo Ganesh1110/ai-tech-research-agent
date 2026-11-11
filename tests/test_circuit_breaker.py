@@ -12,43 +12,16 @@
 
 from __future__ import annotations
 
-import os
-import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
-from app.config import settings
-
-# Temporary isolated database
-_test_db_file = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-_test_db_path = _test_db_file.name
-_test_db_file.close()
-
-os.environ["DATABASE_URL"] = f"sqlite:///{_test_db_path}"
-os.environ["ENVIRONMENT"] = "test"
-settings.DATABASE_URL = f"sqlite:///{_test_db_path}"
-settings.ENVIRONMENT = "test"
-
-import app.database.db as db_module
-
-db_module.engine = create_engine(
-    settings.DATABASE_URL,
-    connect_args={"check_same_thread": False},
-)
-db_module.SessionLocal = sessionmaker(
-    bind=db_module.engine,
-    autoflush=False,
-    expire_on_commit=False,
-)
-
+import tests  # noqa: F401
 from app.api.server import app
 from app.autonomous.coordinator import DiscoveryCoordinator
 from app.autonomous.job_queue import JobQueue
-from app.database.db import create_tables
-from app.database.models import SourceCircuitBreaker
+from app.database.db import SessionLocal, create_tables
+from app.database.models import AgentJob, SourceCircuitBreaker
 from app.services.circuit_breaker import CircuitBreakerService
 
 
@@ -59,26 +32,16 @@ class TestCircuitBreaker(unittest.TestCase):
         create_tables()
 
     def setUp(self):
-        db_module.engine = create_engine(
-            settings.DATABASE_URL,
-            connect_args={"check_same_thread": False},
-        )
-        db_module.SessionLocal = sessionmaker(
-            bind=db_module.engine,
-            autoflush=False,
-            expire_on_commit=False,
-        )
         create_tables()
+        with SessionLocal() as db:
+            db.query(AgentJob).delete()
+            db.commit()
         self.cb = CircuitBreakerService()
         self.cb.reset()
 
     @classmethod
     def tearDownClass(cls):
-        if os.path.exists(_test_db_path):
-            try:
-                os.remove(_test_db_path)
-            except OSError:
-                pass
+        pass
 
     def test_three_strikes_trips_circuit_breaker(self):
         """Test that 3 consecutive zero-yield runs trip the breaker for the day."""

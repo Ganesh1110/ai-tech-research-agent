@@ -6,39 +6,13 @@ verifying that all functionality works cleanly on a fresh environment.
 
 from __future__ import annotations
 
-import os
-import tempfile
 import unittest
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
-from app.config import settings
-
-# Point to temporary test database before importing DB models
-_test_db_file = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-_test_db_path = _test_db_file.name
-_test_db_file.close()
-
-os.environ["DATABASE_URL"] = f"sqlite:///{_test_db_path}"
-os.environ["ENVIRONMENT"] = "test"
-settings.DATABASE_URL = f"sqlite:///{_test_db_path}"
-settings.ENVIRONMENT = "test"
-
-# Re-bind engine & SessionLocal to test DB
-import app.database.db as db_module
-db_module.engine = create_engine(
-    settings.DATABASE_URL,
-    connect_args={"check_same_thread": False},
-)
-db_module.SessionLocal = sessionmaker(
-    bind=db_module.engine,
-    autoflush=False,
-    expire_on_commit=False,
-)
-
+import tests  # noqa: F401
 from app.api.server import app
+from app.config import settings
 from app.database.db import SessionLocal, create_tables
 from app.database.models import (
     ResearchItem,
@@ -55,30 +29,12 @@ class TestFounderOS(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        settings.DATABASE_URL = f"sqlite:///{_test_db_path}"
-        db_module.engine = create_engine(
-            settings.DATABASE_URL,
-            connect_args={"check_same_thread": False},
-        )
-        db_module.SessionLocal = sessionmaker(
-            bind=db_module.engine,
-            autoflush=False,
-            expire_on_commit=False,
-        )
-        import app.api.routes as routes_module
-        routes_module.SessionLocal = db_module.SessionLocal
-
         create_tables()
         cls.client = TestClient(app)
 
     @classmethod
     def tearDownClass(cls):
-        db_module.engine.dispose()
-        if os.path.exists(_test_db_path):
-            try:
-                os.remove(_test_db_path)
-            except OSError:
-                pass
+        pass
 
     def setUp(self):
         # Reset and seed predictable test fixtures for each test method

@@ -1,37 +1,26 @@
 """Step 3 tests: in-process API worker loop, config defaults, lifespan startup/shutdown, and status."""
 
-import os
-import tempfile
 import time
 import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+
+from tests import IsolatedDBTestCase
+
+from app.api import routes
+from app.api.server import create_app
+from app.autonomous.job_queue import JOB_STATUS_COMPLETED, JobQueue
+from app.autonomous.worker import WorkerManager
+from app.config import settings
+from app.database.models import SystemConfig
 
 
-class TestApiWorkerLoop(unittest.TestCase):
+class TestApiWorkerLoop(IsolatedDBTestCase):
     """Verify API worker lifecycle, leader lock, config defaults, and status reporting."""
-
-    def setUp(self):
-        from app.database.models import Base
-
-        tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-        self.db_path = tmp.name
-        tmp.close()
-        self.db_url = f"sqlite:///{self.db_path}"
-        self.engine = create_engine(
-            self.db_url,
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(bind=self.engine)
-        self.Session = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
 
     def tearDown(self):
         try:
-            from app.api import routes
-
             if getattr(routes, "_worker_manager", None) is not None:
                 routes._worker_manager.stop()
                 routes._worker_manager = None
@@ -40,14 +29,10 @@ class TestApiWorkerLoop(unittest.TestCase):
                 routes._scheduler = None
         except Exception:
             pass
-        self.engine.dispose()
-        if os.path.exists(self.db_path):
-            os.unlink(self.db_path)
+        super().tearDown()
 
     def test_worker_config_defaults_for_sqlite(self):
         """WORKER_ENABLED defaults to True and WORKER_CONCURRENCY defaults to 1 for SQLite."""
-        from app.config import settings
-
         self.assertTrue(hasattr(settings, "WORKER_ENABLED"))
         self.assertTrue(hasattr(settings, "WORKER_CONCURRENCY"))
         self.assertIs(settings.WORKER_ENABLED, True)
@@ -56,11 +41,6 @@ class TestApiWorkerLoop(unittest.TestCase):
 
     def test_start_processes_jobs_and_reports_worker_status(self):
         """POST /api/autonomous/start starts worker loop, drains jobs, and /status reports worker."""
-        from app.api import routes
-        from app.api.server import create_app
-        from app.autonomous.job_queue import JOB_STATUS_COMPLETED, JobQueue
-        from app.config import settings
-
         routes._scheduler = None
         routes._worker_manager = None
 
@@ -116,11 +96,6 @@ class TestApiWorkerLoop(unittest.TestCase):
 
     def test_lifespan_resumes_when_persisted_running_and_stops_on_shutdown(self):
         """App lifespan startup resumes scheduler + worker if persisted running, and stops on exit."""
-        from app.api import routes
-        from app.api.server import create_app
-        from app.config import settings
-        from app.database.models import SystemConfig
-
         routes._scheduler = None
         routes._worker_manager = None
 
@@ -162,8 +137,6 @@ class TestApiWorkerLoop(unittest.TestCase):
 
     def test_leader_lock_allows_only_one_active_worker_manager_per_db(self):
         """Second WorkerManager on the same DB must not acquire duplicate leader lock."""
-        from app.autonomous.worker import WorkerManager
-
         m1 = WorkerManager(lock_key=self.db_url, poll_seconds=0.05)
         m2 = WorkerManager(lock_key=self.db_url, poll_seconds=0.05)
         try:

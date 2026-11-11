@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import sessionmaker
 
+import tests  # noqa: F401
 from app.autonomous.job_queue import JobQueue
 from app.database.models import AgentJob, Base
 

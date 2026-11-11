@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+import tests  # noqa: F401
 from app.database.models import Base, GlobalProblem, WeeklyBriefing
 
 

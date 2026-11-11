@@ -10,6 +10,7 @@ from unittest.mock import patch
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+import tests  # noqa: F401
 from app.autonomous.job_queue import (
     JOB_STATUS_COMPLETED,
     JOB_STATUS_FAILED,

@@ -8,6 +8,7 @@ from unittest.mock import patch
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
+import tests  # noqa: F401
 from app.api.schemas import RecommendationItemResponse
 from app.autonomous.recommendation import RecommendationEngine
 from app.database.models import Base, DiscoveredItem, Recommendation

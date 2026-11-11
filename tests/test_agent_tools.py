@@ -10,38 +10,10 @@
 from __future__ import annotations
 
 import base64
-import os
-import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
-from app.config import settings
-
-# Temporary isolated database
-_test_db_file = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-_test_db_path = _test_db_file.name
-_test_db_file.close()
-
-os.environ["DATABASE_URL"] = f"sqlite:///{_test_db_path}"
-os.environ["ENVIRONMENT"] = "test"
-settings.DATABASE_URL = f"sqlite:///{_test_db_path}"
-settings.ENVIRONMENT = "test"
-
-import app.database.db as db_module
-
-db_module.engine = create_engine(
-    settings.DATABASE_URL,
-    connect_args={"check_same_thread": False},
-)
-db_module.SessionLocal = sessionmaker(
-    bind=db_module.engine,
-    autoflush=False,
-    expire_on_commit=False,
-)
-
+import tests  # noqa: F401
 from app.agent.tools import (
     ArxivTools,
     CustomerPainTools,
@@ -54,7 +26,8 @@ from app.agent.tools import (
     WebTools,
     safe_eval_math,
 )
-from app.database.db import create_tables
+from app.database import db as db_module
+from app.database.db import SessionLocal, create_tables
 from app.database.models import GlobalProblem, ResearchItem
 
 
@@ -65,24 +38,14 @@ class TestAgentTools(unittest.TestCase):
         create_tables()
 
     def setUp(self):
-        db_module.engine = create_engine(
-            settings.DATABASE_URL,
-            connect_args={"check_same_thread": False},
-        )
-        db_module.SessionLocal = sessionmaker(
-            bind=db_module.engine,
-            autoflush=False,
-            expire_on_commit=False,
-        )
         create_tables()
 
     @classmethod
     def tearDownClass(cls):
-        if os.path.exists(_test_db_path):
-            try:
-                os.remove(_test_db_path)
-            except OSError:
-                pass
+        with SessionLocal() as db:
+            db.query(GlobalProblem).delete()
+            db.query(ResearchItem).delete()
+            db.commit()
 
     def test_text_extract_parser(self):
         """Test HTMLParser strips scripts/styles/nav and extracts structured paragraphs."""

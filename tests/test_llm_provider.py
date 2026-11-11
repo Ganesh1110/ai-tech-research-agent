@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
+import tests  # noqa: F401
 from app.api.server import app
 from app.config import settings
 from app.llm.ollama_client import OllamaClient

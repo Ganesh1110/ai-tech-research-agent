@@ -29,9 +29,15 @@ engine = create_engine(
 def _configure_sqlite_connection(dbapi_connection, _connection_record):
     if engine.dialect.name == "sqlite":
         cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA busy_timeout = 5000")
-        cursor.execute("PRAGMA journal_mode = WAL")
-        cursor.close()
+        try:
+            cursor.execute("PRAGMA busy_timeout = 5000")
+            mode_row = cursor.execute("PRAGMA journal_mode").fetchone()
+            if not mode_row or str(mode_row[0]).lower() != "wal":
+                cursor.execute("PRAGMA journal_mode = WAL")
+        except Exception:
+            pass
+        finally:
+            cursor.close()
 
 
 SessionLocal = sessionmaker(
