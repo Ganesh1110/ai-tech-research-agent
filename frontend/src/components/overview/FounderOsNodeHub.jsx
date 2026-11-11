@@ -1,5 +1,6 @@
 import React, { memo, useMemo } from "react"
 import { ErrorState, Pill, Skeleton, StatusDot } from "../common/ui"
+import { formatUtcShortTime, getWorkerStateMeta } from "../../utils/worker"
 
 /**
  * Data source map for every node in the Founder OS Agent hub (matching BottomTicker source of truth):
@@ -28,6 +29,58 @@ function countByProblemSource(problems, sourceName) {
   return problems.filter(
     (p) => (p.source || "").toLowerCase().replace(/\s+/g, "") === target
   ).length
+}
+
+function resolveCategoryOutcomeState(outcome, fallbackCountText, fallbackStatus) {
+  if (!outcome) {
+    return { status: fallbackStatus, countText: fallbackCountText, tooltip: null }
+  }
+  const s = String(outcome.status || "").toLowerCase()
+  const timeText = formatUtcShortTime(outcome.finished_at)
+  const workerLabel = outcome.worker_type ? ` (${outcome.worker_type})` : ""
+
+  if (s === "not_implemented") {
+    return {
+      status: "idle",
+      countText: "not implemented",
+      tooltip: `Collector${workerLabel}: not implemented`,
+    }
+  }
+  if (s === "failed" || s === "error") {
+    return {
+      status: "error",
+      countText: timeText ? `failed · ${timeText}` : "failed",
+      tooltip: `Last attempt failed${timeText ? ` at ${timeText}` : ""}${
+        outcome.error ? ` — ${outcome.error}` : ""
+      }`,
+    }
+  }
+  if (s === "completed" || s === "done" || s === "success") {
+    return {
+      status: "active",
+      countText: timeText ? `${fallbackCountText} · ${timeText}` : fallbackCountText,
+      tooltip: `Last success${timeText ? ` at ${timeText}` : ""}${workerLabel}`,
+    }
+  }
+  if (s === "running") {
+    return {
+      status: "active",
+      countText: `${fallbackCountText} · running`,
+      tooltip: `Collector running${workerLabel}`,
+    }
+  }
+  if (s === "pending" || s === "queued") {
+    return {
+      status: "warning",
+      countText: `${fallbackCountText} · pending`,
+      tooltip: `Collector pending${workerLabel}`,
+    }
+  }
+  return {
+    status: "idle",
+    countText: s ? `${s}${timeText ? ` · ${timeText}` : ""}` : fallbackCountText,
+    tooltip: `Status: ${s || "unknown"}${workerLabel}`,
+  }
 }
 
 function buildHubModel({
@@ -89,41 +142,68 @@ function buildHubModel({
       ? "unreachable"
       : healthData?.ollama_model || "not loaded here"
 
+  const categoryOutcomes = schedulerStatus?.category_outcomes || {}
+  const workerMeta = getWorkerStateMeta(schedulerStatus?.worker)
+
+  const githubBaseCount = !discoveriesLoaded
+    ? "not loaded here"
+    : discoveries.length > 0
+    ? `${githubCount} of latest ${discoveries.length}`
+    : "0 discovered"
+  const githubState = resolveCategoryOutcomeState(
+    categoryOutcomes.github,
+    githubBaseCount,
+    githubCount > 0 ? "active" : "idle"
+  )
+
+  const arxivBaseCount = !discoveriesLoaded
+    ? "not loaded here"
+    : discoveries.length > 0
+    ? `${arxivCount} of latest ${discoveries.length}`
+    : "0 discovered"
+  const arxivState = resolveCategoryOutcomeState(
+    categoryOutcomes.research_papers,
+    arxivBaseCount,
+    arxivCount > 0 ? "active" : "idle"
+  )
+
+  const rssBaseCount = !discoveriesLoaded
+    ? "not loaded here"
+    : discoveries.length > 0
+    ? `${rssCount} of latest ${discoveries.length}`
+    : "0 discovered"
+  const rssState = resolveCategoryOutcomeState(
+    categoryOutcomes.ai_automation,
+    rssBaseCount,
+    rssCount > 0 ? "active" : "idle"
+  )
+
   const inputs = [
     {
       id: "github",
       label: "GitHub",
       tab: "discoveries",
-      countText: !discoveriesLoaded
-        ? "not loaded here"
-        : discoveries.length > 0
-        ? `${githubCount} of latest ${discoveries.length}`
-        : "0 discovered",
-      status: githubCount > 0 ? "active" : "idle",
+      countText: githubState.countText,
+      status: githubState.status,
+      tooltip: githubState.tooltip,
       y: 50,
     },
     {
       id: "arxiv",
       label: "arXiv",
       tab: "papers",
-      countText: !discoveriesLoaded
-        ? "not loaded here"
-        : discoveries.length > 0
-        ? `${arxivCount} of latest ${discoveries.length}`
-        : "0 discovered",
-      status: arxivCount > 0 ? "active" : "idle",
+      countText: arxivState.countText,
+      status: arxivState.status,
+      tooltip: arxivState.tooltip,
       y: 122,
     },
     {
       id: "rss",
       label: "RSS",
       tab: "discoveries",
-      countText: !discoveriesLoaded
-        ? "not loaded here"
-        : discoveries.length > 0
-        ? `${rssCount} of latest ${discoveries.length}`
-        : "0 discovered",
-      status: rssCount > 0 ? "active" : "idle",
+      countText: rssState.countText,
+      status: rssState.status,
+      tooltip: rssState.tooltip,
       y: 194,
     },
     {
@@ -250,7 +330,48 @@ function buildHubModel({
   const startedCyclesLabel = startedCycles >= 20 ? `${startedCycles}+` : `${startedCycles}`
   const completedCycles = cycles.filter((c) => c.status === "completed").length
   const centerStatus =
-    backendReachable === false ? "error" : isRunning ? "active" : "idle"
+    backendReachable === false
+      ? "error"
+      : workerMeta.state === "blocked"
+      ? "warning"
+      : workerMeta.state === "disabled"
+      ? "idle"
+      : isRunning
+      ? "active"
+      : "idle"
+
+  const categoryOutcomeItems = Object.entries(categoryOutcomes).map(([category, outcome]) => {
+    const s = String(outcome?.status || "").toLowerCase()
+    const timeText = formatUtcShortTime(outcome?.finished_at)
+    const label = category.replace(/_/g, " ")
+    let dotStatus = "idle"
+    let statusText = s || "unknown"
+    if (s === "not_implemented") {
+      dotStatus = "idle"
+      statusText = "not implemented"
+    } else if (s === "failed" || s === "error") {
+      dotStatus = "error"
+      statusText = timeText ? `failed · ${timeText}` : "failed"
+    } else if (s === "completed" || s === "done" || s === "success") {
+      dotStatus = "active"
+      statusText = timeText ? `completed · ${timeText}` : "completed"
+    } else if (s === "running") {
+      dotStatus = "active"
+      statusText = "running"
+    } else if (s === "pending" || s === "queued") {
+      dotStatus = "warning"
+      statusText = "pending"
+    }
+    const tooltip = [
+      `${label}: ${s || "unknown"}`,
+      outcome?.worker_type ? `worker ${outcome.worker_type}` : null,
+      timeText ? `at ${timeText}` : null,
+      outcome?.error ? outcome.error : null,
+    ]
+      .filter(Boolean)
+      .join(" · ")
+    return { category, label, dotStatus, statusText, tooltip }
+  })
 
   const center = {
     id: "founder_agent",
@@ -260,12 +381,23 @@ function buildHubModel({
     countText:
       backendReachable === false
         ? "backend offline"
+        : workerMeta.state === "blocked"
+        ? `worker blocked · ${pendingJobsLabel} queued`
+        : workerMeta.state === "disabled"
+        ? `worker disabled · ${pendingJobsLabel} queued`
         : isRunning
         ? `${pendingJobsLabel} queued · ${startedCyclesLabel} started (${completedCycles} done)`
         : `paused · ${pendingJobsLabel} queued · ${startedCyclesLabel} started`,
   }
 
-  return { inputs, topNodes, outputs, center, isActiveFlow: isRunning || pendingJobs > 0 }
+  return {
+    inputs,
+    topNodes,
+    outputs,
+    center,
+    categoryOutcomeItems,
+    isActiveFlow: isRunning || pendingJobs > 0,
+  }
 }
 
 function HubNodeLink({ node, groupName, onNavigate, className = "", style }) {
@@ -275,6 +407,7 @@ function HubNodeLink({ node, groupName, onNavigate, className = "", style }) {
       href={href}
       className={`hub-node ${className}`.trim()}
       style={style}
+      title={node.tooltip || undefined}
       aria-label={`${groupName}: ${node.label}, ${node.countText}, status ${node.status}`}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
@@ -586,6 +719,25 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
           </div>
         </div>
       </div>
+
+      {model.categoryOutcomeItems.length > 0 && (
+        <div className="hub-category-strip" aria-label="Latest collector category outcomes">
+          <span className="hub-category-strip__label">Collectors</span>
+          <div className="hub-category-strip__items">
+            {model.categoryOutcomeItems.map((item) => (
+              <span
+                key={item.category}
+                className="hub-category-chip"
+                title={item.tooltip}
+              >
+                <StatusDot status={item.dotStatus} />
+                <span className="hub-category-chip__name">{item.label}</span>
+                <span className="hub-category-chip__status">{item.statusText}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/*
         Screen-reader strategy: keep the 15 interactive <a> node links (which carry full
