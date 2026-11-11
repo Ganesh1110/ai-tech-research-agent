@@ -3598,3 +3598,122 @@ textarea:focus-visible,
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ==========================================================================
+   PRODUCT LAB PAGE PATTERNS
+   ========================================================================== */
+
+.lab-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  min-width: 0;
+}
+
+.lab-layout > * {
+  min-width: 0;
+}
+
+.lab-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lab-sidebar__heading {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.lab-blueprint-item {
+  width: 100%;
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-1);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.lab-blueprint-item:hover {
+  border-color: var(--border-bright);
+  background: var(--surface-2);
+}
+
+.lab-blueprint-item:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.lab-blueprint-item.is-selected {
+  border-color: var(--border-cyan);
+  background: rgba(34, 211, 238, 0.07);
+  box-shadow: var(--glow-cyan);
+}
+
+.lab-blueprint-item__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lab-blueprint-item__date {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.lab-blueprint-item__title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.lab-blueprint-item__tagline {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.lab-mobile-tabs {
+  display: none;
+}
+
+.lab-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+@media (max-width: 1023px) {
+  .lab-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lab-mobile-tabs {
+    display: inline-flex;
+  }
+  .lab-section {
+    display: none;
+  }
+  .lab-section.is-active {
+    display: flex;
+  }
+}

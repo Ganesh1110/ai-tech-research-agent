@@ -17,6 +17,19 @@ import {
   createProductBlueprint,
 } from "../services/api"
 import { ReportExportButtons, blueprintMarkdown } from "../components/common/ReportExportButtons"
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  KpiTile,
+  Pill,
+  SectionHeader,
+  Skeleton,
+  StatusDot,
+  Tabs,
+  useToast,
+} from "../components/common/ui"
 
 const ARCHITECTURE_PRESETS = [
   {
@@ -131,9 +144,14 @@ const QUICK_STACK_OPTIONS = {
 }
 
 export function ProductLab({ onNavigateToBrainstorm }) {
+  const toast = useToast()
+
   const [blueprints, setBlueprints] = useState([])
-  const [isLoading, setIsLoading] = useState(false)
+  const [hasLoaded, setHasLoaded] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState(null)
   const [selectedBlueprint, setSelectedBlueprint] = useState(null)
+  const [detailTab, setDetailTab] = useState("architecture")
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showReviewModal, setShowReviewModal] = useState(false)
   const [reviewTab, setReviewTab] = useState("audit") // audit | sprints | code
@@ -173,20 +191,30 @@ export function ProductLab({ onNavigateToBrainstorm }) {
 
   const loadBlueprints = useCallback(async () => {
     setIsLoading(true)
+    setError(null)
     try {
       const res = await getProductBlueprints(30)
       if (res && res.blueprints) {
         setBlueprints(res.blueprints)
-        if (res.blueprints.length > 0 && !selectedBlueprint) {
-          setSelectedBlueprint(res.blueprints[0])
-        }
+        setSelectedBlueprint((prev) => {
+          if (prev) {
+            const refreshed = res.blueprints.find((b) => b.id === prev.id)
+            if (refreshed) return refreshed
+          }
+          return res.blueprints[0] || null
+        })
+      } else {
+        setBlueprints([])
+        setSelectedBlueprint(null)
       }
+      setHasLoaded(true)
     } catch (err) {
-      console.error("Failed to load blueprints:", err)
+      setHasLoaded(false)
+      setError(err)
     } finally {
       setIsLoading(false)
     }
-  }, [selectedBlueprint])
+  }, [])
 
   useEffect(() => {
     loadBlueprints()
@@ -397,283 +425,308 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
     setTimeout(() => setCopiedCodeKey(null), 2000)
   }
 
+  const kpiUnknown = Boolean(error) || !hasLoaded
+  const draftCount = blueprints.filter((b) => (b.status || "draft") === "draft").length
+  const totalEpics = blueprints.reduce((sum, b) => sum + (b.mvp_roadmap?.length || 0), 0)
+  const selectedEpics = selectedBlueprint?.mvp_roadmap?.length || 0
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 16 }}>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span
-              style={{
-                display: "inline-flex",
-                padding: 8,
-                borderRadius: 10,
-                background: "rgba(56, 189, 248, 0.15)",
-                color: "#38bdf8",
+    <div className="page-stack">
+      <SectionHeader
+        as="h1"
+        kicker="Build / Product Architecture"
+        title="AI Product Architect & Builder"
+        subtitle="Transforming validated startup opportunities into technical blueprints, system architectures, and MVP epics."
+        icon={<BlueprintIcon size={20} />}
+        actions={
+          <div className="signal-card__actions">
+            <Button variant="secondary" pill loading={isLoading} onClick={loadBlueprints}>
+              <RefreshIcon size={14} spinning={isLoading} />
+              Refresh
+            </Button>
+            <Button
+              variant="primary"
+              pill
+              onClick={() => {
+                setNameError(false)
+                setShowCreateModal(true)
               }}
             >
-              <BlueprintIcon size={22} />
-            </span>
-            <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, color: "var(--text-primary)" }}>
-              AI Product Architect & Builder
-            </h1>
+              <PlusIcon size={14} />
+              New Architecture Blueprint
+            </Button>
           </div>
-          <p style={{ margin: "6px 0 0 0", color: "var(--text-secondary)", fontSize: 14 }}>
-            Transforming validated startup opportunities into technical blueprints, system architectures, and MVP epics.
-          </p>
-        </div>
+        }
+      />
 
-        <div style={{ display: "flex", gap: 12 }}>
-          <button
-            onClick={() => {
-              setNameError(false)
-              setShowCreateModal(true)
-            }}
-            className="btn btn-primary"
-            style={{ display: "flex", alignItems: "center", gap: 8 }}
-          >
-            <PlusIcon size={16} />
-            New Architecture Blueprint
-          </button>
-        </div>
+      <div className="kpi-grid">
+        <KpiTile
+          label="Active Blueprints"
+          value={kpiUnknown ? "—" : blueprints.length}
+          note={error ? "Unavailable" : "Loaded in workspace"}
+          accent="violet"
+          loading={isLoading && !error && !hasLoaded}
+        />
+        <KpiTile
+          label="Draft Designs"
+          value={kpiUnknown ? "—" : draftCount}
+          note={error ? "Unavailable" : "Awaiting MVP build"}
+          accent="cyan"
+          badge={!kpiUnknown && draftCount > 0 ? <Pill tone="cyan">Draft</Pill> : null}
+          loading={isLoading && !error && !hasLoaded}
+        />
+        <KpiTile
+          label="Total MVP Phases"
+          value={kpiUnknown ? "—" : totalEpics}
+          note={error ? "Unavailable" : "Across loaded blueprints"}
+          accent="indigo"
+          loading={isLoading && !error && !hasLoaded}
+        />
+        <KpiTile
+          label="Selected Epics"
+          value={kpiUnknown || !selectedBlueprint ? "—" : selectedEpics}
+          note={error ? "Unavailable" : selectedBlueprint ? selectedBlueprint.name : "No blueprint selected"}
+          accent="magenta"
+          loading={isLoading && !error && !hasLoaded}
+        />
       </div>
 
       {/* Main Two-Column Layout */}
-      <div style={{ display: "grid", gridTemplateColumns: "360px 1fr", gap: 24, alignItems: "start" }}>
-        {/* Left: Blueprints List */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase" }}>
-            Active Blueprints ({blueprints.length})
-          </div>
-
-          {isLoading ? (
-            <div style={{ color: "var(--text-secondary)", fontSize: 13, padding: 20 }}>
-              Loading blueprints...
+      {error ? (
+        <ErrorState
+          title="Could not load Product Lab"
+          message={error}
+          onRetry={loadBlueprints}
+        />
+      ) : (
+        <div className="lab-layout">
+          {/* Left: Blueprints List */}
+          <aside className="lab-sidebar" aria-label="Architecture blueprints">
+            <div className="lab-sidebar__heading">
+              Active Blueprints ({hasLoaded ? blueprints.length : "—"})
             </div>
-          ) : blueprints.length === 0 ? (
-            <div
-              className="card"
-              style={{
-                padding: 28,
-                textAlign: "center",
-                background: "var(--surface-card, #1e293b)",
-                border: "1px dashed var(--border-subtle, #334155)",
-                borderRadius: 12,
-              }}
-            >
-              <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 14 }}>
-                No product blueprints yet. Convert an opportunity from Startup Studio or architect one from scratch.
+
+            {isLoading ? (
+              <div className="signal-list" aria-busy="true" aria-label="Loading blueprints">
+                <Skeleton variant="card" lines={3} />
+                <Skeleton variant="card" lines={3} />
               </div>
-              <button
-                onClick={() => setShowCreateModal(true)}
-                className="btn btn-primary"
-                style={{ fontSize: 12, padding: "6px 14px" }}
-              >
-                + Create Blueprint
-              </button>
-            </div>
-          ) : (
-            blueprints.map((bp) => {
-              const isSelected = selectedBlueprint?.id === bp.id
-              return (
-                <div
-                  key={bp.id}
-                  onClick={() => setSelectedBlueprint(bp)}
-                  className="card"
-                  style={{
-                    padding: 16,
-                    cursor: "pointer",
-                    border: isSelected ? "1px solid #38bdf8" : "1px solid var(--border-subtle, #334155)",
-                    background: isSelected ? "rgba(56, 189, 248, 0.08)" : "var(--surface-card, #1e293b)",
-                    transition: "all 0.2s",
-                    boxShadow: isSelected ? "0 4px 16px rgba(56, 189, 248, 0.15)" : undefined,
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 700,
-                        padding: "2px 8px",
-                        borderRadius: 4,
-                        background: "rgba(56, 189, 248, 0.15)",
-                        color: "#38bdf8",
-                        textTransform: "uppercase",
-                      }}
-                    >
-                      {bp.status || "draft"}
-                    </span>
-                    <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>
-                      {bp.created_at ? new Date(bp.created_at).toLocaleDateString() : ""}
-                    </span>
-                  </div>
-                  <h4 style={{ margin: "8px 0 4px 0", fontSize: 15, fontWeight: 700, color: "var(--text-primary)" }}>
-                    {bp.name}
-                  </h4>
-                  {bp.tagline && (
-                    <p style={{ margin: 0, fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.4 }}>
-                      {bp.tagline}
-                    </p>
-                  )}
-                </div>
-              )
-            })
-          )}
-        </div>
-
-        {/* Right: Selected Blueprint Detail View */}
-        <div>
-          {selectedBlueprint ? (
-            <div
-              className="card"
-              style={{
-                padding: 24,
-                display: "flex",
-                flexDirection: "column",
-                gap: 20,
-                background: "var(--surface-card, #1e293b)",
-                border: "1px solid var(--border-subtle, #334155)",
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
-                <div>
-                  <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: "var(--text-primary)" }}>
-                    {selectedBlueprint.name}
-                  </h2>
-                  <p style={{ margin: "4px 0 0 0", color: "#38bdf8", fontSize: 14 }}>
-                    {selectedBlueprint.tagline}
-                  </p>
-                </div>
-
-                <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                  <button
-                    onClick={() => setShowReviewModal(true)}
-                    className="btn btn-primary"
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
-                      fontSize: 13,
-                      padding: "8px 16px",
-                      background: "linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%)",
-                      boxShadow: "0 4px 14px rgba(14, 165, 233, 0.35)",
+            ) : blueprints.length === 0 ? (
+              <EmptyState
+                icon={<BlueprintIcon size={24} />}
+                title="No product blueprints yet"
+                description="Convert an opportunity from Startup Studio or architect one from scratch."
+                action={
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    pill
+                    onClick={() => {
+                      setNameError(false)
+                      setShowCreateModal(true)
                     }}
                   >
-                    <SparklesIcon size={16} color="#ffffff" />
-                    <span>AI Architectural Review</span>
-                  </button>
-
-                  <ReportExportButtons
-                    title={selectedBlueprint.name}
-                    filename={`${selectedBlueprint.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-blueprint`}
-                    markdown={blueprintMarkdown(selectedBlueprint)}
-                  />
-                </div>
-              </div>
-
-              {/* Architecture Overview */}
-              <div style={{ background: "var(--bg-secondary, #0f172a)", padding: 16, borderRadius: 8, border: "1px solid var(--border-subtle, #334155)" }}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 6 }}>
-                  System Architecture Summary
-                </div>
-                <div style={{ fontSize: 14, color: "var(--text-primary)", lineHeight: 1.6 }}>
-                  {selectedBlueprint.architecture_summary || "No architectural description provided."}
-                </div>
-              </div>
-
-              {/* Tech Stack Matrix */}
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 12 }}>
-                  Selected Technology Stack
-                </div>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                    gap: 12,
-                  }}
-                >
-                  {Object.entries(selectedBlueprint.tech_stack || {}).map(([layer, tech]) => (
-                    <div
-                      key={layer}
-                      style={{
-                        background: "var(--bg-secondary, #0f172a)",
-                        padding: 12,
-                        borderRadius: 8,
-                        border: "1px solid var(--border-subtle, #334155)",
-                      }}
-                    >
-                      <div style={{ fontSize: 11, color: "var(--text-secondary)", textTransform: "capitalize", fontWeight: 600 }}>
-                        {layer.replace("_", " ")}
-                      </div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: "#a78bfa", marginTop: 4 }}>
-                        {String(tech)}
-                      </div>
+                    <PlusIcon size={14} />
+                    Create Blueprint
+                  </Button>
+                }
+              />
+            ) : (
+              blueprints.map((bp) => {
+                const isSelected = selectedBlueprint?.id === bp.id
+                const bpStatus = bp.status || "draft"
+                return (
+                  <button
+                    key={bp.id}
+                    type="button"
+                    className={`lab-blueprint-item ${isSelected ? "is-selected" : ""}`.trim()}
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedBlueprint(bp)}
+                  >
+                    <div className="lab-blueprint-item__top">
+                      <Pill tone={bpStatus === "production" || bpStatus === "active" ? "success" : "cyan"}>
+                        <StatusDot status={bpStatus === "active" ? "active" : "idle"} />
+                        {bpStatus}
+                      </Pill>
+                      <span className="lab-blueprint-item__date">
+                        {bp.created_at ? new Date(bp.created_at).toLocaleDateString() : ""}
+                      </span>
                     </div>
-                  ))}
-                </div>
-              </div>
+                    <h2 className="lab-blueprint-item__title">{bp.name}</h2>
+                    {bp.tagline && (
+                      <p className="lab-blueprint-item__tagline">{bp.tagline}</p>
+                    )}
+                  </button>
+                )
+              })
+            )}
+          </aside>
 
-              {/* MVP Execution Epics */}
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 12 }}>
-                  MVP Roadmap & Implementation Epics
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {(selectedBlueprint.mvp_roadmap || []).map((step, idx) => (
-                    <div
-                      key={idx}
+          {/* Right: Selected Blueprint Detail View */}
+          <div>
+            {isLoading && !selectedBlueprint ? (
+              <Skeleton variant="card" lines={6} />
+            ) : selectedBlueprint ? (
+              <div
+                className="card"
+                style={{
+                  padding: 24,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 20,
+                  background: "var(--surface-card, #1e293b)",
+                  border: "1px solid var(--border-subtle, #334155)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: "var(--text-primary)" }}>
+                      {selectedBlueprint.name}
+                    </h2>
+                    <p style={{ margin: "4px 0 0 0", color: "#38bdf8", fontSize: 14 }}>
+                      {selectedBlueprint.tagline}
+                    </p>
+                  </div>
+
+                  <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                    <button
+                      onClick={() => setShowReviewModal(true)}
+                      className="btn btn-primary"
                       style={{
                         display: "flex",
                         alignItems: "center",
-                        gap: 12,
-                        background: "var(--bg-secondary, #0f172a)",
-                        padding: "12px 14px",
-                        borderRadius: 8,
+                        gap: 8,
                         fontSize: 13,
-                        color: "var(--text-primary)",
-                        border: "1px solid var(--border-subtle, #334155)",
+                        padding: "8px 16px",
+                        background: "linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%)",
+                        boxShadow: "0 4px 14px rgba(14, 165, 233, 0.35)",
                       }}
                     >
-                      <span
+                      <SparklesIcon size={16} color="#ffffff" />
+                      <span>AI Architectural Review</span>
+                    </button>
+
+                    <ReportExportButtons
+                      title={selectedBlueprint.name}
+                      filename={`${selectedBlueprint.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-blueprint`}
+                      markdown={blueprintMarkdown(selectedBlueprint)}
+                    />
+                  </div>
+                </div>
+
+                <Tabs
+                  idPrefix="lab-mobile-detail"
+                  className="lab-mobile-tabs"
+                  ariaLabel="Blueprint detail sections"
+                  tabs={[
+                    { id: "architecture", label: "Architecture" },
+                    { id: "stack", label: "Tech Stack" },
+                    { id: "roadmap", label: "Roadmap" },
+                  ]}
+                  value={detailTab}
+                  onChange={setDetailTab}
+                />
+
+                {/* Architecture Overview */}
+                <div
+                  className={`lab-section ${detailTab === "architecture" ? "is-active" : ""}`.trim()}
+                  style={{ background: "var(--bg-secondary, #0f172a)", padding: 16, borderRadius: 8, border: "1px solid var(--border-subtle, #334155)" }}
+                >
+                  <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 6 }}>
+                    System Architecture Summary
+                  </div>
+                  <div style={{ fontSize: 14, color: "var(--text-primary)", lineHeight: 1.6 }}>
+                    {selectedBlueprint.architecture_summary || "No architectural description provided."}
+                  </div>
+                </div>
+
+                {/* Tech Stack Matrix */}
+                <div className={`lab-section ${detailTab === "stack" ? "is-active" : ""}`.trim()}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 12 }}>
+                    Selected Technology Stack
+                  </div>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                      gap: 12,
+                    }}
+                  >
+                    {Object.entries(selectedBlueprint.tech_stack || {}).map(([layer, tech]) => (
+                      <div
+                        key={layer}
                         style={{
-                          width: 24,
-                          height: 24,
-                          borderRadius: "50%",
-                          background: "rgba(56, 189, 248, 0.2)",
-                          color: "#38bdf8",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          fontSize: 11,
-                          fontWeight: 700,
-                          flexShrink: 0,
+                          background: "var(--bg-secondary, #0f172a)",
+                          padding: 12,
+                          borderRadius: 8,
+                          border: "1px solid var(--border-subtle, #334155)",
                         }}
                       >
-                        {idx + 1}
-                      </span>
-                      <span>{step}</span>
-                    </div>
-                  ))}
+                        <div style={{ fontSize: 11, color: "var(--text-secondary)", textTransform: "capitalize", fontWeight: 600 }}>
+                          {layer.replace("_", " ")}
+                        </div>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: "#a78bfa", marginTop: 4 }}>
+                          {String(tech)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* MVP Execution Epics */}
+                <div className={`lab-section ${detailTab === "roadmap" ? "is-active" : ""}`.trim()}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 12 }}>
+                    MVP Roadmap & Implementation Epics
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {(selectedBlueprint.mvp_roadmap || []).map((step, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 12,
+                          background: "var(--bg-secondary, #0f172a)",
+                          padding: "12px 14px",
+                          borderRadius: 8,
+                          fontSize: 13,
+                          color: "var(--text-primary)",
+                          border: "1px solid var(--border-subtle, #334155)",
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 24,
+                            height: 24,
+                            borderRadius: "50%",
+                            background: "rgba(56, 189, 248, 0.2)",
+                            color: "#38bdf8",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {idx + 1}
+                        </span>
+                        <span>{step}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
-            </div>
-          ) : (
-            <div
-              className="card"
-              style={{
-                padding: 48,
-                textAlign: "center",
-                color: "var(--text-secondary)",
-                background: "var(--surface-card, #1e293b)",
-                border: "1px dashed var(--border-subtle, #334155)",
-              }}
-            >
-              Select a blueprint from the left or create a new one to inspect architecture details.
-            </div>
-          )}
+            ) : (
+              <EmptyState
+                icon={<BlueprintIcon size={24} />}
+                title="Select a blueprint"
+                description="Select a blueprint from the list or create a new one to inspect architecture details."
+              />
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Upgraded Create Blueprint Modal with Solid Surface & Top-Tier UX */}
       {showCreateModal && (
