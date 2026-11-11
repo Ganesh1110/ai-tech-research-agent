@@ -21,6 +21,7 @@ import { QuickBrainstormBar } from "../components/overview/QuickBrainstormBar"
 import { FounderOsNodeHub } from "../components/overview/FounderOsNodeHub"
 import { DonutChart } from "../components/common/DonutChart"
 import { Sparkline } from "../components/common/Sparkline"
+import { StalledQueueBanner } from "../components/common/StalledQueueBanner"
 import {
   fetchIdeas,
   fetchProblems,
@@ -182,7 +183,7 @@ export function Overview({
         return {
           id: rec.id ?? idx,
           num: idx + 1,
-          title: matched?.title || `Discovery #${rec.discovered_item_id}`,
+          title: rec.title || matched?.title || `Discovery #${rec.discovered_item_id}`,
           subtitle: humanizeFactors(rec.reason) || rec.suggested_action,
           levelLabel: formatRecommendationLevel(rec.recommendation_level),
           tone: recommendationTone(rec.recommendation_level),
@@ -196,18 +197,16 @@ export function Overview({
       high_priority: 0,
       worth_investigating: 0,
       keep_in_kb: 0,
-      low_priority: 0,
     }
     for (const r of recommendations) {
       if (r?.recommendation_level in counts) counts[r.recommendation_level] += 1
     }
-    const total = recommendations.length || 0
+    const total = Object.values(counts).reduce((s, n) => s + n, 0)
     const toPct = (n) => (total > 0 ? Math.round((n / total) * 100) : 0)
     return [
       { label: "High priority", count: counts.high_priority, value: toPct(counts.high_priority), color: "var(--cyan)" },
       { label: "Worth investigating", count: counts.worth_investigating, value: toPct(counts.worth_investigating), color: "var(--violet)" },
       { label: "Keep in KB", count: counts.keep_in_kb, value: toPct(counts.keep_in_kb), color: "var(--indigo-bright)" },
-      { label: "Low priority", count: counts.low_priority, value: toPct(counts.low_priority), color: "var(--magenta)" },
     ]
   }, [recommendations])
 
@@ -226,7 +225,15 @@ export function Overview({
     time: job.updated_at || job.completed_at || job.created_at || null,
   }))
 
-  const pendingCount = recentJobs.filter((job) => job.status === "pending").length
+  const serverPending = schedulerStatus?.job_counts?.pending
+  const pendingCount =
+    serverPending != null
+      ? Number(serverPending)
+      : recentJobs.filter((job) => job.status === "pending").length
+  const pendingCountLabel =
+    serverPending != null || recentJobs.length < 30
+      ? pendingCount.toLocaleString()
+      : `${pendingCount}+ (latest 30)`
 
   return (
     <div className="overview-stack">
@@ -247,6 +254,15 @@ export function Overview({
           onRetry={onRetry}
         />
       )}
+
+      <StalledQueueBanner
+        schedulerStatus={schedulerStatus}
+        cycles={cycles}
+        jobs={recentJobs}
+        backendReachable={backendReachable}
+        actionLabel="View Telemetry →"
+        onAction={() => onNavigate("metrics")}
+      />
 
       <FounderOsNodeHub
         stats={stats}
@@ -319,7 +335,7 @@ export function Overview({
               <ClockIcon size={15} color="var(--cyan)" />
               <span>Discovery runs every 5 minutes while the scheduler is active.</span>
             </div>
-            <span>Queue: {pendingCount} pending</span>
+            <span>Queue: {pendingCountLabel} pending</span>
           </div>
         </Card>
 
@@ -452,7 +468,7 @@ export function Overview({
                 <DonutChart
                   data={recommendationBreakdown.filter((d) => d.count > 0)}
                   centerText={String(recommendations.length)}
-                  centerSubtext="Scored"
+                  centerSubtext="Qualifying"
                   size={112}
                 />
                 <div className="kb-metric-note">

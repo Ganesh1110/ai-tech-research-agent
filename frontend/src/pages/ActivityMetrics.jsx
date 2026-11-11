@@ -3,6 +3,7 @@ import { MetricsIcon, CheckCircleIcon, RefreshIcon, ClockIcon } from "../compone
 import { LineChart } from "../components/common/LineChart"
 import { DonutChart } from "../components/common/DonutChart"
 import { Sparkline } from "../components/common/Sparkline"
+import { StalledQueueBanner, parseUtcDate } from "../components/common/StalledQueueBanner"
 import {
   SectionHeader,
   KpiTile,
@@ -14,18 +15,6 @@ import {
   EmptyState,
   ErrorState,
 } from "../components/common/ui"
-
-function parseUtcDate(raw) {
-  if (!raw) return null
-  const str = String(raw).trim()
-  const iso =
-    /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(str) &&
-    !/[Z+-]\d{0,4}:?\d{0,2}$/i.test(str)
-      ? `${str.replace(" ", "T")}Z`
-      : str
-  const dt = new Date(iso)
-  return Number.isNaN(dt.getTime()) ? null : dt
-}
 
 function getStatusTone(status) {
   const s = String(status || "").toLowerCase()
@@ -39,6 +28,7 @@ function getStatusTone(status) {
 export function ActivityMetrics({
   cycles = [],
   jobs = [],
+  schedulerStatus = null,
   isLoading = false,
   backendReachable = true,
   onRefresh,
@@ -47,6 +37,9 @@ export function ActivityMetrics({
 
   const displayCycles = cycles
   const displayJobs = jobs
+  const serverJobCounts = schedulerStatus?.job_counts || null
+  const cyclesCapped = displayCycles.length >= 20
+  const jobsCapped = !serverJobCounts && displayJobs.length >= 30
 
   const isOffline =
     backendReachable === false && displayCycles.length === 0 && displayJobs.length === 0 && !isLoading
@@ -61,12 +54,20 @@ export function ActivityMetrics({
       ? displayCycles.reduce((s, c) => s + Number(c.duration_seconds ?? 0), 0) /
         displayCycles.length
       : null
-    const completedJobs = displayJobs.filter((j) => j.status === "completed").length
-    const pendingJobs = displayJobs.filter(
-      (j) => j.status === "pending" || j.status === "running"
-    ).length
-    return { totalCollected, totalNew, avgDuration, completedJobs, pendingJobs }
-  }, [displayCycles, displayJobs])
+    const completedJobs = serverJobCounts
+      ? Number(serverJobCounts.completed ?? 0)
+      : displayJobs.filter((j) => j.status === "completed").length
+    const pendingJobs = serverJobCounts
+      ? Number(serverJobCounts.pending ?? 0) + Number(serverJobCounts.running ?? 0)
+      : displayJobs.filter((j) => j.status === "pending" || j.status === "running").length
+    const totalJobs = serverJobCounts
+      ? Number(serverJobCounts.completed ?? 0) +
+        Number(serverJobCounts.running ?? 0) +
+        Number(serverJobCounts.pending ?? 0) +
+        Number(serverJobCounts.failed ?? 0)
+      : displayJobs.length
+    return { totalCollected, totalNew, avgDuration, completedJobs, pendingJobs, totalJobs }
+  }, [displayCycles, displayJobs, serverJobCounts])
 
   const throughputSeries = useMemo(
     () =>
@@ -86,23 +87,34 @@ export function ActivityMetrics({
   )
 
   const jobBreakdown = useMemo(() => {
-    const counts = { completed: 0, running: 0, pending: 0, failed: 0 }
-    for (const j of displayJobs) {
-      const s = String(j?.status || "").toLowerCase()
-      if (s === "completed") counts.completed += 1
-      else if (s === "running") counts.running += 1
-      else if (s === "pending" || s === "queued") counts.pending += 1
-      else if (s === "failed" || s === "error") counts.failed += 1
-    }
-    const total = displayJobs.length || 1
+    const counts = serverJobCounts
+      ? {
+          completed: Number(serverJobCounts.completed ?? 0),
+          running: Number(serverJobCounts.running ?? 0),
+          pending: Number(serverJobCounts.pending ?? 0),
+          failed: Number(serverJobCounts.failed ?? 0),
+        }
+      : displayJobs.reduce(
+          (acc, j) => {
+            const s = String(j?.status || "").toLowerCase()
+            if (s === "completed") acc.completed += 1
+            else if (s === "running") acc.running += 1
+            else if (s === "pending" || s === "queued") acc.pending += 1
+            else if (s === "failed" || s === "error") acc.failed += 1
+            return acc
+          },
+          { completed: 0, running: 0, pending: 0, failed: 0 }
+        )
+    const total =
+      counts.completed + counts.running + counts.pending + counts.failed || 1
     const pct = (n) => Math.round((n / total) * 100)
     return [
-      { label: `Completed (${counts.completed})`, value: pct(counts.completed), color: "var(--success)" },
-      { label: `Running (${counts.running})`, value: pct(counts.running), color: "var(--cyan)" },
-      { label: `Pending (${counts.pending})`, value: pct(counts.pending), color: "var(--warning)" },
-      { label: `Failed (${counts.failed})`, value: pct(counts.failed), color: "var(--danger)" },
+      { label: `Completed (${counts.completed.toLocaleString()})`, value: pct(counts.completed), color: "var(--success)" },
+      { label: `Running (${counts.running.toLocaleString()})`, value: pct(counts.running), color: "var(--cyan)" },
+      { label: `Pending (${counts.pending.toLocaleString()})`, value: pct(counts.pending), color: "var(--warning)" },
+      { label: `Failed (${counts.failed.toLocaleString()})`, value: pct(counts.failed), color: "var(--danger)" },
     ]
-  }, [displayJobs])
+  }, [displayJobs, serverJobCounts])
 
   const offlineErrorObj = useMemo(() => {
     const err = new Error("Failed to fetch /api/autonomous/cycles and /api/autonomous/jobs")
@@ -131,29 +143,62 @@ export function ActivityMetrics({
         }
       />
 
+      <StalledQueueBanner
+        schedulerStatus={schedulerStatus}
+        cycles={displayCycles}
+        jobs={displayJobs}
+        backendReachable={backendReachable}
+      />
+
       {/* KPI Summary */}
       <div className="kpi-grid">
         <KpiTile
           label="Discovery Cycles"
-          value={kpiUnknown ? "—" : displayCycles.length}
-          note={isOffline ? "Unavailable" : "Recent recorded runs"}
+          value={
+            kpiUnknown
+              ? "—"
+              : cyclesCapped
+              ? `${displayCycles.length}+`
+              : displayCycles.length
+          }
+          note={
+            isOffline
+              ? "Unavailable"
+              : cyclesCapped
+              ? `Showing latest ${displayCycles.length} cycles`
+              : "Recent recorded runs"
+          }
           accent="violet"
           loading={showInitialSkeleton}
         />
         <KpiTile
           label="Items Collected"
-          value={kpiUnknown ? "—" : stats.totalCollected}
-          note={isOffline ? "Unavailable" : `+${stats.totalNew} new indexed`}
+          value={kpiUnknown ? "—" : stats.totalCollected.toLocaleString()}
+          note={
+            isOffline
+              ? "Unavailable"
+              : cyclesCapped
+              ? `+${stats.totalNew} new across latest ${displayCycles.length}`
+              : `+${stats.totalNew} new indexed`
+          }
           accent="cyan"
           loading={showInitialSkeleton}
         />
         <KpiTile
           label="Job Queue"
-          value={kpiUnknown ? "—" : displayJobs.length}
+          value={
+            kpiUnknown
+              ? "—"
+              : jobsCapped
+              ? `${stats.totalJobs}+`
+              : stats.totalJobs.toLocaleString()
+          }
           note={
             isOffline
               ? "Unavailable"
-              : `${stats.pendingJobs} active/queued · ${stats.completedJobs} done`
+              : jobsCapped
+              ? `Showing latest ${displayJobs.length} · ${stats.pendingJobs} queued · ${stats.completedJobs} done`
+              : `${stats.pendingJobs.toLocaleString()} active/queued · ${stats.completedJobs.toLocaleString()} done`
           }
           accent="indigo"
           loading={showInitialSkeleton}
@@ -163,7 +208,13 @@ export function ActivityMetrics({
           value={
             kpiUnknown || stats.avgDuration == null ? "—" : `${stats.avgDuration.toFixed(1)}s`
           }
-          note={isOffline ? "Unavailable" : "Mean worker run duration"}
+          note={
+            isOffline
+              ? "Unavailable"
+              : cyclesCapped
+              ? `Mean across latest ${displayCycles.length} cycles`
+              : "Mean worker run duration"
+          }
           accent="magenta"
           loading={showInitialSkeleton}
         />
@@ -216,15 +267,17 @@ export function ActivityMetrics({
               <div>
                 <h3 className="metrics-chart-card__title">Job Status Breakdown</h3>
                 <p className="metrics-chart-card__sub">
-                  Distribution across {displayJobs.length} queued worker tasks
+                  {serverJobCounts
+                    ? `Distribution across ${stats.totalJobs.toLocaleString()} total queued & completed tasks`
+                    : `Distribution across latest ${displayJobs.length} worker tasks`}
                 </p>
               </div>
             </div>
 
-            {displayJobs.length > 0 ? (
+            {stats.totalJobs > 0 ? (
               <DonutChart
                 data={jobBreakdown}
-                centerText={String(displayJobs.length)}
+                centerText={stats.totalJobs.toLocaleString()}
                 centerSubtext="Jobs"
               />
             ) : (

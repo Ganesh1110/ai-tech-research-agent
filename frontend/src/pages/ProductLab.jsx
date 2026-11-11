@@ -475,8 +475,8 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
       <div className="kpi-grid">
         <KpiTile
           label="Active Blueprints"
-          value={kpiUnknown ? "—" : blueprints.length}
-          note={error ? "Unavailable" : "Loaded in workspace"}
+          value={kpiUnknown ? "—" : blueprints.length >= 30 ? `${blueprints.length}+` : blueprints.length}
+          note={error ? "Unavailable" : blueprints.length >= 30 ? `Showing latest ${blueprints.length} loaded` : "Loaded in workspace"}
           accent="violet"
           loading={isLoading && !error && !hasLoaded}
         />
@@ -490,7 +490,7 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
         <KpiTile
           label="Total MVP Phases"
           value={kpiUnknown ? "—" : totalEpics}
-          note={error ? "Unavailable" : "Across loaded blueprints"}
+          note={error ? "Unavailable" : blueprints.length >= 30 ? `Across latest ${blueprints.length} loaded` : "Across loaded blueprints"}
           accent="indigo"
           loading={isLoading && !error && !hasLoaded}
         />

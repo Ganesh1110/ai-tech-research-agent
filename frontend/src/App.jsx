@@ -139,8 +139,7 @@ export default function App() {
       if (signal?.aborted) return
       setSchedulerStatus(s || null)
 
-      // Fetch all discoveries (200 covers current DB of 133) so recommendation title lookups always resolve
-      const d = await autonomousDiscoveries(200, 0.0, options).catch(() => ({ items: [] }))
+      const d = await autonomousDiscoveries(50, 0.0, options).catch(() => ({ items: [] }))
       if (signal?.aborted) return
       if (d && d.items) setDiscoveries(d.items)
 
@@ -380,7 +379,14 @@ export default function App() {
     const sourceParts = Object.entries(sourceMap)
       .filter(([, count]) => count > 0)
       .map(([name, count]) => `${count} ${name}`)
-    const queuedCount = jobs.filter((j) => j.status === "pending" || j.status === "running").length
+    const serverCounts = schedulerStatus?.job_counts
+    const queuedCount = serverCounts
+      ? Number(serverCounts.pending ?? 0) + Number(serverCounts.running ?? 0)
+      : jobs.filter((j) => j.status === "pending" || j.status === "running").length
+    const queuedLabel =
+      serverCounts || jobs.length < 30
+        ? `${queuedCount.toLocaleString()} queued`
+        : `${queuedCount}+ queued`
     const discoveredPart = discoveries.length > 0
       ? `Latest ${discoveries.length} (${sourceParts.join(" · ")})`
       : "0 discovered items"
@@ -394,12 +400,12 @@ export default function App() {
     return [
       discoveredPart,
       `${stats.totalDocuments} KB ${stats.totalDocuments === 1 ? "doc" : "docs"}`,
-      `${queuedCount} queued`,
+      queuedLabel,
       updatedPart,
     ]
       .filter(Boolean)
       .join(" · ")
-  }, [backendReachable, initialLoading, kbStatsData, discoveries, jobs, stats.totalDocuments, telemetryUpdatedAt])
+  }, [backendReachable, initialLoading, kbStatsData, discoveries, jobs, schedulerStatus, stats.totalDocuments, telemetryUpdatedAt])
 
   return (
     <div className="app-shell">
@@ -600,6 +606,7 @@ export default function App() {
             <ActivityMetrics
               cycles={cycles}
               jobs={jobs}
+              schedulerStatus={schedulerStatus}
               isLoading={initialLoading}
               backendReachable={backendReachable}
               onRefresh={loadInitialData}

@@ -48,9 +48,12 @@ function buildHubModel({
   backendReachable,
 }) {
   const isRunning = Boolean(schedulerStatus?.running)
-  const pendingJobs = recentJobs.filter(
-    (j) => j.status === "pending" || j.status === "running"
-  ).length
+  const serverJobCounts = schedulerStatus?.job_counts
+  const pendingJobs = serverJobCounts
+    ? Number(serverJobCounts.pending ?? 0) + Number(serverJobCounts.running ?? 0)
+    : recentJobs.filter((j) => j.status === "pending" || j.status === "running").length
+  const pendingJobsLabel =
+    serverJobCounts || recentJobs.length < 30 ? `${pendingJobs}` : `${pendingJobs}+`
   const kbLoaded = kbStatsData !== null && kbStatsData !== undefined
   const totalDocs = kbStatsData?.total_documents ?? stats?.totalDocuments ?? 0
   const embeddedChunks = kbStatsData?.embedded_chunks ?? 0
@@ -244,6 +247,7 @@ function buildHubModel({
   ]
 
   const startedCycles = cycles.length
+  const startedCyclesLabel = startedCycles >= 20 ? `${startedCycles}+` : `${startedCycles}`
   const completedCycles = cycles.filter((c) => c.status === "completed").length
   const centerStatus =
     backendReachable === false ? "error" : isRunning ? "active" : "idle"
@@ -257,8 +261,8 @@ function buildHubModel({
       backendReachable === false
         ? "backend offline"
         : isRunning
-        ? `${pendingJobs} queued · ${startedCycles} started (${completedCycles} done)`
-        : `paused · ${pendingJobs} queued · ${startedCycles} started`,
+        ? `${pendingJobsLabel} queued · ${startedCyclesLabel} started (${completedCycles} done)`
+        : `paused · ${pendingJobsLabel} queued · ${startedCyclesLabel} started`,
   }
 
   return { inputs, topNodes, outputs, center, isActiveFlow: isRunning || pendingJobs > 0 }

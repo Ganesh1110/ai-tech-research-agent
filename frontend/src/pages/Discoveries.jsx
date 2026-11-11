@@ -341,16 +341,26 @@ export function Discoveries({
       {/* 2. Top Metrics Overview Banner */}
       <div className="kpi-grid">
         <KpiTile
-          label="Total Discoveries"
-          value={kpiUnknown ? "—" : metrics.total}
-          note={isOfflineError ? "Unavailable" : "Indexed in workspace feed"}
+          label="Loaded Discoveries"
+          value={kpiUnknown ? "—" : metrics.total >= 50 ? `${metrics.total}+` : metrics.total}
+          note={
+            isOfflineError
+              ? "Unavailable"
+              : metrics.total >= 50
+              ? `Showing latest ${metrics.total} loaded`
+              : "Indexed in workspace feed"
+          }
           accent="cyan"
           loading={showInitialSkeleton}
         />
         <KpiTile
           label="Breakthroughs (≥90)"
           value={kpiUnknown ? "—" : metrics.breakthroughs}
-          note={isOfflineError ? "Unavailable" : `${metrics.highImpact} high impact (≥80)`}
+          note={
+            isOfflineError
+              ? "Unavailable"
+              : `${metrics.highImpact} high impact (≥80)${metrics.total >= 50 ? ` in latest ${metrics.total}` : ""}`
+          }
           accent="violet"
           loading={showInitialSkeleton}
         />
@@ -364,7 +374,13 @@ export function Discoveries({
         <KpiTile
           label="Average Score"
           value={kpiUnknown || metrics.avgScore == null ? "—" : `${metrics.avgScore}/100`}
-          note={isOfflineError ? "Unavailable" : "Across scored discoveries"}
+          note={
+            isOfflineError
+              ? "Unavailable"
+              : metrics.total >= 50
+              ? `Across latest ${metrics.total} loaded`
+              : "Across scored discoveries"
+          }
           accent="magenta"
           loading={showInitialSkeleton}
         />

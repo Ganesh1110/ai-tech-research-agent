@@ -2572,6 +2572,42 @@ textarea:focus-visible,
   font-size: 13px;
 }
 
+.stalled-queue-banner {
+  margin-bottom: 0;
+  flex-wrap: wrap;
+}
+
+.stalled-queue-banner__body {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.stalled-queue-banner__body svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.stalled-queue-banner__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stalled-queue-banner__title {
+  font-weight: 600;
+  color: var(--warning-text);
+}
+
+.stalled-queue-banner__desc {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .auth-banner {
   display: flex;
   align-items: center;

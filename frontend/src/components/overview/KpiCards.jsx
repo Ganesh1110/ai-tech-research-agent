@@ -3,17 +3,27 @@ import { KpiTile } from "../common/ui"
 
 export function KpiCards({ stats = {}, loading = false, backendReachable = null, hasCycles = false }) {
   const unknown = backendReachable === false
+  const discoveryCount = stats.totalDiscoveries ?? 0
+  const discoveriesCapped = discoveryCount >= 50
   const cards = [
     {
       label: "Recent discoveries",
-      value: unknown ? "—" : stats.totalDiscoveries ?? 0,
-      note: unknown ? "Unavailable" : "Loaded in this view",
+      value: unknown ? "—" : discoveriesCapped ? `${discoveryCount}+` : discoveryCount,
+      note: unknown
+        ? "Unavailable"
+        : discoveriesCapped
+        ? `Showing latest ${discoveryCount} loaded`
+        : "Loaded in this view",
       accent: "violet",
     },
     {
       label: "High potential",
       value: unknown ? "—" : stats.highPotential ?? 0,
-      note: unknown ? "Unavailable" : "Score 85+ in loaded results",
+      note: unknown
+        ? "Unavailable"
+        : discoveriesCapped
+        ? `Score 85+ in latest ${discoveryCount}`
+        : "Score 85+ in loaded results",
       accent: "cyan",
     },
     {
