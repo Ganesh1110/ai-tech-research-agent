@@ -79,6 +79,7 @@ export function Header({
   onSearchChange,
   onSearchSubmit,
   isSchedulerRunning,
+  schedulerKnown = true,
   onToggleScheduler,
   nextScanCountdown = "3m 45s",
   healthData,
@@ -188,35 +189,54 @@ export function Header({
             ) : null}
           </button>
 
-          <Button
-            variant={isSchedulerRunning ? "secondary" : "warning"}
-            size="sm"
-            pill
-            onClick={onToggleScheduler}
-            title={isSchedulerRunning ? "Stop scheduler" : "Start scheduler"}
-            aria-label={isSchedulerRunning ? "Stop scheduler" : "Start scheduler"}
-          >
-            <StatusDot
-              status={isSchedulerRunning ? "active" : "paused"}
-              pulse={isSchedulerRunning}
-              label={isSchedulerRunning ? "Active" : "Paused"}
-            />
-            <span className="header-scheduler-action">
-              {isSchedulerRunning ? (
-                <>
-                  <SquareIcon size={10} color="var(--danger-text)" aria-hidden="true" />
-                  <span>Stop</span>
-                </>
-              ) : (
-                <>
-                  <PlayIcon size={10} color="var(--warning-text)" aria-hidden="true" />
-                  <span>Start</span>
-                </>
-              )}
-            </span>
-          </Button>
+          {(() => {
+            const isUnknown = backendReachable === false || !schedulerKnown || isSchedulerRunning == null
+            if (isUnknown) {
+              return (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  pill
+                  disabled
+                  title="Scheduler state unavailable while backend is offline"
+                  aria-label="Scheduler status unknown (backend offline)"
+                >
+                  <StatusDot status="idle" pulse={false} label="Unknown" />
+                </Button>
+              )
+            }
+            return (
+              <Button
+                variant={isSchedulerRunning ? "secondary" : "warning"}
+                size="sm"
+                pill
+                onClick={onToggleScheduler}
+                title={isSchedulerRunning ? "Stop scheduler" : "Start scheduler"}
+                aria-label={isSchedulerRunning ? "Stop scheduler" : "Start scheduler"}
+              >
+                <StatusDot
+                  status={isSchedulerRunning ? "active" : "paused"}
+                  pulse={isSchedulerRunning}
+                  label={isSchedulerRunning ? "Active" : "Paused"}
+                />
+                <span className="header-scheduler-action">
+                  {isSchedulerRunning ? (
+                    <>
+                      <SquareIcon size={10} color="var(--danger-text)" aria-hidden="true" />
+                      <span>Stop</span>
+                    </>
+                  ) : (
+                    <>
+                      <PlayIcon size={10} color="var(--warning-text)" aria-hidden="true" />
+                      <span>Start</span>
+                    </>
+                  )}
+                </span>
+              </Button>
+            )
+          })()}
 
-          {isSchedulerRunning && (
+          {schedulerKnown && backendReachable !== false && isSchedulerRunning && (
             <div className="header-countdown" title="Time until next autonomous cycle">
               <ClockIcon size={13} color="var(--cyan)" aria-hidden="true" />
               <span className="header-countdown__prefix">Next cycle</span>

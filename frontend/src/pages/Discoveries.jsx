@@ -28,6 +28,25 @@ import {
   useToast,
 } from "../components/common/ui"
 
+const CATEGORY_LABELS = {
+  research_papers: "Research papers",
+  github: "GitHub",
+  ai_models: "AI models",
+  mcp_skills: "MCP & skills",
+  developer_tools: "Developer tools",
+  ai_llm: "AI / LLM",
+  agentic_ai: "Agentic AI",
+}
+
+export function formatCategoryLabel(raw) {
+  if (!raw) return "General"
+  const key = String(raw).trim().toLowerCase()
+  if (CATEGORY_LABELS[key]) return CATEGORY_LABELS[key]
+  return String(raw)
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+}
+
 export function Discoveries({
   discoveries = [],
   rawItems = [],
@@ -502,7 +521,7 @@ export function Discoveries({
                   onSelectCategory?.(cat)
                 }}
               >
-                <span>{cat === "all" ? "All Categories" : cat}</span>
+                <span>{cat === "all" ? "All Categories" : formatCategoryLabel(cat)}</span>
                 <span className="disc-cat-pill__count">{count}</span>
               </button>
             )
@@ -574,7 +593,7 @@ export function Discoveries({
                 <div className="disc-card__top">
                   <div className="disc-card__badges">
                     <div className="disc-card__badge-left">
-                      <Pill tone="violet">{item.category}</Pill>
+                      <Pill tone="violet">{formatCategoryLabel(item.category)}</Pill>
                       <Pill tone="neutral">
                         {getSourceIcon(item.source)}
                         <span>{item.source}</span>
@@ -730,7 +749,7 @@ export function Discoveries({
                         <div className="disc-table__desc">{item.description}</div>
                       </td>
                       <td className="disc-table__nowrap">
-                        <Pill tone="violet">{item.category}</Pill>
+                        <Pill tone="violet">{formatCategoryLabel(item.category)}</Pill>
                       </td>
                       <td className="disc-table__nowrap">
                         <span className="disc-table__source">
@@ -841,7 +860,7 @@ export function Discoveries({
           >
             <div className="disc-modal__top">
               <div className="disc-modal__badges">
-                <Pill tone="violet">{selectedItem.category}</Pill>
+                <Pill tone="violet">{formatCategoryLabel(selectedItem.category)}</Pill>
                 <Pill tone="neutral">
                   {getSourceIcon(selectedItem.source)}
                   <span>{selectedItem.sourceDisplay || selectedItem.source}</span>

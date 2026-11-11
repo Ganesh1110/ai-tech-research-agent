@@ -34,6 +34,7 @@ import {
 export function Settings({
   healthData,
   schedulerStatus,
+  backendReachable = true,
   onStartScheduler,
   onStopScheduler,
   onRefreshHealth,
@@ -122,6 +123,7 @@ export function Settings({
     if (onRefreshHealth) onRefreshHealth()
   }
 
+  const schedulerUnknown = backendReachable === false || schedulerStatus == null
   const isRunning = schedulerStatus?.running ?? false
 
   async function handleRunSingleAgent(e) {
@@ -228,8 +230,8 @@ export function Settings({
       <div className="kpi-grid">
         <KpiTile
           label="Scheduler Status"
-          value={isRunning ? "Active" : "Paused"}
-          note="5-minute (300s) scan cadence"
+          value={schedulerUnknown ? "Unknown" : isRunning ? "Active" : "Paused"}
+          note={schedulerUnknown ? "Unavailable offline" : "5-minute (300s) scan cadence"}
           accent="violet"
         />
         <KpiTile
@@ -289,13 +291,27 @@ export function Settings({
               </div>
 
               <Button
-                variant={isRunning ? "danger" : "warning"}
+                variant={schedulerUnknown ? "secondary" : isRunning ? "danger" : "warning"}
                 size="sm"
                 pill
+                disabled={schedulerUnknown}
+                title={
+                  schedulerUnknown
+                    ? "Scheduler state unavailable while backend is offline"
+                    : isRunning
+                    ? "Stop scheduler"
+                    : "Start scheduler"
+                }
                 onClick={isRunning ? onStopScheduler : onStartScheduler}
               >
-                {isRunning ? <SquareIcon size={12} /> : <PlayIcon size={12} />}
-                <span>{isRunning ? "Stop Scheduler" : "Start Scheduler"}</span>
+                {schedulerUnknown ? null : isRunning ? <SquareIcon size={12} /> : <PlayIcon size={12} />}
+                <span>
+                  {schedulerUnknown
+                    ? "Status Unknown"
+                    : isRunning
+                    ? "Stop Scheduler"
+                    : "Start Scheduler"}
+                </span>
               </Button>
             </div>
 
@@ -304,10 +320,14 @@ export function Settings({
                 <div className="settings-stat-box__label">Current State</div>
                 <div
                   className={`settings-stat-box__value ${
-                    isRunning ? "is-success" : "is-warning"
-                  }`}
+                    schedulerUnknown ? "" : isRunning ? "is-success" : "is-warning"
+                  }`.trim()}
                 >
-                  {isRunning ? "Active & Monitoring" : "Paused"}
+                  {schedulerUnknown
+                    ? "Unknown (backend offline)"
+                    : isRunning
+                    ? "Active & Monitoring"
+                    : "Paused"}
                 </div>
               </div>
 

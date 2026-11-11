@@ -240,6 +240,14 @@ export function Overview({
         />
       </section>
 
+      {backendReachable === false && !initialLoading && (
+        <ErrorState
+          title="Backend offline"
+          message="Could not reach the backend API on :8000."
+          onRetry={onRetry}
+        />
+      )}
+
       <FounderOsNodeHub
         stats={stats}
         schedulerStatus={schedulerStatus}

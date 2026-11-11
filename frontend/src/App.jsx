@@ -75,7 +75,7 @@ export default function App() {
   const [authRequired, setAuthRequired] = useState(false)
   const [globalSearch, setGlobalSearch] = useState("")
   const [healthData, setHealthData] = useState(null)
-  const [schedulerStatus, setSchedulerStatus] = useState({ running: false, interval_seconds: 300, job_counts: {} })
+  const [schedulerStatus, setSchedulerStatus] = useState(null)
   const [discoveries, setDiscoveries] = useState([])
   const [recommendations, setRecommendations] = useState([])
   const [cycles, setCycles] = useState([])
@@ -137,7 +137,7 @@ export default function App() {
 
       const s = await loadSchedulerStatus(signal).catch(() => null)
       if (signal?.aborted) return
-      if (s) setSchedulerStatus(s)
+      setSchedulerStatus(s || null)
 
       const d = await autonomousDiscoveries(50, 0.0, options).catch(() => ({ items: [] }))
       if (signal?.aborted) return
@@ -194,7 +194,9 @@ export default function App() {
         const h = await health({ signal: controller.signal }).catch(() => null)
         if (!active || controller.signal.aborted) return
         setBackendReachable(Boolean(h))
-        if (h) {
+        if (!h) {
+          setSchedulerStatus(null)
+        } else {
           setHealthData(h)
           setTelemetryUpdatedAt(new Date())
         }
@@ -320,12 +322,33 @@ export default function App() {
 
   const runtimeState = getRuntimeChipState(healthData, backendReachable)
 
-  const lastCycleTime =
-    backendReachable === false
-      ? "—"
-      : cycles[0]?.started_at
-      ? new Date(cycles[0].started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      : "No cycles"
+  const parseUtcDate = useCallback((raw) => {
+    if (!raw) return null
+    const str = String(raw).trim()
+    const iso =
+      /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(str) &&
+      !/[Z+-]\d{0,4}:?\d{0,2}$/i.test(str)
+        ? `${str.replace(" ", "T")}Z`
+        : str
+    const dt = new Date(iso)
+    return Number.isNaN(dt.getTime()) ? null : dt
+  }, [])
+
+  const lastCycleTime = useMemo(() => {
+    if (backendReachable === false || (initialLoading && cycles.length === 0)) {
+      return "—"
+    }
+    const dt = parseUtcDate(cycles[0]?.started_at)
+    if (!dt) return "No cycles"
+    const mins = Math.max(0, Math.round((Date.now() - dt.getTime()) / 60000))
+    const rel = mins < 1 ? "just now" : mins < 60 ? `${mins}m ago` : `${Math.round(mins / 60)}h ago`
+    const clock = dt.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "short",
+    })
+    return `${rel} (${clock})`
+  }, [backendReachable, initialLoading, cycles, parseUtcDate])
 
   // Data sources shared cleanly across Overview hub & BottomTicker:
   // - `discoveries`: GET /api/autonomous/discoveries?limit=50 (SQL table `discovered_items`, latest 50 rows)
@@ -334,6 +357,9 @@ export default function App() {
   const tickerInsight = useMemo(() => {
     if (backendReachable === false) {
       return "— · Offline (backend unreachable)"
+    }
+    if (initialLoading && discoveries.length === 0 && kbStatsData === null) {
+      return "— discovered · — KB docs · — queued"
     }
     const sourceMap = discoveries.reduce((acc, item) => {
       const key = item?.source || "other"
@@ -348,7 +374,11 @@ export default function App() {
       ? `Latest ${discoveries.length} (${sourceParts.join(" · ")})`
       : "0 discovered items"
     const updatedPart = telemetryUpdatedAt
-      ? `updated ${telemetryUpdatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+      ? `updated ${telemetryUpdatedAt.toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          timeZoneName: "short",
+        })}`
       : null
     return [
       discoveredPart,
@@ -358,7 +388,7 @@ export default function App() {
     ]
       .filter(Boolean)
       .join(" · ")
-  }, [backendReachable, discoveries, jobs, stats.totalDocuments, telemetryUpdatedAt])
+  }, [backendReachable, initialLoading, kbStatsData, discoveries, jobs, stats.totalDocuments, telemetryUpdatedAt])
 
   return (
     <div className="app-shell">
@@ -371,6 +401,7 @@ export default function App() {
         onSearchChange={setGlobalSearch}
         onSearchSubmit={handleGlobalSearch}
         isSchedulerRunning={schedulerStatus?.running}
+        schedulerKnown={backendReachable === true && schedulerStatus !== null}
         onToggleScheduler={handleToggleScheduler}
         nextScanCountdown={countdownText}
         healthData={healthData}
@@ -391,14 +422,6 @@ export default function App() {
       />
 
       <main id="main-content" tabIndex={-1} className="content-body">
-          {backendReachable === false && (
-            <div className="connection-banner" role="status">
-              <span>Backend unavailable. Live research data may be incomplete.</span>
-              <Button variant="secondary" size="sm" onClick={() => loadInitialData()}>
-                Retry connection
-              </Button>
-            </div>
-          )}
           {authRequired && (
             <div className="auth-banner" role="alert">
               <div className="auth-banner__msg">
@@ -535,6 +558,8 @@ export default function App() {
             <Brainstorming
               initialQuery={brainstormPrompt}
               initialRuntimeProvider={healthData?.llm_provider || "hosted"}
+              backendReachable={backendReachable}
+              onRetry={() => loadInitialData()}
               onGenerateFeasibility={(topic) => { setFeasibilityIdea(topic); navigateToTab("feasibility") }}
             />
           )}
@@ -565,6 +590,7 @@ export default function App() {
             <Settings
               healthData={healthData}
               schedulerStatus={schedulerStatus}
+              backendReachable={backendReachable}
               onStartScheduler={() => handleToggleScheduler()}
               onStopScheduler={() => handleToggleScheduler()}
               onRefreshHealth={loadInitialData}

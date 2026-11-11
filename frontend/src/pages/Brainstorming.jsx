@@ -36,12 +36,15 @@ export function Brainstorming({
   initialQuery = "",
   onGenerateFeasibility,
   initialRuntimeProvider = "hosted",
+  backendReachable = true,
+  onRetry,
 }) {
   const confirmDialog = useConfirm()
   const toast = useToast()
   const [config, setConfig] = useState(null)
   const [isLoadingConfig, setIsLoadingConfig] = useState(true)
   const [configError, setConfigError] = useState(null)
+  const [showAllMobilePrompts, setShowAllMobilePrompts] = useState(false)
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState("")
   const [isSending, setIsSending] = useState(false)
@@ -349,6 +352,46 @@ export function Brainstorming({
     return "cyan"
   }
 
+  const isBackendOffline = backendReachable === false
+  const isFreshChat = messages.length === 0 || (messages.length === 1 && messages[0]?.id === 1)
+
+  const offlineErrorObj = (() => {
+    const err = new Error("Failed to fetch /api/health")
+    err.isNetworkError = true
+    return err
+  })()
+
+  const renderSuggestedInquiries = (inPanel = false) => (
+    <div
+      className={`brain-prompts-bar ${inPanel ? "is-in-panel" : ""} ${
+        showAllMobilePrompts ? "is-expanded" : ""
+      }`.trim()}
+    >
+      <span className="brain-prompts-bar__label">Suggested Inquiries:</span>
+      {SUGGESTED_INQUIRIES.map((promptText, idx) => (
+        <button
+          key={promptText}
+          type="button"
+          disabled={isSending || isBackendOffline}
+          onClick={() => handleSend(promptText)}
+          className={`brain-prompt-chip ${idx >= 3 ? "is-extra" : ""}`.trim()}
+        >
+          + {promptText}
+        </button>
+      ))}
+      {SUGGESTED_INQUIRIES.length > 3 && (
+        <button
+          type="button"
+          className="brain-prompts-more-btn"
+          aria-expanded={showAllMobilePrompts}
+          onClick={() => setShowAllMobilePrompts((v) => !v)}
+        >
+          {showAllMobilePrompts ? "Less" : `More (${SUGGESTED_INQUIRIES.length - 3})`}
+        </button>
+      )}
+    </div>
+  )
+
   return (
     <div className="brain-shell">
       <SectionHeader
@@ -446,25 +489,39 @@ export function Brainstorming({
       <div className={`brain-workspace ${sourcesDrawer.isOpen ? "has-drawer" : ""}`.trim()}>
         {/* Left/Center: Messages Scroll Area */}
         <Card variant="glass" className="brain-messages-pane">
-          {configError && messages.length === 0 ? (
+          {isBackendOffline && messages.length === 0 ? (
             <ErrorState
-              title="Could not load Brainstorming workspace"
-              message={configError}
-              onRetry={loadConfig}
+              title="Brainstorming unavailable offline"
+              message={configError || offlineErrorObj}
+              onRetry={() => {
+                loadConfig()
+                onRetry?.()
+              }}
             />
           ) : isLoadingConfig && messages.length === 0 ? (
             <div className="page-stack" aria-busy="true" aria-label="Loading brainstorming workspace">
               <Skeleton variant="card" lines={3} />
               <Skeleton variant="line" lines={2} />
             </div>
-          ) : messages.length === 0 ? (
-            <EmptyState
-              icon={<BrainIcon size={24} />}
-              title="Start a technical brainstorming session"
-              description="Ask a question below or pick a suggested inquiry to search live web sources, GitHub, and internal KB."
-            />
           ) : (
-            messages.map((m) => {
+            <>
+              {configError && !isBackendOffline && (
+                <div className="brain-inline-notice" role="status">
+                  <span>Welcome prompt config unavailable — ready for your research questions.</span>
+                  <Button variant="ghost" size="sm" onClick={loadConfig}>
+                    Retry
+                  </Button>
+                </div>
+              )}
+
+              {messages.length === 0 ? (
+                <EmptyState
+                  icon={<BrainIcon size={24} />}
+                  title="Start a technical brainstorming session"
+                  description="Ask a question below or pick a suggested inquiry to search live web sources, GitHub, and internal KB."
+                />
+              ) : (
+                messages.map((m) => {
               const isUser = m.role === "user"
               const activeMsgTab = messageTabs[m.id] || "answer"
               const msgSources = m.sourceItems || []
@@ -710,6 +767,10 @@ export function Brainstorming({
                 </div>
               )
             })
+              )}
+
+              {isFreshChat && !isBackendOffline && renderSuggestedInquiries(true)}
+            </>
           )}
 
           {isSending && (
@@ -924,21 +985,8 @@ export function Brainstorming({
         )}
       </div>
 
-      {/* Quick Prompts Bar */}
-      <div className="brain-prompts-bar">
-        <span className="brain-prompts-bar__label">Suggested Inquiries:</span>
-        {SUGGESTED_INQUIRIES.map((promptText) => (
-          <button
-            key={promptText}
-            type="button"
-            disabled={isSending}
-            onClick={() => handleSend(promptText)}
-            className="brain-prompt-chip"
-          >
-            + {promptText}
-          </button>
-        ))}
-      </div>
+      {/* Quick Prompts Bar (compact below chat once conversation starts) */}
+      {!isFreshChat && !isBackendOffline && renderSuggestedInquiries(false)}
 
       {/* Prompt Input Form */}
       <form
@@ -948,6 +996,11 @@ export function Brainstorming({
           handleSend()
         }}
       >
+        {isBackendOffline && (
+          <div className="brain-offline-note" role="status">
+            Backend offline — Send is disabled until the server on :8000 responds.
+          </div>
+        )}
         <div className="brain-input-form__row">
           <div className={`brain-input-form__icon ${webSearchEnabled ? "is-active" : ""}`.trim()}>
             <SearchIcon size={16} />
@@ -962,15 +1015,25 @@ export function Brainstorming({
             className="brain-input-form__field"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={`Ask anything across ${
-              webSearchEnabled
-                ? engineLabel + (sourceFocus !== "all" ? ` (${sourceFocus})` : "")
-                : "local knowledge base"
-            }…`}
-            disabled={isSending}
+            placeholder={
+              isBackendOffline
+                ? "Backend offline — reconnect to send research queries…"
+                : `Ask anything across ${
+                    webSearchEnabled
+                      ? engineLabel + (sourceFocus !== "all" ? ` (${sourceFocus})` : "")
+                      : "local knowledge base"
+                  }…`
+            }
+            disabled={isSending || isBackendOffline}
           />
 
-          <Button type="submit" variant="primary" size="sm" disabled={isSending || !input.trim()}>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            disabled={isSending || isBackendOffline || !input.trim()}
+            title={isBackendOffline ? "Send disabled while backend is offline" : "Send"}
+          >
             <span>Send</span>
             <SendIcon size={14} />
           </Button>

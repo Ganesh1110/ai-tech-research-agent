@@ -44,3 +44,9 @@
     ]
   ]
   ```
+
+## 3. Discovery Score Calibration (`discovered_items` — arXiv vs GitHub)
+
+- **Observation:** Across the latest `50` discoveries returned by `GET /api/autonomous/discoveries?limit=50` (`44` `arxiv` + `6` `github`), the UI reports an average score of **`37/100`** and **`0` breakthroughs (`>= 90`)** (`0` high impact `>= 80`).
+- **Interpretation:** Scoring appears poorly calibrated / systematically compressed for arXiv papers (88% of the latest window), preventing high-relevance research papers from crossing the `>= 80` high-impact or `>= 90` breakthrough thresholds.
+

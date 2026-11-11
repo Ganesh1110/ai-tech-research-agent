@@ -6024,6 +6024,44 @@ textarea:focus-visible,
   gap: 6px;
 }
 
+.brain-prompts-bar.is-in-panel {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.brain-prompts-more-btn {
+  display: none;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.brain-inline-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-text);
+  font-size: 12.5px;
+}
+
+.brain-offline-note {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--warning-text);
+  padding: 2px 4px;
+}
+
 .brain-prompts-bar__label {
   font-size: 11px;
   font-weight: 600;
@@ -6146,5 +6184,11 @@ textarea:focus-visible,
   }
   .brain-bubble {
     padding: 14px 16px;
+  }
+  .brain-prompts-bar:not(.is-expanded) .brain-prompt-chip.is-extra {
+    display: none;
+  }
+  .brain-prompts-more-btn {
+    display: inline-flex;
   }
 }
