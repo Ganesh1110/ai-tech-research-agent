@@ -515,7 +515,12 @@ export default function App() {
             />
           )}
 
-          {activeTab === "growth_center" && <GrowthCenter />}
+          {activeTab === "growth_center" && (
+            <GrowthCenter
+              backendReachable={backendReachable}
+              onRetry={() => loadInitialData()}
+            />
+          )}
 
           {activeTab === "discoveries" && (
             <Discoveries
@@ -571,6 +576,8 @@ export default function App() {
               kbStatsData={kbStatsData}
               kbDocs={kbDocs}
               healthData={healthData}
+              initialLoading={initialLoading}
+              backendReachable={backendReachable}
               onNavigateToBrainstorm={(prompt) => {
                 setBrainstormPrompt(prompt)
                 navigateToTab("brainstorming")
@@ -582,6 +589,8 @@ export default function App() {
             <ActivityMetrics
               cycles={cycles}
               jobs={jobs}
+              isLoading={initialLoading}
+              backendReachable={backendReachable}
               onRefresh={loadInitialData}
             />
           )}
