@@ -139,8 +139,10 @@ class JobQueue:
         )
 
     def expire_old_pending_jobs(self, max_age_seconds: Optional[int] = None) -> int:
-        """Mark pending jobs older than max_age_seconds as expired so they are never drained."""
+        """Mark pending jobs older than max_age_seconds as expired without lock upgrades."""
+        import time as _time
         from datetime import timedelta
+        from sqlalchemy.exc import OperationalError
 
         effective_max_age = settings.JOB_MAX_AGE_SECONDS if max_age_seconds is None else max_age_seconds
         if not effective_max_age or effective_max_age <= 0:
@@ -148,34 +150,55 @@ class JobQueue:
 
         now = datetime.now(timezone.utc)
         cutoff = now - timedelta(seconds=effective_max_age)
+
+        # Read-only fast-path: skip acquiring a write lock when no stale pending jobs exist.
         with SessionLocal() as db:
-            stale_rows = db.execute(
-                select(AgentJob.id, AgentJob.payload).where(
-                    AgentJob.status == JOB_STATUS_PENDING,
-                    AgentJob.created_at < cutoff,
-                )
-            ).all()
-            if not stale_rows:
-                return 0
-            cycle_ids = {
-                (payload or {}).get("cycle_id")
-                for _, payload in stale_rows
-                if (payload or {}).get("cycle_id") is not None
-            }
-            res = db.execute(
-                update(AgentJob)
+            has_stale = db.scalar(
+                select(AgentJob.id)
                 .where(
                     AgentJob.status == JOB_STATUS_PENDING,
                     AgentJob.created_at < cutoff,
                 )
-                .values(
-                    status=JOB_STATUS_EXPIRED,
-                    finished_at=now,
-                    error=f"Expired pending job older than {effective_max_age}s",
-                )
+                .limit(1)
             )
-            db.commit()
-            expired_count = int(res.rowcount or 0)
+            if has_stale is None:
+                return 0
+
+        cycle_ids: set[int] = set()
+        expired_count = 0
+        max_attempts = 4
+        for attempt in range(max_attempts):
+            try:
+                with SessionLocal() as db:
+                    if db.get_bind().dialect.name == "sqlite":
+                        db.execute(text("BEGIN IMMEDIATE"))
+                    rows = db.execute(
+                        update(AgentJob)
+                        .where(
+                            AgentJob.status == JOB_STATUS_PENDING,
+                            AgentJob.created_at < cutoff,
+                        )
+                        .values(
+                            status=JOB_STATUS_EXPIRED,
+                            finished_at=now,
+                            error=f"Expired pending job older than {effective_max_age}s",
+                        )
+                        .returning(AgentJob.payload)
+                    ).all()
+                    db.commit()
+                    expired_count = len(rows)
+                    cycle_ids = {
+                        (payload or {}).get("cycle_id")
+                        for (payload,) in rows
+                        if (payload or {}).get("cycle_id") is not None
+                    }
+                    break
+            except OperationalError as exc:
+                if "locked" in str(exc).lower() and attempt < max_attempts - 1:
+                    _time.sleep(0.02 * (attempt + 1))
+                    continue
+                raise
+
         for cycle_id in cycle_ids:
             self._finalize_cycle(cycle_id)
         return expired_count
