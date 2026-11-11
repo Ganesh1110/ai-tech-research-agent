@@ -19,7 +19,14 @@ export function DonutChart({
   const circumference = 2 * Math.PI * radius
   let accumulatedPercent = 0
 
-  const summaryLabel = data.map((d) => `${d.label}: ${d.value}%`).join(", ")
+  const formatLegendPercent = (item) => {
+    if (item.displayPercent) return item.displayPercent
+    const count = item.count != null ? Number(item.count) : null
+    if (count !== null && count > 0 && Number(item.value) === 0) return "<1%"
+    return `${item.value}%`
+  }
+
+  const summaryLabel = data.map((d) => `${d.label}: ${formatLegendPercent(d)}`).join(", ")
 
   return (
     <div className="ui-donut">
@@ -99,7 +106,7 @@ export function DonutChart({
               />
               <span>{item.label}</span>
             </div>
-            <span className="ui-donut__legend-val">{item.value}%</span>
+            <span className="ui-donut__legend-val">{formatLegendPercent(item)}</span>
           </div>
         ))}
       </div>

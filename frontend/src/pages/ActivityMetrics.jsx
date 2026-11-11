@@ -111,10 +111,10 @@ export function ActivityMetrics({
       counts.completed + counts.running + counts.pending + counts.failed || 1
     const pct = (n) => Math.round((n / total) * 100)
     return [
-      { label: `Completed (${counts.completed.toLocaleString()})`, value: pct(counts.completed), color: "var(--success)" },
-      { label: `Running (${counts.running.toLocaleString()})`, value: pct(counts.running), color: "var(--cyan)" },
-      { label: `Pending (${counts.pending.toLocaleString()})`, value: pct(counts.pending), color: "var(--warning)" },
-      { label: `Failed (${counts.failed.toLocaleString()})`, value: pct(counts.failed), color: "var(--danger)" },
+      { label: `Completed (${counts.completed.toLocaleString()})`, count: counts.completed, value: pct(counts.completed), color: "var(--success)" },
+      { label: `Running (${counts.running.toLocaleString()})`, count: counts.running, value: pct(counts.running), color: "var(--cyan)" },
+      { label: `Pending (${counts.pending.toLocaleString()})`, count: counts.pending, value: pct(counts.pending), color: "var(--warning)" },
+      { label: `Failed (${counts.failed.toLocaleString()})`, count: counts.failed, value: pct(counts.failed), color: "var(--danger)" },
     ]
   }, [displayJobs, serverJobCounts])
 
