@@ -118,7 +118,7 @@ export default function IdeaVault({ onNavigate }) {
       setStatsLoaded(true)
     } catch (err) {
       setStatsLoaded(false)
-      setError(err.message || "Failed to load ideas from Idea Vault")
+      setError(err)
     } finally {
       setLoading(false)
     }

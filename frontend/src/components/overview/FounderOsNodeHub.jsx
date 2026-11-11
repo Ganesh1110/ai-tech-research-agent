@@ -2,20 +2,16 @@ import React, { memo, useMemo } from "react"
 import { ErrorState, Pill, Skeleton, StatusDot } from "../common/ui"
 
 /**
- * Data source map for every node in the Founder OS Agent hub:
- * - Founder OS Agent (center): `schedulerStatus.running`, `recentJobs` pending/running count, `cycles` started/completed counts
- *   (Note: backend `DiscoveryCycle.status` can stay "running" when collector jobs fail/stall; label reflects started vs completed.)
- * - Memory (top): `kbStatsData.total_documents` (fallback `stats.totalDocuments`) from `/api/kb/stats`
+ * Data source map for every node in the Founder OS Agent hub (matching BottomTicker source of truth):
+ * - Founder OS Agent (center): `schedulerStatus.running` (`/api/autonomous/status`), `recentJobs` pending/running (`/api/autonomous/jobs`), `cycles` (`/api/autonomous/cycles`)
+ * - Memory (top): `kbStatsData.total_documents` (`/api/kb/stats` -> `knowledge_documents` table)
  * - Tools (top): Not loaded on Overview (lives on `/api/skills` in Skills & MCP); explicitly marked "not loaded here"
- * - Vector Store (top): `kbStatsData.embedded_chunks` from `/api/kb/stats`
- * - GitHub / arXiv / RSS (left inputs): counts filtered by `source` from `discoveries` (`/api/autonomous/discoveries`)
- * - Hacker News / Reddit (left inputs): exact `total` DB record counts per source from `GET /api/problems?source=...&limit=1` (not capped client-side, not a frequency score), routing to `?tab=problem_radar`
+ * - Vector Store (top): `kbStatsData.embedded_chunks` (`/api/kb/stats` -> vector chunk embeddings)
+ * - GitHub / arXiv / RSS (left inputs): counts filtered by `source` from `discoveries` (GET `/api/autonomous/discoveries` -> `discovered_items` table, NOT `research_items`)
+ * - Hacker News / Reddit (left inputs): exact `total` DB record counts per source from `GET /api/problems?source=...&limit=1` (`global_problems` table), routing to `?tab=problem_radar`
  * - Ollama / Infospica (left input): `healthData` (`/api/health`) and `backendReachable`
- * - Ideas (right output): `ideasSummary.all` / `ideasTotal` from `/api/ideas?limit=1`
- * - Opportunities (right output): `briefing.top_opportunities.length` from `/api/startup/briefings/latest`
- * - Blueprints (right output): `briefing.recommended_mvp` from `/api/startup/briefings/latest`
- * - Briefing (right output): `briefing.week_identifier` from `/api/startup/briefings/latest`
- * - Skills (right output): `briefing.skill_focus` from `/api/startup/briefings/latest`
+ * - Ideas (right output): `ideasSummary.all` / `ideasTotal` from `/api/ideas?limit=1` (`ideas` table)
+ * - Opportunities / Blueprints / Briefing / Skills (right outputs): `/api/startup/briefings/latest`
  */
 
 function pluralize(count, singular, plural = `${singular}s`) {
@@ -97,7 +93,7 @@ function buildHubModel({
       tab: "discoveries",
       countText: !discoveriesLoaded
         ? "not loaded here"
-        : pluralize(githubCount, "item"),
+        : `${githubCount} discovered`,
       status: githubCount > 0 ? "active" : "idle",
       y: 50,
     },
@@ -107,7 +103,7 @@ function buildHubModel({
       tab: "papers",
       countText: !discoveriesLoaded
         ? "not loaded here"
-        : pluralize(arxivCount, "paper"),
+        : `${arxivCount} discovered`,
       status: arxivCount > 0 ? "active" : "idle",
       y: 122,
     },
@@ -117,7 +113,7 @@ function buildHubModel({
       tab: "discoveries",
       countText: !discoveriesLoaded
         ? "not loaded here"
-        : pluralize(rssCount, "item"),
+        : `${rssCount} discovered`,
       status: rssCount > 0 ? "active" : "idle",
       y: 194,
     },

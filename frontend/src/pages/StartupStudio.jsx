@@ -49,6 +49,8 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
 
   const [opportunities, setOpportunities] = useState([])
   const [totalOpportunities, setTotalOpportunities] = useState(0)
+  const [watchlistTotal, setWatchlistTotal] = useState(0)
+  const [buildingTotal, setBuildingTotal] = useState(0)
   const [hasLoaded, setHasLoaded] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -71,16 +73,38 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
     setPage(1)
   }
 
+  const handleClearFilters = () => {
+    setSearchQuery("")
+    setStatusFilter("all")
+    setMinScore(0)
+    setPage(1)
+  }
+
   const loadOpportunities = useCallback(async (targetPage = page) => {
     setIsLoading(true)
     setError(null)
     try {
-      const res = await getStartupOpportunities({
-        status: statusFilter === "all" ? null : statusFilter,
-        min_score: minScore > 0 ? minScore : null,
-        limit: PAGE_SIZE,
-        offset: (targetPage - 1) * PAGE_SIZE,
-      })
+      const scoreFilter = minScore > 0 ? minScore : null
+      const [res, wlRes, bldRes] = await Promise.all([
+        getStartupOpportunities({
+          status: statusFilter === "all" ? null : statusFilter,
+          min_score: scoreFilter,
+          limit: PAGE_SIZE,
+          offset: (targetPage - 1) * PAGE_SIZE,
+        }),
+        getStartupOpportunities({
+          status: "watchlist",
+          min_score: scoreFilter,
+          limit: 1,
+          offset: 0,
+        }).catch(() => null),
+        getStartupOpportunities({
+          status: "building",
+          min_score: scoreFilter,
+          limit: 1,
+          offset: 0,
+        }).catch(() => null),
+      ])
       if (res && res.items) {
         setOpportunities(res.items)
         setTotalOpportunities(res.total || 0)
@@ -88,10 +112,20 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
         setOpportunities([])
         setTotalOpportunities(0)
       }
+      if (wlRes && typeof wlRes.total === "number") {
+        setWatchlistTotal(wlRes.total)
+      } else {
+        setWatchlistTotal(0)
+      }
+      if (bldRes && typeof bldRes.total === "number") {
+        setBuildingTotal(bldRes.total)
+      } else {
+        setBuildingTotal(0)
+      }
       setHasLoaded(true)
     } catch (err) {
       setHasLoaded(false)
-      setError(err.message || "Failed to load startup opportunities")
+      setError(err)
     } finally {
       setIsLoading(false)
     }
@@ -117,11 +151,18 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
   }
 
   const handleStatusChange = async (oppId, newStatus) => {
+    const prevOpp = opportunities.find((o) => o.id === oppId)
     try {
       await updateOpportunityStatus(oppId, newStatus)
       setOpportunities((prev) =>
         prev.map((o) => (o.id === oppId ? { ...o, status: newStatus } : o))
       )
+      if (prevOpp && prevOpp.status !== newStatus) {
+        if (prevOpp.status === "watchlist") setWatchlistTotal((c) => Math.max(0, c - 1))
+        if (newStatus === "watchlist") setWatchlistTotal((c) => c + 1)
+        if (prevOpp.status === "building") setBuildingTotal((c) => Math.max(0, c - 1))
+        if (newStatus === "building") setBuildingTotal((c) => c + 1)
+      }
       toast.success(`Status updated to ${newStatus}.`)
     } catch (err) {
       toast.error(`Failed to update status: ${err.message || "Request failed"}`)
@@ -191,8 +232,7 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
   const kpiUnknown = Boolean(error) || !hasLoaded
   const pageCount = opportunities.length
   const totalCount = totalOpportunities || pageCount
-  const watchlistCount = opportunities.filter((o) => o.status === "watchlist").length
-  const buildingCount = opportunities.filter((o) => o.status === "building").length
+  const hasFilters = Boolean(searchQuery.trim() || statusFilter !== "all" || minScore > 0)
   const avgScore = pageCount > 0
     ? Math.round(opportunities.reduce((acc, o) => acc + (o.overall_score || 0), 0) / pageCount)
     : 0
@@ -231,24 +271,24 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
         />
         <KpiTile
           label="On Watchlist"
-          value={kpiUnknown ? "—" : watchlistCount}
-          note={error ? "Unavailable" : "Saved on current page"}
+          value={kpiUnknown ? "—" : watchlistTotal}
+          note={error ? "Unavailable" : "Saved across workspace"}
           accent="cyan"
-          badge={!kpiUnknown && watchlistCount > 0 ? <Pill tone="cyan">Tracking</Pill> : null}
+          badge={!kpiUnknown && watchlistTotal > 0 ? <Pill tone="cyan">Tracking</Pill> : null}
           loading={isLoading && !error && !hasLoaded}
         />
         <KpiTile
           label="In Active MVP Build"
-          value={kpiUnknown ? "—" : buildingCount}
-          note={error ? "Unavailable" : "Building on current page"}
+          value={kpiUnknown ? "—" : buildingTotal}
+          note={error ? "Unavailable" : "Building across workspace"}
           accent="indigo"
-          badge={!kpiUnknown && buildingCount > 0 ? <Pill tone="success">Active</Pill> : null}
+          badge={!kpiUnknown && buildingTotal > 0 ? <Pill tone="success">Active</Pill> : null}
           loading={isLoading && !error && !hasLoaded}
         />
         <KpiTile
           label="Avg Opportunity Score"
           value={hasAvgScore ? `${avgScore}/100` : "—"}
-          note={error ? "Unavailable" : hasAvgScore ? `${avgTier.label} on current page` : "No scored items"}
+          note={error ? "Unavailable" : hasAvgScore ? `${avgTier.label} (${pageCount} on page)` : "No scored items"}
           accent="magenta"
           badge={hasAvgScore ? <Pill tone={avgTier.tone}>{avgTier.label}</Pill> : null}
           loading={isLoading && !error && !hasLoaded}
@@ -263,7 +303,7 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
             type="text"
             className="studio-search-input"
             aria-label="Search startup opportunities"
-            placeholder="Search opportunities, problems, business models..."
+            placeholder="Search opportunities"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -324,13 +364,24 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
       ) : filteredOpportunities.length === 0 ? (
         <EmptyState
           icon={<RocketIcon size={28} />}
-          title="No Startup Opportunities Match Your Filters"
-          description="Click Scan Tech for Opportunities to analyze recent research items and generate high-potential business concepts."
+          title={hasFilters ? "No opportunities match your filters" : "No opportunities yet"}
+          description={
+            hasFilters
+              ? "Try broadening your search, lowering the minimum score, or clearing active filters."
+              : "Click Scan Tech for Opportunities to analyze recent research items and generate high-potential business concepts."
+          }
           action={
-            <Button variant="primary" pill loading={isScanning} onClick={handleScanNow}>
-              <RefreshIcon size={14} spinning={isScanning} />
-              Scan Discoveries Now
-            </Button>
+            <div className="studio-card__cta-group">
+              {hasFilters && (
+                <Button variant="secondary" pill onClick={handleClearFilters}>
+                  Clear filters
+                </Button>
+              )}
+              <Button variant="primary" pill loading={isScanning} onClick={handleScanNow}>
+                <RefreshIcon size={14} spinning={isScanning} />
+                Scan Discoveries Now
+              </Button>
+            </div>
           }
         />
       ) : (

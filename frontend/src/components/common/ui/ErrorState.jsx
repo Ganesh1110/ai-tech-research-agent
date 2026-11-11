@@ -1,17 +1,35 @@
 import React from "react"
 import { Button } from "./Button"
 
-function humanizeError(message) {
-  const raw = message ? String(message) : ""
-  const isNetwork = /failed to fetch|networkerror|load failed|connectionrefused|econnrefused|network request failed/i.test(raw)
-  if (isNetwork) {
+function humanizeError(errorOrMessage) {
+  const isObj = errorOrMessage && typeof errorOrMessage === "object"
+  const raw = isObj
+    ? String(errorOrMessage.message || "")
+    : errorOrMessage
+    ? String(errorOrMessage)
+    : ""
+  const status = isObj && errorOrMessage.status ? Number(errorOrMessage.status) : null
+  const isNetwork =
+    (isObj && Boolean(errorOrMessage.isNetworkError)) ||
+    /failed to fetch|networkerror|load failed|connectionrefused|econnrefused|network request failed/i.test(raw)
+
+  if (isNetwork && !status) {
     return {
       friendly: "Can't reach the backend (is it running on :8000?)",
       raw,
     }
   }
+
+  const parsedStatus = status || (raw.match(/\b([45]\d{2})\b/) ? Number(raw.match(/\b([45]\d{2})\b/)[1]) : null)
+  if (parsedStatus || isObj || raw) {
+    return {
+      friendly: parsedStatus ? `The server returned an error (${parsedStatus})` : "The server returned an error",
+      raw,
+    }
+  }
+
   return {
-    friendly: raw,
+    friendly: "",
     raw: "",
   }
 }

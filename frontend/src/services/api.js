@@ -42,7 +42,10 @@ async function handleResponse(res) {
     } catch {
       if (errorText) errorDetail = errorText
     }
-    throw new Error(errorDetail)
+    const err = new Error(errorDetail)
+    err.status = res.status
+    err.statusText = res.statusText
+    throw err
   }
   return res.json()
 }
@@ -74,7 +77,14 @@ async function apiFetch(path, options = {}) {
     })
     return await handleResponse(res)
   } catch (error) {
-    if (timedOut) throw new Error(`Request timed out after ${timeoutMs} ms`)
+    if (timedOut) {
+      const timeoutErr = new Error(`Request timed out after ${timeoutMs} ms`)
+      timeoutErr.isNetworkError = true
+      throw timeoutErr
+    }
+    if (error && !error.status && (error.name === "TypeError" || /failed to fetch|networkerror|load failed/i.test(error.message || ""))) {
+      error.isNetworkError = true
+    }
     throw error
   } finally {
     clearTimeout(timeout)

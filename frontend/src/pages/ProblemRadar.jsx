@@ -137,7 +137,7 @@ export default function ProblemRadar({ onNavigate }) {
       setProblems(data.problems || [])
       setTotalProblems(data.total || 0)
     } catch (err) {
-      setError(err.message || "Failed to load global problems")
+      setError(err)
     } finally {
       setLoading(false)
     }

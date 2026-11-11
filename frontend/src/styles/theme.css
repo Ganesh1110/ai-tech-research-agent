@@ -2892,7 +2892,8 @@ textarea:focus-visible,
     border-right: 0;
   }
   .header-countdown {
-    display: none;
+    padding: 4px 8px;
+    font-size: 11px;
   }
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

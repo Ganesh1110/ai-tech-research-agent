@@ -174,7 +174,6 @@ export function MobileNavigation({ currentTab, onSelectTab, onOpenDrawer, drawer
         type="button"
         aria-expanded={drawerOpen}
         aria-controls="shell-mobile-drawer"
-        aria-current={inMore ? "page" : undefined}
         onClick={onOpenDrawer}
       >
         <span aria-hidden="true">☰</span>

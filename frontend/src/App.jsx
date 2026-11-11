@@ -310,6 +310,10 @@ export default function App() {
     ? new Date(cycles[0].started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     : "No cycles"
 
+  // Data sources shared cleanly across Overview hub & BottomTicker:
+  // - `discoveries`: GET /api/autonomous/discoveries?limit=50 (SQL table `discovered_items`)
+  // - `kbStatsData`: GET /api/kb/stats (SQL tables `knowledge_documents` & vector chunks)
+  // - `jobs`: GET /api/autonomous/jobs?limit=30 (SQL table `autonomous_jobs`)
   const tickerInsight = useMemo(() => {
     if (backendReachable === false) {
       return "Backend API unreachable — telemetry paused"
@@ -323,12 +327,14 @@ export default function App() {
       .filter(([, count]) => count > 0)
       .map(([name, count]) => `${count} ${name}`)
     const queuedCount = jobs.filter((j) => j.status === "pending" || j.status === "running").length
-    const parts = [
-      ...sourceParts,
+    const discoveredPart = discoveries.length > 0
+      ? `${discoveries.length} discovered (${sourceParts.join(" · ")})`
+      : "0 discovered items"
+    return [
+      discoveredPart,
       `${stats.totalDocuments} KB ${stats.totalDocuments === 1 ? "doc" : "docs"}`,
       `${queuedCount} queued`,
-    ]
-    return parts.join(" · ")
+    ].join(" · ")
   }, [backendReachable, discoveries, jobs, stats.totalDocuments])
 
   return (
