@@ -3,7 +3,6 @@ import {
   SearchIcon,
   ExternalLinkIcon,
   StarIcon,
-  FilterIcon,
   GithubIcon,
   SparklesIcon,
   BrainIcon,
@@ -13,20 +12,35 @@ import {
   ListIcon,
   GlobeIcon,
   PaperIcon,
-  RefreshIcon,
   FlameIcon,
+  XIcon,
 } from "../components/common/Icons"
 import { FeedbackButtons } from "../components/common/FeedbackButtons"
+import {
+  SectionHeader,
+  KpiTile,
+  Card,
+  Button,
+  Pill,
+  Skeleton,
+  EmptyState,
+  ErrorState,
+  useToast,
+} from "../components/common/ui"
 
 export function Discoveries({
   discoveries = [],
   rawItems = [],
+  isLoading = false,
+  backendReachable = true,
+  onRetry,
   onSelectCategory,
   onNavigateToBrainstorm,
   onNavigateToTrending,
   onFeedback,
   initialSearch = "",
 }) {
+  const toast = useToast()
   const [filterCategory, setFilterCategory] = useState("all")
   const [filterSource, setFilterSource] = useState("all")
   const [scoreTier, setScoreTier] = useState("all") // "all" | "breakthrough" | "high" | "emerging"
@@ -140,30 +154,29 @@ export function Discoveries({
     const scored = allItems.filter((i) => i.overall_score != null)
     const breakthroughs = scored.filter((i) => i.overall_score >= 90).length
     const highImpact = scored.filter((i) => i.overall_score >= 80).length
-    const avgScore = scored.length > 0 ? Math.round(scored.reduce((sum, i) => sum + i.overall_score, 0) / scored.length) : 0
+    const avgScore =
+      scored.length > 0
+        ? Math.round(scored.reduce((sum, i) => sum + i.overall_score, 0) / scored.length)
+        : null
     return { total, breakthroughs, highImpact, avgScore }
   }, [allItems])
 
   // Filtering & Sorting
   const filteredAndSorted = useMemo(() => {
     const result = allItems.filter((item) => {
-      // Category match
       const matchCat =
         filterCategory === "all" ||
         item.category?.toLowerCase() === filterCategory.toLowerCase()
 
-      // Source match
       const matchSource =
         filterSource === "all" ||
         item.source?.toLowerCase() === filterSource.toLowerCase()
 
-      // Score tier match
       let matchScore = true
       if (scoreTier === "breakthrough") matchScore = item.overall_score != null && item.overall_score >= 90
       else if (scoreTier === "high") matchScore = item.overall_score != null && item.overall_score >= 80
       else if (scoreTier === "emerging") matchScore = item.overall_score != null && item.overall_score < 80
 
-      // Search match across title, description, category, source
       const sLower = search.trim().toLowerCase()
       const matchSearch =
         !sLower ||
@@ -175,7 +188,6 @@ export function Discoveries({
       return matchCat && matchSource && matchScore && matchSearch
     })
 
-    // Sorting
     result.sort((a, b) => {
       if (sortBy === "score_desc") return (b.overall_score || 0) - (a.overall_score || 0)
       if (sortBy === "score_asc") return (a.overall_score || 0) - (b.overall_score || 0)
@@ -211,12 +223,17 @@ export function Discoveries({
     setCurrentPage(1)
   }
 
-  const handleCopyCitation = (item, e) => {
+  const handleCopyCitation = async (item, e) => {
     e.stopPropagation()
-    const text = `[Discovery] ${item.title} (${item.category}, Score: ${item.overall_score}/100) - ${item.url}`
-    navigator.clipboard.writeText(text)
-    setCopiedId(item.id)
-    setTimeout(() => setCopiedId(null), 2000)
+    const text = `[Discovery] ${item.title} (${item.category}, Score: ${item.overall_score ?? "Unscored"}/100) - ${item.url}`
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedId(item.id)
+      toast.success("Discovery citation copied.")
+      setTimeout(() => setCopiedId(null), 2000)
+    } catch {
+      toast.error("Could not copy citation to clipboard.")
+    }
   }
 
   const handleTriggerBrainstorm = (item, e) => {
@@ -232,8 +249,9 @@ export function Discoveries({
     setFeedbackBusyId(item.id)
     try {
       await onFeedback(item.id, vote)
+      toast.success(vote > 0 ? "Marked discovery as useful." : "Recorded negative discovery signal.")
     } catch (error) {
-      console.error("Could not save discovery feedback:", error)
+      toast.error(`Could not save feedback: ${error.message || "Request failed"}`)
     } finally {
       setFeedbackBusyId(null)
     }
@@ -241,449 +259,224 @@ export function Discoveries({
 
   const getSourceIcon = (source) => {
     const s = (source || "").toLowerCase()
-    if (s.includes("github")) return <GithubIcon size={14} color="#a855f7" />
-    if (s.includes("arxiv")) return <PaperIcon size={14} color="#f59e0b" />
-    if (s.includes("google") || s.includes("bing") || s.includes("web"))
-      return <GlobeIcon size={14} color="#38bdf8" />
-    return <GlobeIcon size={14} color="var(--text-muted)" />
+    if (s.includes("github")) return <GithubIcon size={14} color="var(--violet-soft)" />
+    if (s.includes("arxiv")) return <PaperIcon size={14} color="var(--warning-text)" />
+    if (s.includes("google") || s.includes("bing") || s.includes("web")) {
+      return <GlobeIcon size={14} color="var(--cyan)" />
+    }
+    return <GlobeIcon size={14} color="var(--text-faint)" />
   }
 
+  const isOfflineError = backendReachable === false && allItems.length === 0 && !isLoading
+  const showInitialSkeleton = isLoading && allItems.length === 0
+  const kpiUnknown = isOfflineError || showInitialSkeleton
+
+  const offlineErrorObj = useMemo(() => {
+    const err = new Error("Failed to fetch /api/autonomous/discoveries")
+    err.isNetworkError = true
+    return err
+  }, [])
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      {/* 1. Header Bar with Metrics & View Mode Switcher */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: 14,
-        }}
-      >
-        <div>
-          <h2
-            style={{
-              fontSize: 22,
-              fontWeight: 700,
-              color: "var(--color-foreground)",
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-            }}
-          >
-            <SparklesIcon size={22} color="var(--accent-purple-light)" />
-            <span>Technology Discoveries</span>
-          </h2>
-          <p style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>
-            Autonomous radar indexing breakthroughs across GitHub, ArXiv, Google, Bing & tech ecosystems
-          </p>
-        </div>
+    <div className="page-stack">
+      <SectionHeader
+        kicker="Discover / Autonomous Radar"
+        icon={<SparklesIcon size={22} color="var(--violet-soft)" />}
+        title="Technology Discoveries"
+        subtitle="Autonomous radar indexing breakthroughs across GitHub, ArXiv, Google, Bing & tech ecosystems."
+        actions={
+          <div className="disc-header-actions">
+            {hasActiveFilters && (
+              <Button variant="danger" size="sm" pill onClick={handleResetFilters}>
+                <span>Reset Filters</span>
+                <span aria-hidden="true">✕</span>
+              </Button>
+            )}
 
-        {/* View Mode & Actions */}
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          {hasActiveFilters && (
-            <button
-              onClick={handleResetFilters}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                padding: "6px 12px",
-                borderRadius: 8,
-                background: "rgba(244, 63, 94, 0.12)",
-                border: "1px solid rgba(244, 63, 94, 0.3)",
-                color: "#fb7185",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-                transition: "all 0.15s ease",
-              }}
-            >
-              <span>Reset Filters</span>
-              <span>✕</span>
-            </button>
-          )}
-
-          {/* Grid vs List View Toggle */}
-          <div
-            style={{
-              display: "flex",
-              background: "var(--bg-card)",
-              padding: 3,
-              borderRadius: 8,
-              border: "1px solid var(--color-border)",
-            }}
-          >
-            <button
-              onClick={() => setViewMode("grid")}
-              title="Grid View"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                background: viewMode === "grid" ? "linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)" : "transparent",
-                color: viewMode === "grid" ? "#ffffff" : "var(--text-dim)",
-                border: "none",
-                padding: "6px 10px",
-                borderRadius: 6,
-                cursor: "pointer",
-              }}
-            >
-              <GridIcon size={15} color={viewMode === "grid" ? "#ffffff" : "currentColor"} />
-            </button>
-            <button
-              onClick={() => setViewMode("list")}
-              title="List View"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                background: viewMode === "list" ? "linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)" : "transparent",
-                color: viewMode === "list" ? "#ffffff" : "var(--text-dim)",
-                border: "none",
-                padding: "6px 10px",
-                borderRadius: 6,
-                cursor: "pointer",
-              }}
-            >
-              <ListIcon size={15} color={viewMode === "list" ? "#ffffff" : "currentColor"} />
-            </button>
+            <div className="disc-view-switch" role="group" aria-label="Display layout">
+              <button
+                type="button"
+                className={`disc-view-btn ${viewMode === "grid" ? "is-active" : ""}`.trim()}
+                onClick={() => setViewMode("grid")}
+                aria-label="Grid View"
+                aria-pressed={viewMode === "grid"}
+                title="Grid View"
+              >
+                <GridIcon size={15} />
+              </button>
+              <button
+                type="button"
+                className={`disc-view-btn ${viewMode === "list" ? "is-active" : ""}`.trim()}
+                onClick={() => setViewMode("list")}
+                aria-label="List View"
+                aria-pressed={viewMode === "list"}
+                title="List View"
+              >
+                <ListIcon size={15} />
+              </button>
+            </div>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* 2. Top Metrics Overview Banner */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-          gap: 12,
-        }}
-      >
-        <div
-          className="glass-panel"
-          style={{
-            padding: "12px 16px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <div>
-            <div style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 600 }}>Total Discoveries</div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: "#f8fafc", marginTop: 2 }}>
-              {metrics.total}
-            </div>
-          </div>
-          <div style={{ padding: 8, borderRadius: 8, background: "rgba(56, 189, 248, 0.12)", color: "#38bdf8" }}>
-            <GlobeIcon size={18} />
-          </div>
-        </div>
-
-        <div
-          className="glass-panel"
-          style={{
-            padding: "12px 16px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <div>
-            <div style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 600 }}>Breakthroughs (≥90)</div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: "#10b981", marginTop: 2 }}>
-              {metrics.breakthroughs}
-            </div>
-          </div>
-          <div style={{ padding: 8, borderRadius: 8, background: "rgba(16, 185, 129, 0.12)", color: "#10b981" }}>
-            <SparklesIcon size={18} color="#10b981" />
-          </div>
-        </div>
-
-        <div
-          className="glass-panel"
-          style={{
-            padding: "12px 16px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <div>
-            <div style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 600 }}>Indexed Domains</div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: "#a855f7", marginTop: 2 }}>
-              {categories.length - 1}
-            </div>
-          </div>
-          <div style={{ padding: 8, borderRadius: 8, background: "rgba(168, 85, 247, 0.12)", color: "#a855f7" }}>
-            <FilterIcon size={18} color="#a855f7" />
-          </div>
-        </div>
-
-        <div
-          className="glass-panel"
-          style={{
-            padding: "12px 16px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <div>
-            <div style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 600 }}>Average Score</div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: "#38bdf8", marginTop: 2 }}>
-              {metrics.avgScore} <span style={{ fontSize: 12, color: "var(--text-muted)" }}>/ 100</span>
-            </div>
-          </div>
-          <div style={{ padding: 8, borderRadius: 8, background: "rgba(56, 189, 248, 0.12)", color: "#38bdf8" }}>
-            <StarIcon size={18} color="#38bdf8" />
-          </div>
-        </div>
+      <div className="kpi-grid">
+        <KpiTile
+          label="Total Discoveries"
+          value={kpiUnknown ? "—" : metrics.total}
+          note={isOfflineError ? "Unavailable" : "Indexed in workspace feed"}
+          accent="cyan"
+          loading={showInitialSkeleton}
+        />
+        <KpiTile
+          label="Breakthroughs (≥90)"
+          value={kpiUnknown ? "—" : metrics.breakthroughs}
+          note={isOfflineError ? "Unavailable" : `${metrics.highImpact} high impact (≥80)`}
+          accent="violet"
+          loading={showInitialSkeleton}
+        />
+        <KpiTile
+          label="Indexed Domains"
+          value={kpiUnknown ? "—" : Math.max(0, categories.length - 1)}
+          note={isOfflineError ? "Unavailable" : `${Math.max(0, sources.length - 1)} active sources`}
+          accent="indigo"
+          loading={showInitialSkeleton}
+        />
+        <KpiTile
+          label="Average Score"
+          value={kpiUnknown || metrics.avgScore == null ? "—" : `${metrics.avgScore}/100`}
+          note={isOfflineError ? "Unavailable" : "Across scored discoveries"}
+          accent="magenta"
+          loading={showInitialSkeleton}
+        />
       </div>
 
       {/* Trending Repositories Quick-Access Callout */}
-      <div
-        className="glass-panel"
-        style={{
-          padding: "14px 18px",
-          background: "linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(139, 92, 246, 0.08) 100%)",
-          border: "1px solid rgba(245, 158, 11, 0.3)",
-          borderRadius: 12,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: 12,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div
-            style={{
-              padding: 9,
-              borderRadius: 8,
-              background: "rgba(245, 158, 11, 0.2)",
-              color: "#fbbf24",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <FlameIcon size={20} color="#fbbf24" />
+      <Card variant="glass" className="disc-trending-callout">
+        <div className="disc-trending-callout__info">
+          <div className="disc-trending-callout__icon" aria-hidden="true">
+            <FlameIcon size={20} color="var(--warning-text)" />
           </div>
-          <div>
-            <div style={{ fontSize: 13.5, fontWeight: 700, color: "#f8fafc", display: "flex", alignItems: "center", gap: 8 }}>
+          <div className="disc-trending-callout__copy">
+            <div className="disc-trending-callout__title">
               <span>Curated Trending Developer Repositories</span>
-              <span style={{ fontSize: 10.5, padding: "2px 7px", borderRadius: 4, background: "rgba(245, 158, 11, 0.2)", color: "#fbbf24", fontWeight: 700 }}>
-                ⚡ STAR VELOCITY
-              </span>
+              <Pill tone="warning">STAR VELOCITY</Pill>
             </div>
-            <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 2 }}>
+            <p className="disc-trending-callout__desc">
               Looking for curated high-growth repositories with live star counts and velocity? Explore the Trending Matrix or filter this discovery feed to GitHub repositories.
-            </div>
+            </p>
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <button
-            type="button"
+        <div className="disc-trending-callout__actions">
+          <Button
+            variant={filterSource === "github" ? "primary" : "secondary"}
+            size="sm"
+            pill
             onClick={() => setFilterSource(filterSource === "github" ? "all" : "github")}
-            className="btn-secondary"
-            style={{
-              fontSize: 12,
-              padding: "6px 12px",
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              background: filterSource === "github" ? "rgba(139, 92, 246, 0.25)" : undefined,
-              borderColor: filterSource === "github" ? "var(--accent-purple-light)" : undefined,
-              color: filterSource === "github" ? "#ffffff" : undefined,
-            }}
           >
             <GithubIcon size={14} />
-            <span>{filterSource === "github" ? "✓ Showing Repos" : `Filter to Repos (${sourceStats["github"] || 0})`}</span>
-          </button>
+            <span>
+              {filterSource === "github" ? "✓ Showing Repos" : `Filter to Repos (${sourceStats["github"] || 0})`}
+            </span>
+          </Button>
 
           {onNavigateToTrending && (
-            <button
-              type="button"
+            <Button
+              variant="warning"
+              size="sm"
+              pill
               onClick={() => onNavigateToTrending("repos")}
-              className="btn-primary"
-              style={{
-                fontSize: 12,
-                padding: "6px 14px",
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                background: "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)",
-                border: "none",
-                color: "#000000",
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
             >
-              <span>Explore Trending Repositories & Velocity →</span>
-            </button>
+              <span>Explore Trending Repositories &amp; Velocity →</span>
+            </Button>
           )}
         </div>
-      </div>
+      </Card>
 
       {/* 3. Interactive Filter Bar */}
-      <div
-        className="glass-panel"
-        style={{
-          padding: "14px 18px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 12,
-        }}
-      >
-        {/* Row 1: Search and Dropdowns */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 10,
-          }}
-        >
-          {/* Search Box */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              background: "rgba(15, 23, 42, 0.7)",
-              border: "1px solid var(--color-border)",
-              borderRadius: 8,
-              padding: "7px 12px",
-              flex: "1 1 240px",
-              maxWidth: 420,
-            }}
-          >
-            <SearchIcon size={14} color="var(--text-muted)" />
+      <Card variant="glass" className="disc-filter-bar">
+        <div className="disc-filter-bar__row">
+          <div className="disc-search-box">
+            <SearchIcon size={14} color="var(--text-faint)" aria-hidden="true" />
+            <label htmlFor="disc-search-input" className="sr-only">
+              Search discoveries
+            </label>
             <input
+              id="disc-search-input"
               type="text"
+              className="disc-search-input"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search discoveries by title, topic, or source..."
-              style={{
-                background: "transparent",
-                border: "none",
-                outline: "none",
-                color: "var(--color-foreground)",
-                fontSize: 13,
-                width: "100%",
-              }}
+              placeholder="Search discoveries by title, topic, or source…"
             />
             {search && (
               <button
                 type="button"
+                className="disc-search-clear"
+                aria-label="Clear discovery search"
                 onClick={() => setSearch("")}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  color: "var(--text-muted)",
-                  cursor: "pointer",
-                  fontSize: 12,
-                  padding: 0,
-                }}
               >
-                ✕
+                <XIcon size={13} />
               </button>
             )}
           </div>
 
-          {/* Multi-Dimensional Filter Dropdowns */}
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            {/* Source Selector */}
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 600 }}>Source:</span>
+          <div className="disc-select-group">
+            <label className="disc-select-field">
+              <span className="disc-select-field__label">Source</span>
               <select
+                aria-label="Filter by source"
+                className="studio-select disc-select"
                 value={filterSource}
                 onChange={(e) => setFilterSource(e.target.value)}
-                style={{
-                  background: "rgba(15, 23, 42, 0.7)",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: 6,
-                  color: "var(--color-foreground)",
-                  padding: "6px 10px",
-                  fontSize: 12,
-                  outline: "none",
-                  cursor: "pointer",
-                }}
               >
                 <option value="all">All Sources ({allItems.length})</option>
-                {sources.filter((s) => s !== "all").map((s) => (
-                  <option key={s} value={s}>
-                    {s.toUpperCase()} ({sourceStats[s] || 0})
-                  </option>
-                ))}
+                {sources
+                  .filter((s) => s !== "all")
+                  .map((s) => (
+                    <option key={s} value={s}>
+                      {s.toUpperCase()} ({sourceStats[s] || 0})
+                    </option>
+                  ))}
               </select>
-            </div>
+            </label>
 
-            {/* Score Tier Selector */}
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 600 }}>Quality:</span>
+            <label className="disc-select-field">
+              <span className="disc-select-field__label">Quality</span>
               <select
+                aria-label="Filter by score tier"
+                className="studio-select disc-select"
                 value={scoreTier}
                 onChange={(e) => setScoreTier(e.target.value)}
-                style={{
-                  background: "rgba(15, 23, 42, 0.7)",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: 6,
-                  color: "var(--color-foreground)",
-                  padding: "6px 10px",
-                  fontSize: 12,
-                  outline: "none",
-                  cursor: "pointer",
-                }}
               >
                 <option value="all">All Scores</option>
-                <option value="breakthrough">🔥 Breakthrough (≥90)</option>
-                <option value="high">⚡ High Impact (≥80)</option>
-                <option value="emerging">💡 Emerging (&lt;80)</option>
+                <option value="breakthrough">Breakthrough (≥90)</option>
+                <option value="high">High Impact (≥80)</option>
+                <option value="emerging">Emerging (&lt;80)</option>
               </select>
-            </div>
+            </label>
 
-            {/* Sort Selector */}
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 600 }}>Sort:</span>
+            <label className="disc-select-field">
+              <span className="disc-select-field__label">Sort</span>
               <select
+                aria-label="Sort discoveries"
+                className="studio-select disc-select"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
-                style={{
-                  background: "rgba(15, 23, 42, 0.7)",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: 6,
-                  color: "var(--color-foreground)",
-                  padding: "6px 10px",
-                  fontSize: 12,
-                  outline: "none",
-                  cursor: "pointer",
-                }}
               >
                 <option value="score_desc">Highest Score</option>
                 <option value="score_asc">Lowest Score</option>
                 <option value="newest">Newest Discovered</option>
                 <option value="title">Title (A - Z)</option>
               </select>
-            </div>
+            </label>
 
-            {/* Per Page */}
             <select
+              aria-label="Discoveries per page"
+              className="studio-select disc-select"
               value={pageSize}
               onChange={(e) => setPageSize(Number(e.target.value))}
-              style={{
-                background: "rgba(15, 23, 42, 0.7)",
-                border: "1px solid var(--color-border)",
-                borderRadius: 6,
-                color: "var(--color-foreground)",
-                padding: "6px 8px",
-                fontSize: 12,
-                outline: "none",
-                cursor: "pointer",
-              }}
             >
               <option value={12}>12 / page</option>
               <option value={24}>24 / page</option>
@@ -692,21 +485,9 @@ export function Discoveries({
           </div>
         </div>
 
-        {/* Row 2: Category Quick-Pills Carousel */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            overflowX: "auto",
-            paddingTop: 4,
-            paddingBottom: 4,
-            scrollbarWidth: "none",
-          }}
-        >
-          <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 600, flexShrink: 0 }}>
-            Categories:
-          </span>
+        {/* Category Quick-Pills Carousel */}
+        <div className="disc-category-row" role="group" aria-label="Category filter pills">
+          <span className="disc-category-row__label">Categories:</span>
           {categories.map((cat) => {
             const isSelected = filterCategory === cat
             const count = cat === "all" ? allItems.length : categoryStats[cat] || 0
@@ -714,297 +495,140 @@ export function Discoveries({
               <button
                 key={cat}
                 type="button"
-                onClick={() => setFilterCategory(cat)}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  padding: "4px 10px",
-                  borderRadius: 16,
-                  fontSize: 11,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                  flexShrink: 0,
-                  background: isSelected
-                    ? "linear-gradient(135deg, rgba(124, 58, 237, 0.35) 0%, rgba(99, 102, 241, 0.35) 100%)"
-                    : "rgba(30, 41, 59, 0.5)",
-                  color: isSelected ? "#38bdf8" : "var(--text-dim)",
-                  border: isSelected
-                    ? "1px solid rgba(56, 189, 248, 0.5)"
-                    : "1px solid rgba(255, 255, 255, 0.08)",
-                  transition: "all 0.15s ease",
+                className={`disc-cat-pill ${isSelected ? "is-active" : ""}`.trim()}
+                aria-pressed={isSelected}
+                onClick={() => {
+                  setFilterCategory(cat)
+                  onSelectCategory?.(cat)
                 }}
               >
                 <span>{cat === "all" ? "All Categories" : cat}</span>
-                <span
-                  style={{
-                    fontSize: 9.5,
-                    padding: "1px 5px",
-                    borderRadius: 8,
-                    background: isSelected ? "rgba(56, 189, 248, 0.25)" : "rgba(255, 255, 255, 0.08)",
-                    color: isSelected ? "#ffffff" : "var(--text-muted)",
-                  }}
-                >
-                  {count}
-                </span>
+                <span className="disc-cat-pill__count">{count}</span>
               </button>
             )
           })}
         </div>
-      </div>
+      </Card>
 
       {/* 4. Results Count & Active Status */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12, color: "var(--text-muted)", padding: "0 4px" }}>
+      <div className="disc-results-meta">
         <span>
-          Showing <strong style={{ color: "#f8fafc" }}>{paginatedItems.length}</strong> of{" "}
-          <strong style={{ color: "#f8fafc" }}>{filteredAndSorted.length}</strong> discoveries
+          Showing <strong>{paginatedItems.length}</strong> of{" "}
+          <strong>{filteredAndSorted.length}</strong> discoveries
           {hasActiveFilters && " (Filtered)"}
         </span>
         {totalPages > 1 && (
           <span>
-            Page <strong style={{ color: "#f8fafc" }}>{currentPage}</strong> of{" "}
-            <strong style={{ color: "#f8fafc" }}>{totalPages}</strong>
+            Page <strong>{currentPage}</strong> of <strong>{totalPages}</strong>
           </span>
         )}
       </div>
 
-      {/* 5. Main Content: Grid View or List View */}
-      {filteredAndSorted.length === 0 ? (
-        <div
-          className="glass-panel"
-          style={{
-            padding: "48px 20px",
-            textAlign: "center",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            gap: 12,
-          }}
-        >
-          <div
-            style={{
-              width: 50,
-              height: 50,
-              borderRadius: "50%",
-              background: "rgba(56, 189, 248, 0.12)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color: "#38bdf8",
-            }}
-          >
-            <SearchIcon size={24} />
-          </div>
-          <h3 style={{ fontSize: 16, fontWeight: 700, color: "#f8fafc", margin: 0 }}>
-            No discoveries match your current filter criteria
-          </h3>
-          <p style={{ fontSize: 13, color: "var(--text-muted)", maxWidth: 420, margin: 0 }}>
-            Try broadening your search term, clearing category filters, or resetting the quality score filter.
-          </p>
-          <button
-            onClick={handleResetFilters}
-            className="btn-primary"
-            style={{ marginTop: 8, padding: "8px 16px", fontSize: 12 }}
-          >
-            <span>Reset All Filters</span>
-          </button>
+      {/* 5. Main Content: Error / Loading / Empty / Grid / List */}
+      {isOfflineError ? (
+        <ErrorState
+          title="Could not load Discoveries"
+          message={offlineErrorObj}
+          onRetry={onRetry}
+        />
+      ) : showInitialSkeleton ? (
+        <div className="disc-grid" aria-busy="true" aria-label="Loading discoveries">
+          <Skeleton variant="card" lines={4} />
+          <Skeleton variant="card" lines={4} />
+          <Skeleton variant="card" lines={4} />
         </div>
+      ) : filteredAndSorted.length === 0 ? (
+        hasActiveFilters ? (
+          <EmptyState
+            icon={<SearchIcon size={24} />}
+            title="No discoveries match your current filter criteria"
+            description="Try broadening your search term, clearing category filters, or resetting the quality score filter."
+            action={
+              <Button variant="primary" size="sm" onClick={handleResetFilters}>
+                Reset All Filters
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={<SparklesIcon size={24} />}
+            title="No discoveries indexed yet"
+            description="Start the autonomous scheduler or trigger a scan to populate GitHub, ArXiv, and web discoveries."
+          />
+        )
       ) : viewMode === "grid" ? (
         /* GRID VIEW */
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))",
-            gap: 16,
-          }}
-        >
+        <div className="disc-grid">
           {paginatedItems.map((item) => {
             const score = item.overall_score
             const isBreakthrough = score >= 90
             const isHigh = score >= 80
 
             return (
-              <div
+              <Card
                 key={item.id}
-                className="glass-panel"
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "space-between",
-                  padding: "18px 20px",
-                  borderRadius: 12,
-                  cursor: "pointer",
-                  transition: "all 0.2s ease",
-                  position: "relative",
-                  border: isBreakthrough
-                    ? "1px solid rgba(16, 185, 129, 0.35)"
-                    : "1px solid rgba(255, 255, 255, 0.08)",
-                }}
+                variant="glass"
+                className={`disc-card ${isBreakthrough ? "is-breakthrough" : ""}`.trim()}
                 onClick={() => setSelectedItem(item)}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = "translateY(-2px)"
-                  e.currentTarget.style.borderColor = isBreakthrough
-                    ? "rgba(16, 185, 129, 0.6)"
-                    : "rgba(56, 189, 248, 0.4)"
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = "translateY(0)"
-                  e.currentTarget.style.borderColor = isBreakthrough
-                    ? "rgba(16, 185, 129, 0.35)"
-                    : "rgba(255, 255, 255, 0.08)"
-                }}
               >
-                <div>
-                  {/* Card Header: Category & Score */}
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      marginBottom: 10,
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span
-                        style={{
-                          background: "rgba(139, 92, 246, 0.15)",
-                          color: "var(--accent-purple-light)",
-                          border: "1px solid rgba(139, 92, 246, 0.3)",
-                          fontSize: 11,
-                          fontWeight: 700,
-                          padding: "2px 8px",
-                          borderRadius: 6,
-                        }}
-                      >
-                        {item.category}
-                      </span>
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          fontSize: 10.5,
-                          color: "var(--text-muted)",
-                          background: "rgba(255, 255, 255, 0.05)",
-                          padding: "2px 6px",
-                          borderRadius: 4,
-                        }}
-                      >
+                <div className="disc-card__top">
+                  <div className="disc-card__badges">
+                    <div className="disc-card__badge-left">
+                      <Pill tone="violet">{item.category}</Pill>
+                      <Pill tone="neutral">
                         {getSourceIcon(item.source)}
                         <span>{item.source}</span>
-                      </span>
+                      </Pill>
                     </div>
 
-                    <span
-                      style={{
-                        background: isBreakthrough
-                          ? "rgba(16, 185, 129, 0.18)"
-                          : isHigh
-                          ? "rgba(56, 189, 248, 0.18)"
-                          : "rgba(245, 158, 11, 0.18)",
-                        color: isBreakthrough ? "#10b981" : isHigh ? "#38bdf8" : "#fbbf24",
-                        border: `1px solid ${
-                          isBreakthrough
-                            ? "rgba(16, 185, 129, 0.35)"
-                            : isHigh
-                            ? "rgba(56, 189, 248, 0.35)"
-                            : "rgba(245, 158, 11, 0.35)"
-                        }`,
-                        fontSize: 11,
-                        fontWeight: 700,
-                        padding: "2px 8px",
-                        borderRadius: 12,
-                      }}
+                    <Pill
+                      tone={isBreakthrough ? "success" : isHigh ? "cyan" : "warning"}
                     >
                       {score == null ? "Unscored" : `${score}/100`}
-                    </span>
+                    </Pill>
                   </div>
 
-                  {/* Title */}
-                  <h3
-                    style={{
-                      fontSize: 15,
-                      fontWeight: 700,
-                      color: "#f8fafc",
-                      lineHeight: 1.4,
-                      marginBottom: item.isRepo ? 6 : 8,
+                  <button
+                    type="button"
+                    className="disc-card__title-btn"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setSelectedItem(item)
                     }}
                   >
                     {item.title}
-                  </h3>
+                  </button>
 
-                  {/* GitHub Repo Metrics Badge */}
                   {item.isRepo && (
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                        flexWrap: "wrap",
-                        fontSize: 11,
-                        color: "var(--text-muted)",
-                        marginBottom: 10,
-                        background: "rgba(255, 255, 255, 0.03)",
-                        padding: "4px 8px",
-                        borderRadius: 6,
-                        border: "1px solid rgba(255, 255, 255, 0.06)",
-                      }}
-                    >
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#e2e8f0", fontWeight: 600 }}>
-                        <GithubIcon size={12} color="#e2e8f0" />
+                    <div className="disc-repo-strip">
+                      <span className="disc-repo-strip__tag">
+                        <GithubIcon size={12} color="var(--text)" />
                         <span>Repo</span>
                       </span>
                       {item.stars != null && (
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 3, color: "#fbbf24", fontWeight: 600 }}>
-                          <StarIcon size={11} color="#fbbf24" />
-                          <span>{typeof item.stars === "number" ? item.stars.toLocaleString() : item.stars} stars</span>
+                        <span className="disc-repo-strip__stars">
+                          <StarIcon size={11} color="var(--warning-text)" />
+                          <span>
+                            {typeof item.stars === "number" ? item.stars.toLocaleString() : item.stars} stars
+                          </span>
                         </span>
                       )}
                       {item.forks != null && (
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
-                          <span>🍴 {typeof item.forks === "number" ? item.forks.toLocaleString() : item.forks}</span>
+                        <span>
+                          {typeof item.forks === "number" ? item.forks.toLocaleString() : item.forks} forks
                         </span>
                       )}
                       {item.language && (
-                        <span style={{ marginLeft: "auto", fontSize: 10, padding: "1px 5px", borderRadius: 4, background: "rgba(56, 189, 248, 0.15)", color: "#38bdf8", fontWeight: 600 }}>
-                          {item.language}
-                        </span>
+                        <Pill tone="cyan">{item.language}</Pill>
                       )}
                     </div>
                   )}
 
-                  {/* Description preview */}
-                  <p
-                    style={{
-                      fontSize: 12.5,
-                      color: "var(--text-dim)",
-                      lineHeight: 1.55,
-                      display: "-webkit-box",
-                      WebkitLineClamp: 3,
-                      WebkitBoxOrient: "vertical",
-                      overflow: "hidden",
-                      margin: 0,
-                    }}
-                  >
-                    {item.description}
-                  </p>
+                  <p className="disc-card__desc">{item.description}</p>
                 </div>
 
-                {/* Card Footer: Quick Actions */}
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    borderTop: "1px solid rgba(255, 255, 255, 0.06)",
-                    paddingTop: 12,
-                    marginTop: 14,
-                    fontSize: 11.5,
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <div className="disc-card__footer">
+                  <div className="disc-card__actions">
                     {item.feedbackEnabled && (
                       <FeedbackButtons
                         value={item.feedback_vote}
@@ -1014,49 +638,30 @@ export function Discoveries({
                       />
                     )}
                     {onNavigateToBrainstorm && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost"
+                        size="sm"
                         onClick={(e) => handleTriggerBrainstorm(item, e)}
                         title="Open in Brainstorming Chat"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          padding: "3px 8px",
-                          borderRadius: 6,
-                          background: "rgba(124, 58, 237, 0.15)",
-                          border: "1px solid rgba(124, 58, 237, 0.3)",
-                          color: "#c084fc",
-                          fontSize: 11,
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
                       >
-                        <BrainIcon size={12} color="#c084fc" />
+                        <BrainIcon size={12} color="var(--violet-soft)" />
                         <span>Brainstorm</span>
-                      </button>
+                      </Button>
                     )}
 
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       onClick={(e) => handleCopyCitation(item, e)}
                       title="Copy Discovery Citation"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        padding: "3px 8px",
-                        borderRadius: 6,
-                        background: "rgba(255, 255, 255, 0.05)",
-                        border: "1px solid rgba(255, 255, 255, 0.1)",
-                        color: copiedId === item.id ? "#10b981" : "var(--text-muted)",
-                        fontSize: 11,
-                        cursor: "pointer",
-                      }}
                     >
-                      {copiedId === item.id ? <CheckCircleIcon size={12} color="#10b981" /> : <CopyIcon size={12} />}
+                      {copiedId === item.id ? (
+                        <CheckCircleIcon size={12} color="var(--success-text)" />
+                      ) : (
+                        <CopyIcon size={12} />
+                      )}
                       <span>{copiedId === item.id ? "Copied" : "Copy"}</span>
-                    </button>
+                    </Button>
                   </div>
 
                   {item.url && (
@@ -1065,210 +670,129 @@ export function Discoveries({
                       target="_blank"
                       rel="noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        color: "var(--accent-cyan)",
-                        textDecoration: "none",
-                        fontWeight: 600,
-                        fontSize: 11.5,
-                      }}
+                      className="disc-ext-link"
                     >
                       <span>Visit</span>
                       <ExternalLinkIcon size={11} />
                     </a>
                   )}
                 </div>
-              </div>
+              </Card>
             )
           })}
         </div>
       ) : (
         /* LIST / TABLE VIEW */
-        <div
-          className="glass-panel"
-          style={{
-            overflowX: "auto",
-            borderRadius: 12,
-            padding: 0,
-          }}
-        >
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, textAlign: "left" }}>
-            <thead>
-              <tr style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.08)", background: "rgba(15, 23, 42, 0.6)" }}>
-                <th style={{ padding: "12px 16px", color: "var(--text-muted)", fontWeight: 600 }}>Score</th>
-                <th style={{ padding: "12px 16px", color: "var(--text-muted)", fontWeight: 600 }}>Title & Insight</th>
-                <th style={{ padding: "12px 16px", color: "var(--text-muted)", fontWeight: 600 }}>Category</th>
-                <th style={{ padding: "12px 16px", color: "var(--text-muted)", fontWeight: 600 }}>Source</th>
-                <th style={{ padding: "12px 16px", color: "var(--text-muted)", fontWeight: 600, textAlign: "right" }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paginatedItems.map((item) => {
-                const isBreakthrough = item.overall_score >= 90
-                return (
-                  <tr
-                    key={item.id}
-                    onClick={() => setSelectedItem(item)}
-                    style={{
-                      borderBottom: "1px solid rgba(255, 255, 255, 0.05)",
-                      cursor: "pointer",
-                      transition: "background 0.15s ease",
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(30, 41, 59, 0.4)")}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                  >
-                    <td style={{ padding: "12px 16px", verticalAlign: "top", width: 90 }}>
-                      <span
-                        style={{
-                          display: "inline-block",
-                          padding: "2px 8px",
-                          borderRadius: 10,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          color: isBreakthrough ? "#10b981" : "#38bdf8",
-                          background: isBreakthrough ? "rgba(16, 185, 129, 0.15)" : "rgba(56, 189, 248, 0.15)",
-                          border: `1px solid ${isBreakthrough ? "rgba(16, 185, 129, 0.3)" : "rgba(56, 189, 248, 0.3)"}`,
-                        }}
-                      >
-                        {item.overall_score == null ? "Unscored" : `${item.overall_score}/100`}
-                      </span>
-                    </td>
-                    <td style={{ padding: "12px 16px", verticalAlign: "top", maxWidth: 450 }}>
-                      <div style={{ fontWeight: 600, color: "#f8fafc", marginBottom: 3, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                        <span>{item.title}</span>
-                        {item.isRepo && (
-                          <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 4, background: "rgba(255, 255, 255, 0.08)", color: "#e2e8f0", display: "inline-flex", alignItems: "center", gap: 3 }}>
-                            <GithubIcon size={10} color="#e2e8f0" />
-                            <span>Repo</span>
-                            {item.stars != null && <span style={{ color: "#fbbf24" }}>⭐ {typeof item.stars === "number" ? item.stars.toLocaleString() : item.stars}</span>}
-                          </span>
-                        )}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 11.5,
-                          color: "var(--text-dim)",
-                          lineHeight: 1.4,
-                          display: "-webkit-box",
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: "vertical",
-                          overflow: "hidden",
-                        }}
-                      >
-                        {item.description}
-                      </div>
-                    </td>
-                    <td style={{ padding: "12px 16px", verticalAlign: "top", whiteSpace: "nowrap" }}>
-                      <span
-                        style={{
-                          background: "rgba(139, 92, 246, 0.15)",
-                          color: "var(--accent-purple-light)",
-                          border: "1px solid rgba(139, 92, 246, 0.3)",
-                          fontSize: 11,
-                          fontWeight: 600,
-                          padding: "2px 8px",
-                          borderRadius: 6,
-                        }}
-                      >
-                        {item.category}
-                      </span>
-                    </td>
-                    <td style={{ padding: "12px 16px", verticalAlign: "top", whiteSpace: "nowrap" }}>
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--text-muted)", fontSize: 11.5 }}>
-                        {getSourceIcon(item.source)}
-                        <span>{item.source}</span>
-                      </span>
-                    </td>
-                    <td style={{ padding: "12px 16px", verticalAlign: "top", textAlign: "right", whiteSpace: "nowrap" }}>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                        {item.feedbackEnabled && (
-                          <FeedbackButtons
-                            value={item.feedback_vote}
-                            disabled={feedbackBusyId === item.id}
-                            compact
-                            onVote={(vote) => handleFeedback(item, vote)}
-                          />
-                        )}
-                        {onNavigateToBrainstorm && (
-                          <button
-                            type="button"
-                            onClick={(e) => handleTriggerBrainstorm(item, e)}
-                            style={{
-                              padding: "3px 8px",
-                              borderRadius: 6,
-                              background: "rgba(124, 58, 237, 0.15)",
-                              border: "1px solid rgba(124, 58, 237, 0.3)",
-                              color: "#c084fc",
-                              fontSize: 11,
-                              cursor: "pointer",
-                            }}
-                          >
-                            Brainstorm
-                          </button>
-                        )}
-                        {item.url && (
-                          <a
-                            href={item.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 3,
-                              color: "var(--accent-cyan)",
-                              textDecoration: "none",
-                              fontSize: 11.5,
-                              fontWeight: 600,
-                              padding: "3px 8px",
-                              borderRadius: 6,
-                              background: "rgba(56, 189, 248, 0.08)",
-                            }}
-                          >
-                            <span>Link</span>
-                            <ExternalLinkIcon size={11} />
-                          </a>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <Card variant="glass" className="disc-table-card">
+          <div className="disc-table-scroll">
+            <table className="disc-table" aria-label="Discoveries list">
+              <thead>
+                <tr>
+                  <th>Score</th>
+                  <th>Title &amp; Insight</th>
+                  <th>Category</th>
+                  <th>Source</th>
+                  <th className="is-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedItems.map((item) => {
+                  const isBreakthrough = item.overall_score >= 90
+                  return (
+                    <tr key={item.id} onClick={() => setSelectedItem(item)}>
+                      <td className="disc-table__score-cell">
+                        <Pill tone={isBreakthrough ? "success" : "cyan"}>
+                          {item.overall_score == null ? "Unscored" : `${item.overall_score}/100`}
+                        </Pill>
+                      </td>
+                      <td className="disc-table__title-cell">
+                        <button
+                          type="button"
+                          className="disc-table__row-btn"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setSelectedItem(item)
+                          }}
+                        >
+                          <span>{item.title}</span>
+                          {item.isRepo && (
+                            <Pill tone="neutral">
+                              <GithubIcon size={10} />
+                              <span>Repo</span>
+                              {item.stars != null && (
+                                <span className="disc-table__stars">
+                                  ★ {typeof item.stars === "number" ? item.stars.toLocaleString() : item.stars}
+                                </span>
+                              )}
+                            </Pill>
+                          )}
+                        </button>
+                        <div className="disc-table__desc">{item.description}</div>
+                      </td>
+                      <td className="disc-table__nowrap">
+                        <Pill tone="violet">{item.category}</Pill>
+                      </td>
+                      <td className="disc-table__nowrap">
+                        <span className="disc-table__source">
+                          {getSourceIcon(item.source)}
+                          <span>{item.source}</span>
+                        </span>
+                      </td>
+                      <td className="disc-table__nowrap is-right">
+                        <div className="disc-table__actions">
+                          {item.feedbackEnabled && (
+                            <FeedbackButtons
+                              value={item.feedback_vote}
+                              disabled={feedbackBusyId === item.id}
+                              compact
+                              onVote={(vote) => handleFeedback(item, vote)}
+                            />
+                          )}
+                          {onNavigateToBrainstorm && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={(e) => handleTriggerBrainstorm(item, e)}
+                            >
+                              Brainstorm
+                            </Button>
+                          )}
+                          {item.url && (
+                            <a
+                              href={item.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="disc-ext-link"
+                            >
+                              <span>Link</span>
+                              <ExternalLinkIcon size={11} />
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       )}
 
       {/* 6. Pagination Footer */}
       {totalPages > 1 && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 12,
-            padding: "8px 4px",
-          }}
-        >
-          <button
-            type="button"
+        <div className="disc-pagination">
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={currentPage <= 1}
             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            className="btn-secondary"
-            style={{
-              padding: "6px 14px",
-              fontSize: 12,
-              opacity: currentPage <= 1 ? 0.4 : 1,
-              cursor: currentPage <= 1 ? "not-allowed" : "pointer",
-            }}
           >
             ← Previous
-          </button>
+          </Button>
 
-          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+          <div className="disc-pagination__pages">
             {Array.from({ length: Math.min(5, totalPages) }, (_, idx) => {
               let pageNum = idx + 1
               if (totalPages > 5 && currentPage > 3) {
@@ -1280,18 +804,10 @@ export function Discoveries({
                 <button
                   key={pageNum}
                   type="button"
+                  className={`disc-page-num ${isActive ? "is-active" : ""}`.trim()}
+                  aria-label={`Page ${pageNum}`}
+                  aria-current={isActive ? "page" : undefined}
                   onClick={() => setCurrentPage(pageNum)}
-                  style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: 6,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    background: isActive ? "linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)" : "rgba(30, 41, 59, 0.5)",
-                    color: isActive ? "#ffffff" : "var(--text-dim)",
-                    border: isActive ? "1px solid rgba(124, 58, 237, 0.5)" : "1px solid rgba(255, 255, 255, 0.08)",
-                  }}
                 >
                   {pageNum}
                 </button>
@@ -1299,320 +815,157 @@ export function Discoveries({
             })}
           </div>
 
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={currentPage >= totalPages}
             onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            className="btn-secondary"
-            style={{
-              padding: "6px 14px",
-              fontSize: 12,
-              opacity: currentPage >= totalPages ? 0.4 : 1,
-              cursor: currentPage >= totalPages ? "not-allowed" : "pointer",
-            }}
           >
             Next →
-          </button>
+          </Button>
         </div>
       )}
 
-      {/* 7. Detailed Discovery Modal / Drawer */}
+      {/* 7. Detailed Discovery Modal */}
       {selectedItem && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            background: "rgba(0, 0, 0, 0.75)",
-            backdropFilter: "blur(8px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: 20,
-          }}
+          className="lab-modal-backdrop"
           onClick={() => setSelectedItem(null)}
         >
           <div
-            className="glass-panel"
-            style={{
-              maxWidth: 680,
-              width: "100%",
-              maxHeight: "88vh",
-              overflowY: "auto",
-              padding: 28,
-              borderRadius: 16,
-              border: "1px solid rgba(255, 255, 255, 0.15)",
-              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.6)",
-            }}
+            className="lab-modal disc-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="disc-detail-modal-title"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Header */}
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "flex-start",
-                gap: 12,
-                marginBottom: 16,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <span
-                  style={{
-                    background: "rgba(139, 92, 246, 0.2)",
-                    color: "var(--accent-purple-light)",
-                    border: "1px solid rgba(139, 92, 246, 0.4)",
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    padding: "4px 10px",
-                    borderRadius: 6,
-                  }}
-                >
-                  {selectedItem.category}
-                </span>
-
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 5,
-                    fontSize: 11,
-                    color: "var(--text-muted)",
-                    background: "rgba(255, 255, 255, 0.06)",
-                    padding: "4px 8px",
-                    borderRadius: 6,
-                  }}
-                >
+            <div className="disc-modal__top">
+              <div className="disc-modal__badges">
+                <Pill tone="violet">{selectedItem.category}</Pill>
+                <Pill tone="neutral">
                   {getSourceIcon(selectedItem.source)}
                   <span>{selectedItem.sourceDisplay || selectedItem.source}</span>
-                </span>
-
-                <span
-                  style={{
-                    background:
-                      selectedItem.overall_score >= 90
-                        ? "rgba(16, 185, 129, 0.2)"
-                        : "rgba(56, 189, 248, 0.2)",
-                    color: selectedItem.overall_score >= 90 ? "#10b981" : "#38bdf8",
-                    border: `1px solid ${
-                      selectedItem.overall_score >= 90
-                        ? "rgba(16, 185, 129, 0.4)"
-                        : "rgba(56, 189, 248, 0.4)"
-                    }`,
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    padding: "3px 10px",
-                    borderRadius: 12,
-                  }}
-                >
-                  Relevance: {selectedItem.overall_score == null ? "Unscored" : `${selectedItem.overall_score}/100`}
-                </span>
+                </Pill>
+                <Pill tone={selectedItem.overall_score >= 90 ? "success" : "cyan"}>
+                  Relevance:{" "}
+                  {selectedItem.overall_score == null ? "Unscored" : `${selectedItem.overall_score}/100`}
+                </Pill>
               </div>
 
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => setSelectedItem(null)}
-                style={{
-                  background: "rgba(255, 255, 255, 0.08)",
-                  border: "none",
-                  color: "var(--text-dim)",
-                  width: 28,
-                  height: 28,
-                  borderRadius: 6,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: 14,
-                  cursor: "pointer",
-                }}
+                aria-label="Close discovery details"
               >
-                ✕
-              </button>
+                <XIcon size={16} />
+              </Button>
             </div>
 
-            {/* Title */}
-            <h2
-              style={{
-                fontSize: 20,
-                fontWeight: 700,
-                color: "#ffffff",
-                lineHeight: 1.4,
-                marginBottom: 14,
-              }}
-            >
+            <h2 id="disc-detail-modal-title" className="disc-modal__title">
               {selectedItem.title}
             </h2>
 
-            {/* Description / Summary */}
-            <div
-              style={{
-                fontSize: 14,
-                color: "#cbd5e1",
-                lineHeight: 1.65,
-                background: "rgba(15, 23, 42, 0.6)",
-                border: "1px solid rgba(255, 255, 255, 0.06)",
-                borderRadius: 10,
-                padding: "16px",
-                marginBottom: 20,
-              }}
-            >
-              {selectedItem.description}
-            </div>
+            <div className="disc-modal__summary">{selectedItem.description}</div>
 
-            {/* Technical Metadata Row */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
-                gap: 10,
-                marginBottom: 22,
-                fontSize: 12,
-              }}
-            >
-              <div style={{ padding: "10px 12px", background: "rgba(30, 41, 59, 0.4)", borderRadius: 8, border: "1px solid rgba(255, 255, 255, 0.06)" }}>
-                <div style={{ color: "var(--text-muted)", fontSize: 10.5, fontWeight: 600 }}>Priority</div>
-                <div style={{ color: "#f8fafc", fontWeight: 700, textTransform: "capitalize", marginTop: 2 }}>
+            <div className="disc-modal__meta-grid">
+              <div className="disc-modal__meta-box">
+                <div className="disc-modal__meta-label">Priority</div>
+                <div className="disc-modal__meta-val is-capitalize">
                   {selectedItem.recommendation_level || "Standard"}
                 </div>
               </div>
 
-              <div style={{ padding: "10px 12px", background: "rgba(30, 41, 59, 0.4)", borderRadius: 8, border: "1px solid rgba(255, 255, 255, 0.06)" }}>
-                <div style={{ color: "var(--text-muted)", fontSize: 10.5, fontWeight: 600 }}>Source System</div>
-                <div style={{ color: "#38bdf8", fontWeight: 700, textTransform: "capitalize", marginTop: 2 }}>
+              <div className="disc-modal__meta-box">
+                <div className="disc-modal__meta-label">Source System</div>
+                <div className="disc-modal__meta-val is-cyan is-capitalize">
                   {selectedItem.source}
                 </div>
               </div>
 
-              <div style={{ padding: "10px 12px", background: "rgba(30, 41, 59, 0.4)", borderRadius: 8, border: "1px solid rgba(255, 255, 255, 0.06)" }}>
-                <div style={{ color: "var(--text-muted)", fontSize: 10.5, fontWeight: 600 }}>Discovered Date</div>
-                <div style={{ color: "#f8fafc", fontWeight: 600, marginTop: 2 }}>
-                  {selectedItem.first_seen_at ? new Date(selectedItem.first_seen_at).toLocaleDateString() : "Date unavailable"}
+              <div className="disc-modal__meta-box">
+                <div className="disc-modal__meta-label">Discovered Date</div>
+                <div className="disc-modal__meta-val">
+                  {selectedItem.first_seen_at
+                    ? new Date(selectedItem.first_seen_at).toLocaleDateString()
+                    : "Date unavailable"}
                 </div>
               </div>
             </div>
 
-            {/* Repository Deep Details if GitHub */}
             {selectedItem.isRepo && (
-              <div
-                style={{
-                  background: "rgba(30, 41, 59, 0.4)",
-                  border: "1px solid rgba(255, 255, 255, 0.08)",
-                  borderRadius: 10,
-                  padding: "14px 16px",
-                  marginBottom: 20,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 10,
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: 700, color: "#f8fafc", display: "flex", alignItems: "center", gap: 6 }}>
+              <div className="disc-modal__repo-box">
+                <div className="disc-modal__repo-title">
                   <GithubIcon size={14} />
                   <span>GitHub Repository Telemetry</span>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", fontSize: 12 }}>
+                <div className="disc-modal__repo-stats">
                   {selectedItem.stars != null && (
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#fbbf24", fontWeight: 700 }}>
-                      <StarIcon size={14} color="#fbbf24" />
-                      <span>{typeof selectedItem.stars === "number" ? selectedItem.stars.toLocaleString() : selectedItem.stars} Stars</span>
+                    <span className="disc-repo-strip__stars">
+                      <StarIcon size={14} color="var(--warning-text)" />
+                      <span>
+                        {typeof selectedItem.stars === "number"
+                          ? selectedItem.stars.toLocaleString()
+                          : selectedItem.stars}{" "}
+                        Stars
+                      </span>
                     </span>
                   )}
                   {selectedItem.forks != null && (
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text-main)" }}>
-                      <span>🍴 {typeof selectedItem.forks === "number" ? selectedItem.forks.toLocaleString() : selectedItem.forks} Forks</span>
+                    <span>
+                      {typeof selectedItem.forks === "number"
+                        ? selectedItem.forks.toLocaleString()
+                        : selectedItem.forks}{" "}
+                      Forks
                     </span>
                   )}
                   {selectedItem.language && (
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                      <span style={{ color: "var(--text-muted)" }}>Language:</span>
-                      <strong style={{ color: "#38bdf8" }}>{selectedItem.language}</strong>
+                    <span>
+                      Language: <strong className="disc-modal__lang">{selectedItem.language}</strong>
                     </span>
                   )}
                 </div>
                 {selectedItem.topics && selectedItem.topics.length > 0 && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
-                    <span style={{ fontSize: 11, color: "var(--text-muted)" }}>Topics:</span>
+                  <div className="disc-modal__topics">
+                    <span className="disc-modal__topics-label">Topics:</span>
                     {selectedItem.topics.map((t) => (
-                      <span
-                        key={t}
-                        style={{
-                          fontSize: 10.5,
-                          padding: "2px 7px",
-                          borderRadius: 4,
-                          background: "rgba(255, 255, 255, 0.06)",
-                          color: "#cbd5e1",
-                        }}
-                      >
+                      <Pill key={t} tone="neutral">
                         #{t}
-                      </span>
+                      </Pill>
                     ))}
                   </div>
                 )}
               </div>
             )}
 
-            {/* Action Buttons */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-                gap: 10,
-                borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-                paddingTop: 18,
-              }}
-            >
-              <button
-                type="button"
+            <div className="disc-modal__footer">
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={(e) => handleCopyCitation(selectedItem, e)}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "8px 14px",
-                  borderRadius: 8,
-                  background: "rgba(255, 255, 255, 0.06)",
-                  border: "1px solid rgba(255, 255, 255, 0.12)",
-                  color: copiedId === selectedItem.id ? "#10b981" : "var(--text-dim)",
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
               >
-                {copiedId === selectedItem.id ? <CheckCircleIcon size={14} color="#10b981" /> : <CopyIcon size={14} />}
+                {copiedId === selectedItem.id ? (
+                  <CheckCircleIcon size={14} color="var(--success-text)" />
+                ) : (
+                  <CopyIcon size={14} />
+                )}
                 <span>{copiedId === selectedItem.id ? "Citation Copied" : "Copy Citation"}</span>
-              </button>
+              </Button>
 
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div className="disc-modal__footer-right">
                 {onNavigateToBrainstorm && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
+                    size="sm"
                     onClick={() => {
                       const item = selectedItem
                       setSelectedItem(null)
                       handleTriggerBrainstorm(item)
                     }}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 6,
-                      padding: "8px 16px",
-                      borderRadius: 8,
-                      background: "linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)",
-                      color: "#ffffff",
-                      border: "none",
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      boxShadow: "0 4px 12px rgba(124, 58, 237, 0.3)",
-                    }}
                   >
-                    <BrainIcon size={14} color="#ffffff" />
+                    <BrainIcon size={14} />
                     <span>Brainstorm with AI</span>
-                  </button>
+                  </Button>
                 )}
 
                 {selectedItem.url && (
@@ -1620,15 +973,7 @@ export function Discoveries({
                     href={selectedItem.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="btn-primary"
-                    style={{
-                      textDecoration: "none",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 6,
-                      padding: "8px 16px",
-                      fontSize: 12.5,
-                    }}
+                    className="ui-btn ui-btn--primary ui-btn--sm disc-modal__open-link"
                   >
                     <span>Open Resource</span>
                     <ExternalLinkIcon size={13} />

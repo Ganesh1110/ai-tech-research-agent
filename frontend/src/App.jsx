@@ -499,6 +499,9 @@ export default function App() {
               discoveries={discoveries}
               initialSearch={discoverySearch}
               rawItems={kbDocs}
+              isLoading={initialLoading}
+              backendReachable={backendReachable}
+              onRetry={() => loadInitialData()}
               onFeedback={handleDiscoveryFeedback}
               onSelectCategory={(cat) => console.log(cat)}
               onNavigateToBrainstorm={(prompt) => {
