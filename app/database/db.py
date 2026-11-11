@@ -248,6 +248,7 @@ def migrate_database():
         ("agent_jobs", "claimed_by", "VARCHAR(100)"),
         ("agent_jobs", "lease_expires_at", "TIMESTAMP"),
         ("agent_jobs", "heartbeat_at", "TIMESTAMP"),
+        ("agent_jobs", "next_attempt_at", "TIMESTAMP"),
     )
 
     with engine.begin() as connection:

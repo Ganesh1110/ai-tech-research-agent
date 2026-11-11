@@ -2,10 +2,11 @@
 
 import json
 import logging
-from datetime import datetime, timezone
+import random
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import and_, select, text, update
+from sqlalchemy import and_, or_, select, text, update
 
 from app.config import settings
 from app.database.db import SessionLocal, engine
@@ -18,6 +19,20 @@ JOB_STATUS_RUNNING = "running"
 JOB_STATUS_COMPLETED = "completed"
 JOB_STATUS_FAILED = "failed"
 JOB_STATUS_EXPIRED = "expired"
+
+
+def compute_retry_backoff_seconds(
+    retry_attempt: int,
+    base_seconds: Optional[float] = None,
+    max_seconds: Optional[float] = None,
+) -> float:
+    """Return exponential backoff with full/equal jitter, bounded by max_seconds."""
+    base = settings.JOB_RETRY_BASE_SECONDS if base_seconds is None else base_seconds
+    cap = settings.JOB_RETRY_MAX_SECONDS if max_seconds is None else max_seconds
+    if base <= 0 or cap <= 0:
+        return 0.0
+    exp_delay = min(float(cap), float(base) * (2 ** max(0, retry_attempt - 1)))
+    return random.uniform(0.5 * exp_delay, exp_delay)
 
 
 class JobQueue:
@@ -87,7 +102,13 @@ class JobQueue:
         claim_time = now or datetime.now(timezone.utc)
         lease_until = claim_time + timedelta(seconds=lease_seconds)
         effective_max_age = settings.JOB_MAX_AGE_SECONDS if max_age_seconds is None else max_age_seconds
-        candidate = select(AgentJob.id).where(AgentJob.status == JOB_STATUS_PENDING)
+        candidate = select(AgentJob.id).where(
+            AgentJob.status == JOB_STATUS_PENDING,
+            or_(
+                AgentJob.next_attempt_at.is_(None),
+                AgentJob.next_attempt_at <= claim_time,
+            ),
+        )
         if effective_max_age and effective_max_age > 0:
             candidate = candidate.where(
                 AgentJob.created_at >= claim_time - timedelta(seconds=effective_max_age)
@@ -111,6 +132,7 @@ class JobQueue:
                 claimed_by=claimed_by,
                 heartbeat_at=claim_time,
                 lease_expires_at=lease_until,
+                next_attempt_at=None,
             )
             .returning(AgentJob)
             .execution_options(synchronize_session=False)
@@ -409,21 +431,25 @@ class JobQueue:
 
             is_terminal_failure = not (retry and job.retry_count < job.max_retries)
             if not is_terminal_failure:
+                next_retry_count = job.retry_count + 1
+                backoff = compute_retry_backoff_seconds(next_retry_count)
                 values = {
                     "error": error,
                     "finished_at": None,
-                    "retry_count": job.retry_count + 1,
+                    "retry_count": next_retry_count,
                     "status": JOB_STATUS_PENDING,
                     "started_at": None,
                     "claimed_by": None,
                     "lease_expires_at": None,
                     "heartbeat_at": None,
+                    "next_attempt_at": now + timedelta(seconds=backoff) if backoff > 0 else None,
                 }
             else:
                 values = {
                     "error": error,
                     "finished_at": now,
                     "lease_expires_at": None,
+                    "next_attempt_at": None,
                     "status": JOB_STATUS_FAILED,
                 }
             conditions = [
@@ -655,6 +681,10 @@ class JobQueue:
             if job.heartbeat_at
             else None,
 
+            "next_attempt_at": job.next_attempt_at.isoformat()
+            if job.next_attempt_at
+            else None,
+
         }
 
 
@@ -749,6 +779,8 @@ __all__ = [
     "JOB_STATUS_FAILED",
 
     "JOB_STATUS_EXPIRED",
+
+    "compute_retry_backoff_seconds",
 
     "run_autonomous_cleanup",
 

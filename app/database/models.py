@@ -735,6 +735,10 @@ class AgentJob(Base):
         DateTime(timezone=True), nullable=True
     )
 
+    next_attempt_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+
 
 class BrainstormSession(Base):
 

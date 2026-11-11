@@ -172,7 +172,8 @@ class TestF02LeaseRecovery(unittest.TestCase):
             job_id = jq.enqueue("collect_category", "github_collector", {"category": "github"}, max_retries=3)
             worker = JobWorker(job_queue=jq)
 
-            with patch("app.autonomous.worker.fetch_github_repositories", side_effect=ConnectionError("upstream timeout")):
+            with patch("app.autonomous.worker.fetch_github_repositories", side_effect=ConnectionError("upstream timeout")), \
+                 patch("app.autonomous.job_queue.compute_retry_backoff_seconds", return_value=0.0):
                 # Attempt 1 -> retry 1
                 self.assertTrue(worker.process_next())
                 self.assertEqual(jq.get_job(job_id)["status"], JOB_STATUS_PENDING)
