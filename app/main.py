@@ -34,7 +34,7 @@ from app.knowledge_base.storage import KnowledgeBaseStore
 from app.monitoring import Evaluator, TestCase
 from app.services.intelligence import run_intelligence
 from app.autonomous.scheduler import AutonomousScheduler
-from app.autonomous.job_queue import JobQueue
+from app.autonomous.job_queue import JobQueue, run_autonomous_cleanup
 from app.autonomous.worker import JobWorker
 from app.services.reports import generate_daily_report, format_report_text
 
@@ -522,6 +522,18 @@ def main():
         "--autonomous",
         action="store_true",
         help="Run autonomous discovery engine (scheduler + job workers)"
+    )
+
+    parser.add_argument(
+        "--autonomous-cleanup",
+        action="store_true",
+        help="Inspect (dry run) or expire stale pending jobs and abandon orphan running cycles"
+    )
+
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="Apply changes when used with --autonomous-cleanup (default is dry run)"
     )
 
     args = parser.parse_args()
@@ -1115,7 +1127,20 @@ def main():
 
         store.close()
 
+    elif args.autonomous_cleanup:
+
+        run_autonomous_cleanup(apply=args.apply)
+
     elif args.autonomous:
+
+        backlog = JobQueue().count_stale_backlog()
+        if backlog["stale_pending_jobs"] > 0:
+            print(
+                f"ERROR: {backlog['stale_pending_jobs']} stale pending jobs older than "
+                f"{backlog['max_age_seconds']}s found. Run "
+                "'python -m app.main --autonomous-cleanup --apply' before starting --autonomous."
+            )
+            return
 
         scheduler = AutonomousScheduler()
 

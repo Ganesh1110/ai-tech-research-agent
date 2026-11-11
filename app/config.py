@@ -196,6 +196,7 @@ class Settings:
     WORKER_POLL_SECONDS = float(os.getenv("WORKER_POLL_SECONDS", "2.0"))
     WORKER_LEASE_SECONDS = int(os.getenv("WORKER_LEASE_SECONDS", "120"))
     WORKER_HEARTBEAT_INTERVAL = float(os.getenv("WORKER_HEARTBEAT_INTERVAL", "30.0"))
+    JOB_MAX_AGE_SECONDS = int(os.getenv("JOB_MAX_AGE_SECONDS", "3600"))
 
 
 settings = Settings()

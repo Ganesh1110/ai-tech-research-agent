@@ -148,17 +148,35 @@ class DiscoveryCoordinator:
 
     def enqueue_collection_jobs(self, cycle_id: int) -> int:
 
-        """Enqueue one collection job per discovery category, skipping sources paused by circuit breaker."""
+        """Enqueue one collection job per discovery category, skipping paused or already active worker types."""
 
+        from sqlalchemy import select
         from app.services.circuit_breaker import CIRCUIT_BREAKER
+
+        with SessionLocal() as db:
+            active_worker_types = set(
+                db.scalars(
+                    select(AgentJob.worker_type).where(
+                        AgentJob.status.in_(("pending", "running"))
+                    )
+                ).all()
+            )
 
         active_categories: List[str] = []
         for category in DISCOVERY_CATEGORIES:
             source_key = f"discovery:{category}"
+            worker_type = CATEGORY_WORKER_MAP[category]
             if not CIRCUIT_BREAKER.can_execute(source_key):
                 logger.info(
                     "Skipping collection job for category=%s: Circuit breaker active (paused for today)",
                     category,
+                )
+                continue
+            if worker_type in active_worker_types:
+                logger.info(
+                    "Skipping collection job for category=%s: worker_type=%s already pending/running",
+                    category,
+                    worker_type,
                 )
                 continue
             active_categories.append(category)

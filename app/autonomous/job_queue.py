@@ -7,8 +7,9 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy import and_, select, text, update
 
+from app.config import settings
 from app.database.db import SessionLocal, engine
-from app.database.models import AgentJob
+from app.database.models import AgentJob, DiscoveryCycle
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,7 @@ JOB_STATUS_PENDING = "pending"
 JOB_STATUS_RUNNING = "running"
 JOB_STATUS_COMPLETED = "completed"
 JOB_STATUS_FAILED = "failed"
+JOB_STATUS_EXPIRED = "expired"
 
 
 class JobQueue:
@@ -77,13 +79,19 @@ class JobQueue:
         now: Optional[datetime] = None,
         claimed_by: Optional[str] = None,
         lease_seconds: int = 120,
+        max_age_seconds: Optional[int] = None,
     ):
         """Build a single-statement atomic UPDATE...RETURNING claim query."""
         from datetime import timedelta
 
         claim_time = now or datetime.now(timezone.utc)
         lease_until = claim_time + timedelta(seconds=lease_seconds)
+        effective_max_age = settings.JOB_MAX_AGE_SECONDS if max_age_seconds is None else max_age_seconds
         candidate = select(AgentJob.id).where(AgentJob.status == JOB_STATUS_PENDING)
+        if effective_max_age and effective_max_age > 0:
+            candidate = candidate.where(
+                AgentJob.created_at >= claim_time - timedelta(seconds=effective_max_age)
+            )
         if worker_type:
             candidate = candidate.where(AgentJob.worker_type == worker_type)
         candidate = candidate.order_by(AgentJob.created_at.asc(), AgentJob.id.asc()).limit(1)
@@ -108,6 +116,110 @@ class JobQueue:
             .execution_options(synchronize_session=False)
         )
 
+    def expire_old_pending_jobs(self, max_age_seconds: Optional[int] = None) -> int:
+        """Mark pending jobs older than max_age_seconds as expired so they are never drained."""
+        from datetime import timedelta
+
+        effective_max_age = settings.JOB_MAX_AGE_SECONDS if max_age_seconds is None else max_age_seconds
+        if not effective_max_age or effective_max_age <= 0:
+            return 0
+
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(seconds=effective_max_age)
+        with SessionLocal() as db:
+            stale_rows = db.execute(
+                select(AgentJob.id, AgentJob.payload).where(
+                    AgentJob.status == JOB_STATUS_PENDING,
+                    AgentJob.created_at < cutoff,
+                )
+            ).all()
+            if not stale_rows:
+                return 0
+            cycle_ids = {
+                (payload or {}).get("cycle_id")
+                for _, payload in stale_rows
+                if (payload or {}).get("cycle_id") is not None
+            }
+            res = db.execute(
+                update(AgentJob)
+                .where(
+                    AgentJob.status == JOB_STATUS_PENDING,
+                    AgentJob.created_at < cutoff,
+                )
+                .values(
+                    status=JOB_STATUS_EXPIRED,
+                    finished_at=now,
+                    error=f"Expired pending job older than {effective_max_age}s",
+                )
+            )
+            db.commit()
+            expired_count = int(res.rowcount or 0)
+        for cycle_id in cycle_ids:
+            self._finalize_cycle(cycle_id)
+        return expired_count
+
+    def count_stale_backlog(self, max_age_seconds: Optional[int] = None) -> Dict[str, int]:
+        """Inspect pending backlog and orphan running cycles without mutating the database."""
+        from datetime import timedelta
+        from sqlalchemy import func
+
+        effective_max_age = settings.JOB_MAX_AGE_SECONDS if max_age_seconds is None else max_age_seconds
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(seconds=max(effective_max_age, 0))
+
+        with SessionLocal() as db:
+            total_pending = int(
+                db.scalar(
+                    select(func.count(AgentJob.id)).where(AgentJob.status == JOB_STATUS_PENDING)
+                )
+                or 0
+            )
+            stale_pending = int(
+                db.scalar(
+                    select(func.count(AgentJob.id)).where(
+                        AgentJob.status == JOB_STATUS_PENDING,
+                        AgentJob.created_at < cutoff,
+                    )
+                )
+                or 0
+            )
+            total_expired = int(
+                db.scalar(
+                    select(func.count(AgentJob.id)).where(AgentJob.status == JOB_STATUS_EXPIRED)
+                )
+                or 0
+            )
+            total_running_cycles = int(
+                db.scalar(
+                    select(func.count(DiscoveryCycle.id)).where(DiscoveryCycle.status == "running")
+                )
+                or 0
+            )
+            orphan_running_cycles = int(
+                db.scalar(
+                    select(func.count(DiscoveryCycle.id)).where(
+                        DiscoveryCycle.status == "running",
+                        DiscoveryCycle.started_at < cutoff,
+                    )
+                )
+                or 0
+            )
+            total_abandoned_cycles = int(
+                db.scalar(
+                    select(func.count(DiscoveryCycle.id)).where(DiscoveryCycle.status == "abandoned")
+                )
+                or 0
+            )
+        return {
+            "total_pending_jobs": total_pending,
+            "stale_pending_jobs": stale_pending,
+            "expired_jobs": total_expired,
+            "running_cycles": total_running_cycles,
+            "orphan_running_cycles": orphan_running_cycles,
+            "abandoned_cycles": total_abandoned_cycles,
+            "max_age_seconds": effective_max_age,
+        }
+
     def claim_next(
 
         self,
@@ -120,11 +232,14 @@ class JobQueue:
 
         lease_seconds: Optional[int] = None,
 
+        max_age_seconds: Optional[int] = None,
+
     ) -> Optional[Dict[str, Any]]:
 
-        """Atomically claim the next pending job via single-statement UPDATE...RETURNING.
+        """Atomically claim the next fresh pending job via single-statement UPDATE...RETURNING.
 
-        Uses SELECT ... FOR UPDATE SKIP LOCKED inside the UPDATE subquery on PostgreSQL
+        Expires pending jobs older than JOB_MAX_AGE_SECONDS before claiming, and uses
+        SELECT ... FOR UPDATE SKIP LOCKED inside the UPDATE subquery on PostgreSQL
         and BEGIN IMMEDIATE + conditional UPDATE...RETURNING (with brief lock retry) on SQLite.
         """
         import os
@@ -132,6 +247,7 @@ class JobQueue:
         import time as _time
         from sqlalchemy.exc import OperationalError
 
+        self.expire_old_pending_jobs(max_age_seconds=max_age_seconds)
         effective_lease = lease_seconds if lease_seconds is not None else claim_seconds
         owner = claimed_by or f"worker-{os.getpid()}-{threading.get_ident()}"
         max_attempts = 4
@@ -149,6 +265,7 @@ class JobQueue:
                         now=now,
                         claimed_by=owner,
                         lease_seconds=effective_lease,
+                        max_age_seconds=max_age_seconds,
                     )
                     job = db.execute(stmt).scalar_one_or_none()
                     if not job:
@@ -541,6 +658,84 @@ class JobQueue:
         }
 
 
+def run_autonomous_cleanup(
+    apply: bool = False,
+    max_age_seconds: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Inspect or clean up stale pending jobs and orphan running discovery cycles.
+
+    Dry-run by default (`apply=False`). Pass `apply=True` to mark pending jobs
+    older than `JOB_MAX_AGE_SECONDS` as `expired` and orphan `running` cycles as
+    `abandoned` (setting `finished_at`).
+    """
+    from datetime import timedelta
+
+    effective_max_age = settings.JOB_MAX_AGE_SECONDS if max_age_seconds is None else max_age_seconds
+    jq = JobQueue()
+    before = jq.count_stale_backlog(max_age_seconds=effective_max_age)
+
+    expired_jobs = 0
+    abandoned_cycles = 0
+
+    if apply:
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(seconds=max(effective_max_age, 0))
+        expired_jobs = jq.expire_old_pending_jobs(max_age_seconds=effective_max_age)
+
+        with SessionLocal() as db:
+            orphan_cycles = db.execute(
+                select(DiscoveryCycle).where(
+                    DiscoveryCycle.status == "running",
+                    DiscoveryCycle.started_at < cutoff,
+                )
+            ).scalars().all()
+            for cycle in orphan_cycles:
+                cycle.status = "abandoned"
+                cycle.finished_at = now
+                started_at = cycle.started_at
+                if started_at and started_at.tzinfo is None:
+                    started_at = started_at.replace(tzinfo=timezone.utc)
+                cycle.duration_seconds = (
+                    max(0.0, (now - started_at).total_seconds()) if started_at else 0.0
+                )
+                abandoned_cycles += 1
+            db.commit()
+
+        after = jq.count_stale_backlog(max_age_seconds=effective_max_age)
+    else:
+        after = {
+            **before,
+            "stale_pending_jobs": 0,
+            "total_pending_jobs": max(0, before["total_pending_jobs"] - before["stale_pending_jobs"]),
+            "expired_jobs": before["expired_jobs"] + before["stale_pending_jobs"],
+            "orphan_running_cycles": 0,
+            "running_cycles": max(0, before["running_cycles"] - before["orphan_running_cycles"]),
+            "abandoned_cycles": before["abandoned_cycles"] + before["orphan_running_cycles"],
+        }
+
+    mode = "APPLIED" if apply else "DRY RUN (no changes written; pass --apply to execute)"
+    print(f"[autonomous-cleanup] {mode}")
+    print(
+        f"  Max age threshold : {effective_max_age}s\n"
+        f"  Before            : pending={before['total_pending_jobs']} "
+        f"(stale={before['stale_pending_jobs']}), expired={before['expired_jobs']}, "
+        f"running_cycles={before['running_cycles']} (orphan={before['orphan_running_cycles']}), "
+        f"abandoned_cycles={before['abandoned_cycles']}\n"
+        f"  {'After' if apply else 'Projected after'}   : pending={after['total_pending_jobs']} "
+        f"(stale={after['stale_pending_jobs']}), expired={after['expired_jobs']}, "
+        f"running_cycles={after['running_cycles']} (orphan={after['orphan_running_cycles']}), "
+        f"abandoned_cycles={after['abandoned_cycles']}"
+    )
+    return {
+        "applied": apply,
+        "max_age_seconds": effective_max_age,
+        "expired_jobs": expired_jobs,
+        "abandoned_cycles": abandoned_cycles,
+        "before": before,
+        "after": after,
+    }
+
+
 __all__ = [
 
     "JobQueue",
@@ -552,5 +747,9 @@ __all__ = [
     "JOB_STATUS_COMPLETED",
 
     "JOB_STATUS_FAILED",
+
+    "JOB_STATUS_EXPIRED",
+
+    "run_autonomous_cleanup",
 
 ]

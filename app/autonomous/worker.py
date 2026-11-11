@@ -440,6 +440,7 @@ class WorkerManager:
         self._running = False
         self._busy_count = 0
         self._last_job: Optional[Dict[str, Any]] = None
+        self._blocked_reason: Optional[str] = None
 
     def _acquire_leader_lock(self) -> bool:
         fd = os.open(self._lock_path, os.O_CREAT | os.O_RDWR, 0o600)
@@ -493,10 +494,25 @@ class WorkerManager:
                 self._stop_event.wait(self.poll_seconds)
 
     def start(self) -> bool:
-        """Start background worker threads if enabled and leader lock is acquired."""
+        """Start background worker threads if enabled, backlog is clean, and leader lock is acquired."""
         with self._state_lock:
             if self._running:
                 return True
+            try:
+                backlog = JobQueue().count_stale_backlog()
+                stale_pending = backlog.get("stale_pending_jobs", 0)
+                if stale_pending > 0:
+                    reason = (
+                        f"Backlog gate: {stale_pending} stale pending jobs older than "
+                        f"{backlog.get('max_age_seconds', settings.JOB_MAX_AGE_SECONDS)}s found. "
+                        "Run 'python -m app.main --autonomous-cleanup --apply' before starting the worker."
+                    )
+                    self._blocked_reason = reason
+                    logger.error(reason)
+                    return False
+                self._blocked_reason = None
+            except Exception:
+                self._blocked_reason = None
             if not self._acquire_leader_lock():
                 logger.warning(
                     "Worker leader lock %s already held; skipping duplicate worker loop",
@@ -550,6 +566,7 @@ class WorkerManager:
                 "concurrency": self.concurrency,
                 "active_jobs": self._busy_count,
                 "leader_lock_held": self._lock_fd is not None,
+                "blocked_reason": self._blocked_reason,
                 "last_job": self._last_job,
             }
 
