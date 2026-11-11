@@ -65,6 +65,8 @@ target/
 # Local SQLite database
 *.db
 *.db.bak*
+*.db-wal
+*.db-shm
 
 # ==========================================
 # React / Node.js Frontend Rules

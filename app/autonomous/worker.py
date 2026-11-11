@@ -411,9 +411,12 @@ class JobWorker:
 class WorkerManager:
     """Supervises background JobWorker threads inside the single API process.
 
-    Designed for single-process uvicorn execution (`uvicorn ... --workers 1`);
-    enforces a non-blocking POSIX file lock per database URL so duplicate
-    worker loops never start concurrently against the same queue.
+    Platform & deployment limits:
+    - Uses `fcntl.flock` for a non-blocking leader lock per database URL, which
+      supports macOS and Linux on a single host only (not Windows or multi-host).
+    - Multiple `uvicorn` workers (`--workers > 1`) are unsupported for the
+      embedded worker loop; run with `--workers 1` or set `WORKER_ENABLED=false`
+      and run a standalone worker process instead.
     """
 
     def __init__(

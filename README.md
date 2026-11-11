@@ -172,9 +172,14 @@ cd ..
 
 ```bash
 python -m app.api.server
-# or with hot-reload:
-uvicorn app.api.server:app --reload
+# or with hot-reload (single worker only):
+uvicorn app.api.server:app --reload --workers 1
 ```
+
+> **Embedded Worker Platform Limits:** When `WORKER_ENABLED=true` (default), the API server runs the autonomous background worker loop inside the single `uvicorn` process protected by a POSIX `fcntl.flock` leader lockfile.
+> - **OS & Host Scope:** `fcntl.flock` works on **macOS and Linux only** (not Windows) and enforces single-leader exclusivity on a **single host** only.
+> - **Single Uvicorn Worker Only:** Running multiple `uvicorn` workers (`--workers > 1`) is **unsupported** with the embedded worker loop. Run `uvicorn` with `--workers 1`, or set `WORKER_ENABLED=false` when scaling API workers horizontally.
+> - **Backlog Cleanup Gate:** If stale pending jobs older than `JOB_MAX_AGE_SECONDS` exist, worker startup is blocked until you inspect and run `python -m app.main --autonomous-cleanup --apply`.
 
 Server runs on `http://127.0.0.1:8000` by default. Open the dashboard at `http://localhost:5173` — Vite proxies `/api` requests directly to the backend.
 
@@ -200,6 +205,11 @@ Copy `.env.example` to `.env` and adjust as needed.
 | `GITHUB_RESULTS_PER_TOPIC` | `10` | Results per GitHub topic search |
 | `TIMEZONE` | `Asia/Kolkata` | Application timezone (scheduler + weekly briefing) |
 | `LOG_LEVEL` | `INFO` | Logging level |
+| `WORKER_ENABLED` | `true` | Enable in-process autonomous job worker loop inside API server |
+| `WORKER_CONCURRENCY` | `1` (SQLite) / `2` (Postgres) | Worker thread count inside API server |
+| `JOB_MAX_AGE_SECONDS` | `3600` | Expire pending jobs older than this age at claim time |
+| `JOB_RETRY_BASE_SECONDS` | `5.0` | Base exponential retry backoff delay (seconds, with jitter) |
+| `JOB_RETRY_MAX_SECONDS` | `300.0` | Maximum retry backoff delay (seconds) |
 
 ### Dual LLM Runtime (`hosted` vs `local`)
 
@@ -307,6 +317,8 @@ python -m app.main --workflow framework_comparison --objective "Local LLM servin
 
 # Autonomous discovery engine (APScheduler + job workers)
 python -m app.main --autonomous
+python -m app.main --autonomous-cleanup           # Dry-run stale backlog/cycle inspection
+python -m app.main --autonomous-cleanup --apply   # Expire old pending jobs & abandon orphan cycles
 
 # Collection, intelligence, reporting, evaluation, KB stats
 python -m app.main --once
