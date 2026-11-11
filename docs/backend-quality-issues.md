@@ -114,3 +114,20 @@
 - **Observation:** Across the latest `50` discoveries returned by `GET /api/autonomous/discoveries?limit=50` (`44` `arxiv` + `6` `github`), the UI reports an average score of **`37/100`** and **`0` breakthroughs (`>= 90`)** (`0` high impact `>= 80`).
 - **Interpretation:** Scoring appears poorly calibrated / systematically compressed for arXiv papers (88% of the latest window), preventing high-relevance research papers from crossing the `>= 80` high-impact or `>= 90` breakthrough thresholds.
 
+## 4. Historical Placeholder `discovered_items` Rows (`ai_models` & `mcp_skills`)
+
+- **Observation (Read-Only Query on `research.db`):** Two existing rows in `discovered_items` originated from the pre-`ccadaf5` (`2026-11-07`) hard-coded placeholder collectors rather than live API fetches (preserved untouched, not deleted):
+
+  | id | source | category | title | external_id / url | overall_score | recommendation_level | first_seen_at |
+  |---|---|---|---|---|---|---|---|
+  | `65` | `mcp_skills` | `mcp_skills` | `MCP Server Registry` | `https://github.com/modelcontextprotocol/servers` | `9.0` | `low_priority` | `2026-11-07 12:21:34.581399` |
+  | `66` | `ai_models` | `ai_models` | `Qwen2.5-14B` | `https://huggingface.co/Qwen/Qwen2.5-14B` | `5.0` | `low_priority` | `2026-11-07 12:21:35.279324` |
+
+  *(By contrast, the 10 `huggingface` / `datasets` rows `id=67..76` were ingested on `2026-11-09 12:04:54` by the live HuggingFace datasets API collector introduced in `ccadaf5`.)*
+
+- **Proposed Marker for Review (Non-Destructive):**
+  - Add `is_sample: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)` to `DiscoveredItem` (plus `ALTER TABLE discovered_items ADD COLUMN is_sample BOOLEAN NOT NULL DEFAULT 0` in `migrate_database()`).
+  - Flag known historical placeholder rows (`id IN (65, 66)`, or `source IN ('ai_models', 'mcp_skills')`) with `is_sample = 1` via an explicit cleanup/backfill flag (`--mark-samples` or reviewed migration step) rather than deleting historical rows or losing linked `discovery_scores` / `recommendations` foreign keys.
+  - Default `GET /api/autonomous/discoveries` and dashboard KPIs to `is_sample = False` (with an optional `?include_samples=true` query toggle) so UI metrics reflect live discoveries only.
+
+
