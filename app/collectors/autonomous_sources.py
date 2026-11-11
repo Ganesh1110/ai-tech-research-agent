@@ -117,13 +117,17 @@ def fetch_datasets(limit: int = 20) -> List[Dict[str, Any]]:
     return _fetch_hf_repositories(HF_DATASETS, "datasets", "", limit)
 
 
-def fetch_ai_automation_feeds() -> List[Dict[str, Any]]:
+def fetch_ai_automation_feeds(
+    timeout: float = 12.0,
+    feeds: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
     """Fetch automation-related RSS feeds with explicit HTTP timeouts."""
-    feeds = ["https://blog.n8n.io/rss/", "https://blog.langchain.dev/rss/"]
+    feed_urls = feeds if feeds is not None else ["https://blog.n8n.io/rss/", "https://blog.langchain.dev/rss/"]
     results: List[Dict[str, Any]] = []
     failures = []
-    with httpx.Client(timeout=httpx.Timeout(12.0, connect=4.0), follow_redirects=True) as client:
-        for feed_url in feeds:
+    http_timeout = httpx.Timeout(timeout, connect=min(timeout, 4.0), read=timeout)
+    with httpx.Client(timeout=http_timeout, follow_redirects=True) as client:
+        for feed_url in feed_urls:
             try:
                 response = client.get(feed_url, headers={"User-Agent": "AI-Founder-OS-Radar/3.0"})
                 response.raise_for_status()

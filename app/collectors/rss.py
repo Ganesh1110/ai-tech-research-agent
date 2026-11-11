@@ -1,11 +1,14 @@
 import logging
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from typing import Dict, List, Optional
 
 import feedparser
 import httpx
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_RSS_TIMEOUT_SECONDS = 12.0
 
 
 RSS_FEEDS = {
@@ -46,13 +49,20 @@ def parse_published(entry):
     return None
 
 
-def fetch_rss_feeds():
+def fetch_rss_feeds(
+    timeout: float = DEFAULT_RSS_TIMEOUT_SECONDS,
+    feeds: Optional[Dict[str, List[str]]] = None,
+):
+    """Fetch configured RSS feeds using bounded HTTP timeouts before local feedparser parsing."""
 
     results = []
+    failures = []
+    feed_map = feeds if feeds is not None else RSS_FEEDS
+    http_timeout = httpx.Timeout(timeout, connect=min(timeout, 4.0), read=timeout)
 
-    with httpx.Client(timeout=30, follow_redirects=True) as client:
+    with httpx.Client(timeout=http_timeout, follow_redirects=True) as client:
 
-        for category, urls in RSS_FEEDS.items():
+        for category, urls in feed_map.items():
 
             for feed_url in urls:
 
@@ -105,8 +115,12 @@ def fetch_rss_feeds():
 
                 except Exception as error:
 
+                    failures.append(f"{feed_url}: {error}")
                     logger.warning(
                         f"[RSS ERROR] {feed_url}: {error}"
                     )
+
+    if not results and failures:
+        raise RuntimeError("All RSS feeds failed: " + "; ".join(failures[:3]))
 
     return results
