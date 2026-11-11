@@ -353,6 +353,8 @@ class DiscoveriesResponse(BaseModel):
 class RecommendationItemResponse(BaseModel):
     id: int
     discovered_item_id: int
+    title: Optional[str] = None
+    source: Optional[str] = None
     recommendation_level: str
     reason: str
     suggested_action: str

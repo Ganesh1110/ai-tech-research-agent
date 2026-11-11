@@ -122,7 +122,13 @@ class RecommendationEngine:
 
             from sqlalchemy import select, desc
 
-            stmt = select(Recommendation)
+            stmt = (
+                select(Recommendation, DiscoveredItem.title, DiscoveredItem.source)
+                .outerjoin(
+                    DiscoveredItem,
+                    Recommendation.discovered_item_id == DiscoveredItem.id,
+                )
+            )
 
             if level:
 
@@ -130,7 +136,7 @@ class RecommendationEngine:
 
             stmt = stmt.order_by(desc(Recommendation.created_at)).limit(limit)
 
-            rows = db.execute(stmt).scalars().all()
+            rows = db.execute(stmt).all()
 
             return [
 
@@ -139,6 +145,10 @@ class RecommendationEngine:
                     "id": r.id,
 
                     "discovered_item_id": r.discovered_item_id,
+
+                    "title": item_title,
+
+                    "source": item_source,
 
                     "recommendation_level": r.recommendation_level,
 
@@ -154,7 +164,7 @@ class RecommendationEngine:
 
                 }
 
-                for r in rows
+                for r, item_title, item_source in rows
 
             ]
 
