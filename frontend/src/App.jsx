@@ -139,13 +139,24 @@ export default function App() {
       if (signal?.aborted) return
       setSchedulerStatus(s || null)
 
-      const d = await autonomousDiscoveries(50, 0.0, options).catch(() => ({ items: [] }))
+      // Fetch all discoveries (200 covers current DB of 133) so recommendation title lookups always resolve
+      const d = await autonomousDiscoveries(200, 0.0, options).catch(() => ({ items: [] }))
       if (signal?.aborted) return
       if (d && d.items) setDiscoveries(d.items)
 
-      const r = await autonomousRecommendations(null, 20, options).catch(() => ({ items: [] }))
+      // Fetch qualifying recommendation levels in parallel to avoid low_priority crowding them out
+      const [rHigh, rWorth, rKeep] = await Promise.all([
+        autonomousRecommendations("high_priority", 20, options).catch(() => ({ items: [] })),
+        autonomousRecommendations("worth_investigating", 20, options).catch(() => ({ items: [] })),
+        autonomousRecommendations("keep_in_kb", 20, options).catch(() => ({ items: [] })),
+      ])
       if (signal?.aborted) return
-      if (r && r.items) setRecommendations(r.items)
+      const qualifyingRecs = [
+        ...(rHigh?.items ?? []),
+        ...(rWorth?.items ?? []),
+        ...(rKeep?.items ?? []),
+      ]
+      if (qualifyingRecs.length > 0) setRecommendations(qualifyingRecs)
 
       const c = await autonomousCycles(20, options).catch(() => ({ cycles: [] }))
       if (signal?.aborted) return

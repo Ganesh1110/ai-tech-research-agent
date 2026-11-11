@@ -1,3 +1,47 @@
+# Backend Queue Stalled Issue (Top Priority)
+
+**Observed:** Scheduler shows "Active" with multiple running discovery cycles but no items collected and a large number of pending jobs. Backend workers are not completing jobs.
+
+**Database statistics (generated on 2026-11-11):**
+
+### Agent Jobs Status
+
+| status    | count |
+|-----------|-------|
+| completed | 5 |
+| pending   | 1012 |
+
+### Recent Discovery Cycles (last 20)
+
+| id | status | items_collected | started_at |
+|----|--------|-----------------|------------|
+| 113 | running | 0 | 2026-11-11 06:27:42.032951 |
+| 112 | running | 0 | 2026-11-11 06:22:42.035907 |
+| 111 | running | 0 | 2026-11-11 06:17:42.032668 |
+| 110 | running | 0 | 2026-11-11 06:12:42.035270 |
+| 109 | running | 0 | 2026-11-11 06:07:42.032310 |
+| 108 | running | 0 | 2026-11-11 06:02:42.036503 |
+| 107 | running | 0 | 2026-11-11 05:57:42.032626 |
+| 106 | running | 0 | 2026-11-11 05:52:42.033940 |
+| 105 | running | 0 | 2026-11-11 05:47:42.037233 |
+| 104 | running | 0 | 2026-11-11 05:42:42.029979 |
+| 103 | running | 0 | 2026-11-11 05:37:42.034750 |
+| 102 | running | 0 | 2026-11-11 05:32:42.041381 |
+| 101 | running | 0 | 2026-11-10 11:37:52.032066 |
+| 100 | running | 0 | 2026-11-10 11:32:52.029378 |
+| 99  | running | 0 | 2026-11-10 11:27:52.030242 |
+| 98  | running | 0 | 2026-11-10 11:22:52.026622 |
+| 97  | running | 0 | 2026-11-10 11:17:52.033707 |
+| 96  | running | 0 | 2026-11-10 11:12:52.026390 |
+| 95  | running | 0 | 2026-11-10 11:07:52.025801 |
+| 94  | running | 0 | 2026-11-10 11:02:52.027521 |
+
+**Impact:** Front‑end UI shows an active scheduler but no progress, misleading users. Backend workers appear stalled.
+
+**Suggested Front‑end Action:** Add a warning banner in Activity Metrics (and Overview) when the scheduler is active but `items_collected` remains zero for recent cycles.
+
+---
+
 # Backend Quality Issues Found During UI Work
 
 > Observed via read-only queries against `research.db` and API inspection during frontend restyling. No backend logic or database rows were modified.

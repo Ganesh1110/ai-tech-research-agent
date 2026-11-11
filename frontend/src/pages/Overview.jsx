@@ -182,8 +182,8 @@ export function Overview({
         return {
           id: rec.id ?? idx,
           num: idx + 1,
-          title: matched?.title || rec.suggested_action || `Discovery #${rec.discovered_item_id}`,
-          subtitle: humanizeFactors(rec.reason || rec.suggested_action),
+          title: matched?.title || `Discovery #${rec.discovered_item_id}`,
+          subtitle: humanizeFactors(rec.reason) || rec.suggested_action,
           levelLabel: formatRecommendationLevel(rec.recommendation_level),
           tone: recommendationTone(rec.recommendation_level),
           confidenceText: confidencePct > 0 ? `${confidencePct}% confidence` : "",
