@@ -4,12 +4,16 @@ Picks jobs from the queue and executes them using the appropriate
 collector or specialist. Runs independently of the scheduler.
 """
 
+from datetime import datetime, timezone
+import fcntl
+import hashlib
 import logging
 import os
+import tempfile
 import threading
 import time
 import uuid
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from app.autonomous.discovery_manager import DiscoveryManager
 from app.autonomous.job_queue import JobQueue
@@ -38,6 +42,8 @@ class JobWorker:
         lease_seconds: int = 120,
         heartbeat_interval: float = 30.0,
         stale_recovery_interval: float = 60.0,
+        on_job_start: Optional[Callable[[Dict[str, Any]], None]] = None,
+        on_job_finish: Optional[Callable[[Dict[str, Any]], None]] = None,
     ):
 
         self.job_queue = job_queue or JobQueue()
@@ -45,6 +51,9 @@ class JobWorker:
         self.lease_seconds = lease_seconds
         self.heartbeat_interval = heartbeat_interval
         self.stale_recovery_interval = stale_recovery_interval
+        self.on_job_start = on_job_start
+        self.on_job_finish = on_job_finish
+        self.last_job: Optional[Dict[str, Any]] = None
         self._last_stale_recovery = 0.0
 
         self.discovery_manager = DiscoveryManager()
@@ -117,6 +126,9 @@ class JobWorker:
 
             return False
 
+        if self.on_job_start:
+            self.on_job_start(job)
+
         stop_hb, hb_thread = self._start_heartbeat(job["id"])
         try:
 
@@ -150,6 +162,16 @@ class JobWorker:
         finally:
             stop_hb.set()
             hb_thread.join(timeout=1.0)
+            finished_snap = self.job_queue.get_job(job["id"])
+            self.last_job = {
+                "id": job["id"],
+                "worker_type": job["worker_type"],
+                "status": finished_snap["status"] if finished_snap else "unknown",
+                "finished_at": (finished_snap or {}).get("finished_at") or datetime.now(timezone.utc).isoformat(),
+                "error": (finished_snap or {}).get("error"),
+            }
+            if self.on_job_finish:
+                self.on_job_finish(self.last_job)
 
         cycle_id = (job.get("payload") or {}).get("cycle_id")
         if cycle_id:
@@ -386,8 +408,155 @@ class JobWorker:
         return fetch_ai_automation_feeds()
 
 
+class WorkerManager:
+    """Supervises background JobWorker threads inside the single API process.
+
+    Designed for single-process uvicorn execution (`uvicorn ... --workers 1`);
+    enforces a non-blocking POSIX file lock per database URL so duplicate
+    worker loops never start concurrently against the same queue.
+    """
+
+    def __init__(
+        self,
+        concurrency: Optional[int] = None,
+        poll_seconds: Optional[float] = None,
+        lease_seconds: Optional[int] = None,
+        heartbeat_interval: Optional[float] = None,
+        lock_key: Optional[str] = None,
+    ):
+        self.concurrency = max(1, concurrency or settings.WORKER_CONCURRENCY)
+        self.poll_seconds = poll_seconds if poll_seconds is not None else settings.WORKER_POLL_SECONDS
+        self.lease_seconds = lease_seconds if lease_seconds is not None else settings.WORKER_LEASE_SECONDS
+        self.heartbeat_interval = (
+            heartbeat_interval if heartbeat_interval is not None else settings.WORKER_HEARTBEAT_INTERVAL
+        )
+        self._lock_key = lock_key or settings.DATABASE_URL
+        digest = hashlib.sha256(self._lock_key.encode("utf-8")).hexdigest()[:16]
+        self._lock_path = os.path.join(tempfile.gettempdir(), f"atra-worker-{digest}.lock")
+        self._lock_fd: Optional[int] = None
+        self._stop_event = threading.Event()
+        self._state_lock = threading.Lock()
+        self._threads: List[threading.Thread] = []
+        self._running = False
+        self._busy_count = 0
+        self._last_job: Optional[Dict[str, Any]] = None
+
+    def _acquire_leader_lock(self) -> bool:
+        fd = os.open(self._lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.ftruncate(fd, 0)
+            os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+            self._lock_fd = fd
+            return True
+        except OSError:
+            os.close(fd)
+            return False
+
+    def _release_leader_lock(self) -> None:
+        fd = self._lock_fd
+        self._lock_fd = None
+        if fd is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    def _on_job_start(self, _job: Dict[str, Any]) -> None:
+        with self._state_lock:
+            self._busy_count += 1
+
+    def _on_job_finish(self, snapshot: Dict[str, Any]) -> None:
+        with self._state_lock:
+            self._busy_count = max(0, self._busy_count - 1)
+            self._last_job = snapshot
+
+    def _worker_loop(self, worker_index: int) -> None:
+        worker = JobWorker(
+            worker_id=f"api-worker-{os.getpid()}-{worker_index}",
+            lease_seconds=self.lease_seconds,
+            heartbeat_interval=self.heartbeat_interval,
+            on_job_start=self._on_job_start,
+            on_job_finish=self._on_job_finish,
+        )
+        while not self._stop_event.is_set():
+            try:
+                processed = worker.process_next()
+            except Exception:
+                logger.exception("Background API worker loop iteration failed")
+                processed = False
+            if not processed:
+                self._stop_event.wait(self.poll_seconds)
+
+    def start(self) -> bool:
+        """Start background worker threads if enabled and leader lock is acquired."""
+        with self._state_lock:
+            if self._running:
+                return True
+            if not self._acquire_leader_lock():
+                logger.warning(
+                    "Worker leader lock %s already held; skipping duplicate worker loop",
+                    self._lock_path,
+                )
+                return False
+            self._stop_event.clear()
+            self._running = True
+            self._threads = []
+            for idx in range(self.concurrency):
+                thread = threading.Thread(
+                    target=self._worker_loop,
+                    args=(idx,),
+                    name=f"api-job-worker-{idx}",
+                    daemon=True,
+                )
+                thread.start()
+                self._threads.append(thread)
+            return True
+
+    def stop(self, timeout: float = 5.0) -> None:
+        """Signal worker threads to stop and release the leader lock."""
+        with self._state_lock:
+            threads = list(self._threads)
+            if not self._running and not threads and self._lock_fd is None:
+                return
+            self._stop_event.set()
+            self._running = False
+        for thread in threads:
+            thread.join(timeout=timeout)
+        with self._state_lock:
+            self._threads = []
+            self._busy_count = 0
+            self._release_leader_lock()
+
+    def is_running(self) -> bool:
+        with self._state_lock:
+            return self._running and any(t.is_alive() for t in self._threads)
+
+    def is_idle(self) -> bool:
+        with self._state_lock:
+            return self._busy_count == 0
+
+    def get_status(self) -> Dict[str, Any]:
+        with self._state_lock:
+            running = self._running and any(t.is_alive() for t in self._threads)
+            return {
+                "enabled": bool(settings.WORKER_ENABLED),
+                "running": running,
+                "idle": self._busy_count == 0,
+                "concurrency": self.concurrency,
+                "active_jobs": self._busy_count,
+                "leader_lock_held": self._lock_fd is not None,
+                "last_job": self._last_job,
+            }
+
+
 __all__ = [
 
     "JobWorker",
+    "WorkerManager",
 
 ]

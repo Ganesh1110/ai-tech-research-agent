@@ -290,6 +290,7 @@ class AutonomousStatusResponse(BaseModel):
     interval_seconds: int
     job_counts: Dict[str, int]
     circuit_breakers: Optional[List[Dict[str, Any]]] = None
+    worker: Optional[Dict[str, Any]] = None
 
 
 class CircuitBreakerStatusResponse(BaseModel):

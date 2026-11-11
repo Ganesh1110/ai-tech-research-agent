@@ -1,16 +1,40 @@
-"""Phase 6.1 — FastAPI application server."""
+"""Phase 6.1 — FastAPI application server.
 
+Run in single-worker mode (`uvicorn app.api.server:app --workers 1`) when
+using the embedded autonomous worker loop (`WORKER_ENABLED=true`).
+"""
+
+from contextlib import asynccontextmanager
 import logging
 import secrets
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import router
+from app.api.routes import (
+    resume_autonomous_runtime_if_running,
+    router,
+    stop_autonomous_runtime,
+)
 from app.config import settings
 from app.database.db import create_tables
 
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    try:
+        resume_autonomous_runtime_if_running()
+    except Exception:
+        logger.exception("Failed to resume autonomous runtime on startup")
+    try:
+        yield
+    finally:
+        try:
+            stop_autonomous_runtime()
+        except Exception:
+            logger.exception("Failed to stop autonomous runtime on shutdown")
 
 
 def create_app() -> FastAPI:
@@ -22,6 +46,7 @@ def create_app() -> FastAPI:
         title="AI Tech Research Agent & Founder OS API",
         description="Autonomous AI/LLM research platform, startup intelligence engine, and personal growth OS.",
         version="2.0.0",
+        lifespan=_lifespan,
     )
 
     # Security: Configure CORS accurately

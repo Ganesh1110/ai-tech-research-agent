@@ -182,4 +182,20 @@ class Settings:
         return self.OLLAMA_API_KEY if target == self.OLLAMA_BASE_URL else self.CUSTOM_OLLAMA_API_KEY
 
 
+    # Autonomous background worker loop (runs inside single-process API server)
+    WORKER_ENABLED = os.getenv("WORKER_ENABLED", "true").lower() in ("true", "1", "yes")
+    WORKER_CONCURRENCY = max(
+        1,
+        int(
+            os.getenv(
+                "WORKER_CONCURRENCY",
+                "1" if DATABASE_URL.startswith("sqlite") else "2",
+            )
+        ),
+    )
+    WORKER_POLL_SECONDS = float(os.getenv("WORKER_POLL_SECONDS", "2.0"))
+    WORKER_LEASE_SECONDS = int(os.getenv("WORKER_LEASE_SECONDS", "120"))
+    WORKER_HEARTBEAT_INTERVAL = float(os.getenv("WORKER_HEARTBEAT_INTERVAL", "30.0"))
+
+
 settings = Settings()

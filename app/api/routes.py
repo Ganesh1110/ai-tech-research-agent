@@ -164,17 +164,107 @@ from app.autonomous.coordinator import DiscoveryCoordinator
 # Module-level singleton scheduler (started via /autonomous/start)
 
 _scheduler: Optional[AutonomousScheduler] = None
+_worker_manager: Optional[Any] = None
 
 
 def _get_scheduler() -> AutonomousScheduler:
-
     global _scheduler
-
     if _scheduler is None:
-
         _scheduler = AutonomousScheduler()
-
     return _scheduler
+
+
+def _get_worker_manager():
+    global _worker_manager
+    if _worker_manager is None:
+        from app.autonomous.worker import WorkerManager
+
+        _worker_manager = WorkerManager()
+    return _worker_manager
+
+
+def _persist_autonomous_state(running: bool, interval_seconds: Optional[int] = None) -> None:
+    """Persist scheduler running state in SystemConfig for restart recovery."""
+    from app.database.models import SystemConfig
+
+    try:
+        with SessionLocal() as db:
+            pairs = [("autonomous_scheduler_running", "true" if running else "false")]
+            if interval_seconds is not None:
+                pairs.append(("autonomous_scheduler_interval", str(interval_seconds)))
+            for key, value in pairs:
+                existing = db.scalars(
+                    select(SystemConfig).where(SystemConfig.config_key == key)
+                ).first()
+                if existing:
+                    existing.config_value = value
+                    existing.is_active = True
+                else:
+                    db.add(
+                        SystemConfig(
+                            config_key=key,
+                            config_value=value,
+                            config_type="string",
+                            description="Persisted autonomous scheduler state",
+                            is_active=True,
+                        )
+                    )
+            db.commit()
+    except Exception:
+        logger.debug("Unable to persist autonomous scheduler state", exc_info=True)
+
+
+def _load_persisted_autonomous_state() -> tuple[bool, Optional[int]]:
+    """Load persisted scheduler running state and interval from SystemConfig."""
+    from app.database.models import SystemConfig
+
+    try:
+        with SessionLocal() as db:
+            running_val = db.scalars(
+                select(SystemConfig.config_value).where(
+                    SystemConfig.config_key == "autonomous_scheduler_running",
+                    SystemConfig.is_active.is_(True),
+                )
+            ).first()
+            interval_val = db.scalars(
+                select(SystemConfig.config_value).where(
+                    SystemConfig.config_key == "autonomous_scheduler_interval",
+                    SystemConfig.is_active.is_(True),
+                )
+            ).first()
+            interval = int(interval_val) if interval_val and interval_val.isdigit() else None
+            return str(running_val or "").lower() == "true", interval
+    except Exception:
+        return False, None
+
+
+def start_autonomous_runtime(interval_seconds: Optional[int] = None) -> tuple[AutonomousScheduler, Any]:
+    """Start scheduler and (if enabled) the in-process background worker loop."""
+    scheduler = _get_scheduler()
+    if interval_seconds is not None and hasattr(scheduler, "interval_seconds"):
+        scheduler.interval_seconds = interval_seconds
+    scheduler.start()
+    worker_mgr = _get_worker_manager()
+    if settings.WORKER_ENABLED:
+        worker_mgr.start()
+    return scheduler, worker_mgr
+
+
+def resume_autonomous_runtime_if_running() -> bool:
+    """Resume scheduler and worker loop on API startup if previously left running."""
+    was_running, interval = _load_persisted_autonomous_state()
+    if was_running:
+        start_autonomous_runtime(interval_seconds=interval)
+        return True
+    return False
+
+
+def stop_autonomous_runtime() -> None:
+    """Stop scheduler and background worker loop cleanly."""
+    if _scheduler is not None:
+        _scheduler.stop()
+    if _worker_manager is not None:
+        _worker_manager.stop()
 
 
 def _get_worker() -> JobWorker:
@@ -1815,7 +1905,9 @@ def autonomous_start() -> AutonomousStartResponse:
     scheduler = _get_scheduler()
 
     if scheduler.is_running():
-
+        if settings.WORKER_ENABLED:
+            _get_worker_manager().start()
+        _persist_autonomous_state(True, scheduler.interval_seconds)
         return AutonomousStartResponse(
 
             started=False,
@@ -1824,7 +1916,8 @@ def autonomous_start() -> AutonomousStartResponse:
 
         )
 
-    scheduler.start()
+    start_autonomous_runtime()
+    _persist_autonomous_state(True, scheduler.interval_seconds)
 
     return AutonomousStartResponse(
 
@@ -1842,7 +1935,8 @@ def autonomous_stop() -> AutonomousStartResponse:
 
     was_running = scheduler.is_running()
 
-    scheduler.stop()
+    stop_autonomous_runtime()
+    _persist_autonomous_state(False)
 
     return AutonomousStartResponse(
 
@@ -1871,6 +1965,8 @@ def autonomous_status() -> AutonomousStatusResponse:
         job_counts=jq.count_by_status(),
 
         circuit_breakers=CIRCUIT_BREAKER.get_status(),
+
+        worker=_get_worker_manager().get_status(),
 
     )
 
