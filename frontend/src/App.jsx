@@ -90,6 +90,7 @@ export default function App() {
   const [feasibilityIdea, setFeasibilityIdea] = useState("")
   const [trendingTab, setTrendingTab] = useState("frameworks")
   const [backendReachable, setBackendReachable] = useState(null)
+  const [schedulerStartError, setSchedulerStartError] = useState(null)
   const [telemetryUpdatedAt, setTelemetryUpdatedAt] = useState(null)
   const [initialLoading, setInitialLoading] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -282,17 +283,36 @@ export default function App() {
 
   // Scheduler Controls
   async function handleToggleScheduler() {
+    const currentlyRunning = Boolean(schedulerStatus?.running)
+    setSchedulerStartError(null)
     try {
-      if (schedulerStatus?.running) {
+      if (currentlyRunning) {
         await autonomousStop()
-        setSchedulerStatus((prev) => ({ ...prev, running: false }))
+        setSchedulerStatus((prev) => (prev ? { ...prev, running: false } : { running: false }))
       } else {
         await autonomousStart()
-        setSchedulerStatus((prev) => ({ ...prev, running: true }))
+        setSchedulerStatus((prev) => (prev ? { ...prev, running: true } : { running: true }))
         setSecondsRemaining(schedulerStatus?.interval_seconds || 300)
       }
+      const refreshedStatus = await loadSchedulerStatus().catch(() => null)
+      if (refreshedStatus) setSchedulerStatus(refreshedStatus)
     } catch (err) {
-      toast.error(err.message || String(err), { title: "Failed to toggle scheduler" })
+      const detail = err?.message || String(err)
+      if (err?.status === 409) {
+        setSchedulerStartError({ status: 409, message: detail })
+        const isDisabled = /disabled|WORKER_ENABLED/i.test(detail)
+        toast.error(detail, {
+          title: isDisabled ? "Worker Disabled (409)" : "Scheduler Blocked — Cleanup Required",
+          durationMs: 10000,
+          action: activeTab !== "settings"
+            ? { label: "Open Settings", onClick: () => navigateToTab("settings") }
+            : undefined,
+        })
+        const refreshedStatus = await loadSchedulerStatus().catch(() => null)
+        if (refreshedStatus) setSchedulerStatus(refreshedStatus)
+        return
+      }
+      toast.error(detail, { title: "Failed to toggle scheduler" })
     }
   }
 
@@ -371,7 +391,7 @@ export default function App() {
       return "— · Offline (backend unreachable)"
     }
     if (initialLoading && discoveries.length === 0 && kbStatsData === null) {
-      return "— discovered · — KB docs · — queued"
+      return "— discovered · — KB docs · — queued · worker: —"
     }
     const sourceMap = discoveries.reduce((acc, item) => {
       const key = item?.source || "other"
@@ -382,13 +402,17 @@ export default function App() {
       .filter(([, count]) => count > 0)
       .map(([name, count]) => `${count} ${name}`)
     const serverCounts = schedulerStatus?.job_counts
+    const queuedKnown = Boolean(serverCounts) || (!initialLoading && schedulerStatus !== null)
     const queuedCount = serverCounts
       ? Number(serverCounts.pending ?? 0) + Number(serverCounts.running ?? 0)
       : jobs.filter((j) => j.status === "pending" || j.status === "running").length
-    const queuedLabel =
-      serverCounts || jobs.length < 30
-        ? `${queuedCount.toLocaleString()} queued`
-        : `${queuedCount}+ queued`
+    const queuedLabel = !queuedKnown
+      ? "— queued"
+      : serverCounts || jobs.length < 30
+      ? `${queuedCount.toLocaleString()} queued`
+      : `${queuedCount}+ queued`
+    const workerState = schedulerStatus?.worker?.state
+    const workerLabel = workerState ? `worker: ${workerState}` : "worker: —"
     const discoveredPart = discoveries.length > 0
       ? `Latest ${discoveries.length} (${sourceParts.join(" · ")})`
       : "0 discovered items"
@@ -403,6 +427,7 @@ export default function App() {
       discoveredPart,
       `${stats.totalDocuments} KB ${stats.totalDocuments === 1 ? "doc" : "docs"}`,
       queuedLabel,
+      workerLabel,
       updatedPart,
     ]
       .filter(Boolean)
@@ -421,6 +446,7 @@ export default function App() {
         onSearchSubmit={handleGlobalSearch}
         isSchedulerRunning={schedulerStatus?.running}
         schedulerKnown={backendReachable === true && schedulerStatus !== null}
+        worker={schedulerStatus?.worker}
         onToggleScheduler={handleToggleScheduler}
         nextScanCountdown={countdownText}
         healthData={healthData}
@@ -633,6 +659,8 @@ export default function App() {
             <Settings
               healthData={healthData}
               schedulerStatus={schedulerStatus}
+              schedulerStartError={schedulerStartError}
+              onClearSchedulerError={() => setSchedulerStartError(null)}
               backendReachable={backendReachable}
               onStartScheduler={() => handleToggleScheduler()}
               onStopScheduler={() => handleToggleScheduler()}

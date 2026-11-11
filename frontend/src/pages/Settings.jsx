@@ -7,8 +7,11 @@ import {
   RefreshIcon,
   ShieldCheckIcon,
   BrainIcon,
+  CopyIcon,
+  AlertCircleIcon,
 } from "../components/common/Icons"
 import { getSectionKicker } from "../components/layout/navigation"
+import { getWorkerStateMeta, formatUtcShortTime } from "../utils/worker"
 import {
   runAgent,
   runWorkflow,
@@ -35,6 +38,8 @@ import {
 export function Settings({
   healthData,
   schedulerStatus,
+  schedulerStartError = null,
+  onClearSchedulerError,
   backendReachable = true,
   onStartScheduler,
   onStopScheduler,
@@ -44,6 +49,7 @@ export function Settings({
   const [activeSection, setActiveSection] = useState("general")
   const [manualOutput, setManualOutput] = useState(null)
   const [isManualRunning, setIsManualRunning] = useState(false)
+  const [copiedCmd, setCopiedCmd] = useState(false)
 
   const [apiKeyInput, setApiKeyInput] = useState(getStoredApiKey())
   const [authMsg, setAuthMsg] = useState("")
@@ -204,6 +210,30 @@ export function Settings({
   const hasLocalProfile = Boolean(llmStatus?.profiles?.local)
   const hasAnyProfiles = hasHostedProfile || hasLocalProfile
 
+  const workerMeta = getWorkerStateMeta(schedulerStatus?.worker, schedulerStartError)
+  const workerData = schedulerStatus?.worker || null
+
+  async function handleCopyCommand(command) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(command)
+      } else {
+        const ta = document.createElement("textarea")
+        ta.value = command
+        ta.setAttribute("readonly", "")
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand("copy")
+        document.body.removeChild(ta)
+      }
+      setCopiedCmd(true)
+      toast.success("Copied cleanup command to clipboard")
+      setTimeout(() => setCopiedCmd(false), 2200)
+    } catch {
+      toast.error("Could not copy command automatically. Select and copy it manually.")
+    }
+  }
+
   return (
     <div className="page-stack">
       <SectionHeader
@@ -299,9 +329,7 @@ export function Settings({
                 title={
                   schedulerUnknown
                     ? "Scheduler state unavailable while backend is offline"
-                    : isRunning
-                    ? "Stop scheduler"
-                    : "Start scheduler"
+                    : `${isRunning ? "Stop scheduler" : "Start scheduler"} — Worker: ${workerMeta.state}`
                 }
                 onClick={isRunning ? onStopScheduler : onStartScheduler}
               >
@@ -342,6 +370,139 @@ export function Settings({
                 <div className="settings-stat-box__value is-cyan">Async SQLite Queue</div>
               </div>
             </div>
+
+            {schedulerStartError?.message && (
+              <div
+                className={`settings-worker-alert ${
+                  workerMeta.state === "disabled" ? "is-neutral" : "is-warning"
+                }`}
+                role="alert"
+              >
+                <AlertCircleIcon size={16} aria-hidden="true" />
+                <div className="settings-worker-alert__body">
+                  <div className="settings-worker-alert__title">
+                    {workerMeta.state === "disabled"
+                      ? "Scheduler Start Rejected (Worker Disabled)"
+                      : "Scheduler Start Blocked (409)"}
+                  </div>
+                  <div className="settings-worker-alert__msg">{schedulerStartError.message}</div>
+                </div>
+                {onClearSchedulerError && (
+                  <Button variant="secondary" size="sm" onClick={onClearSchedulerError}>
+                    Dismiss
+                  </Button>
+                )}
+              </div>
+            )}
+          </Card>
+
+          {/* Autonomous Worker Card */}
+          <Card variant="glass" className="settings-card" aria-label="Autonomous Worker">
+            <div className="settings-card__header">
+              <div className="settings-card__heading">
+                <h3 className="settings-card__title">Worker</h3>
+                <p className="settings-card__sub">
+                  Background queue consumer claiming and executing discovery and synthesis jobs
+                </p>
+              </div>
+
+              <div className="settings-header-actions">
+                <StatusDot
+                  status={schedulerUnknown ? "idle" : workerMeta.dotStatus}
+                  pulse={!schedulerUnknown && workerMeta.state === "running"}
+                  label={schedulerUnknown ? "Unknown" : workerMeta.label}
+                />
+                <Pill tone={schedulerUnknown ? "neutral" : workerMeta.pillTone}>
+                  {schedulerUnknown ? "unknown" : workerMeta.state}
+                </Pill>
+              </div>
+            </div>
+
+            <div className="settings-stat-grid">
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Worker State</div>
+                <div
+                  className={`settings-stat-box__value ${
+                    schedulerUnknown
+                      ? ""
+                      : workerMeta.state === "running"
+                      ? "is-success"
+                      : workerMeta.state === "blocked"
+                      ? "is-warning"
+                      : ""
+                  }`.trim()}
+                >
+                  {schedulerUnknown ? "Unknown (backend offline)" : workerMeta.label}
+                </div>
+              </div>
+
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Concurrency</div>
+                <div className="settings-stat-box__value">
+                  {schedulerUnknown
+                    ? "—"
+                    : `${workerData?.concurrency ?? 1} slot · ${workerData?.active_jobs ?? 0} active`}
+                </div>
+              </div>
+
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Leader Lock</div>
+                <div className="settings-stat-box__value">
+                  {schedulerUnknown
+                    ? "—"
+                    : workerData?.leader_lock_held
+                    ? "Held"
+                    : "Not held"}
+                </div>
+              </div>
+
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Last Job</div>
+                <div className="settings-stat-box__value">
+                  {schedulerUnknown || !workerData?.last_job
+                    ? "None recorded"
+                    : `#${workerData.last_job.id ?? "?"} · ${workerData.last_job.status || "unknown"}${
+                        formatUtcShortTime(workerData.last_job.finished_at)
+                          ? ` (${formatUtcShortTime(workerData.last_job.finished_at)})`
+                          : ""
+                      }`}
+                </div>
+              </div>
+            </div>
+
+            {(workerMeta.state === "blocked" || workerMeta.state === "disabled" || workerMeta.reason) && !schedulerUnknown && (
+              <div
+                className={`settings-worker-alert ${
+                  workerMeta.state === "blocked" ? "is-warning" : "is-neutral"
+                }`}
+                role={workerMeta.state === "blocked" ? "alert" : "status"}
+              >
+                <AlertCircleIcon size={16} aria-hidden="true" />
+                <div className="settings-worker-alert__body">
+                  <div className="settings-worker-alert__title">
+                    {workerMeta.state === "blocked"
+                      ? "Worker Blocked"
+                      : workerMeta.state === "disabled"
+                      ? "Worker Disabled"
+                      : "Worker Notice"}
+                  </div>
+                  <div className="settings-worker-alert__msg">{workerMeta.reason}</div>
+                  {workerMeta.cleanupCommand && (
+                    <div className="settings-worker-cmd">
+                      <code className="settings-worker-cmd__code">{workerMeta.cleanupCommand}</code>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => handleCopyCommand(workerMeta.cleanupCommand)}
+                      >
+                        <CopyIcon size={14} aria-hidden="true" />
+                        <span>{copiedCmd ? "Copied" : "Copy"}</span>
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </Card>
 
           {/* AI LLM Runtime & Dual Provider Configuration */}

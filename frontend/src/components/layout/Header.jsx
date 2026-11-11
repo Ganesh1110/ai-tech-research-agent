@@ -12,6 +12,7 @@ import {
 } from "../common/Icons"
 import { Button, Pill, StatusDot } from "../common/ui"
 import { TopPillNav } from "./TopPillNav"
+import { getWorkerStateMeta } from "../../utils/worker"
 
 export function getRuntimeChipState(healthData, backendReachable) {
   if (backendReachable === false) {
@@ -80,6 +81,7 @@ export function Header({
   onSearchSubmit,
   isSchedulerRunning,
   schedulerKnown = true,
+  worker = null,
   onToggleScheduler,
   nextScanCountdown = "3m 45s",
   healthData,
@@ -210,26 +212,54 @@ export function Header({
                   size="sm"
                   pill
                   disabled
-                  title="Scheduler state unavailable while backend is offline"
+                  title="Scheduler state unavailable while backend is offline — Worker: unknown"
                   aria-label="Scheduler status unknown (backend offline)"
                 >
                   <StatusDot status="idle" pulse={false} label="Unknown" />
                 </Button>
               )
             }
+            const workerMeta = getWorkerStateMeta(worker)
+            const actionLabel = isSchedulerRunning ? "Stop scheduler" : "Start scheduler"
+            const workerDetail =
+              workerMeta.state === "unknown"
+                ? "Worker: unknown"
+                : `Worker: ${workerMeta.state}${workerMeta.reason ? ` (${workerMeta.reason})` : ""}`
+            const tooltip = `${actionLabel} — ${workerDetail}`
+            const dotStatus = isSchedulerRunning
+              ? workerMeta.state === "blocked"
+                ? "warning"
+                : "active"
+              : workerMeta.state === "disabled"
+              ? "idle"
+              : "warning"
+            const chipLabel = isSchedulerRunning
+              ? workerMeta.state === "blocked"
+                ? "Active · Blocked"
+                : "Active"
+              : workerMeta.state === "blocked"
+              ? "Blocked"
+              : workerMeta.state === "disabled"
+              ? "Disabled"
+              : "Paused"
+            const btnVariant = isSchedulerRunning
+              ? "secondary"
+              : workerMeta.state === "disabled"
+              ? "secondary"
+              : "warning"
             return (
               <Button
-                variant={isSchedulerRunning ? "secondary" : "warning"}
+                variant={btnVariant}
                 size="sm"
                 pill
                 onClick={onToggleScheduler}
-                title={isSchedulerRunning ? "Stop scheduler" : "Start scheduler"}
-                aria-label={isSchedulerRunning ? "Stop scheduler" : "Start scheduler"}
+                title={tooltip}
+                aria-label={tooltip}
               >
                 <StatusDot
-                  status={isSchedulerRunning ? "active" : "paused"}
-                  pulse={isSchedulerRunning}
-                  label={isSchedulerRunning ? "Active" : "Paused"}
+                  status={dotStatus}
+                  pulse={isSchedulerRunning && workerMeta.state !== "blocked"}
+                  label={chipLabel}
                 />
                 <span className="header-scheduler-action">
                   {isSchedulerRunning ? (

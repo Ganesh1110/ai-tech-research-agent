@@ -7098,3 +7098,76 @@ textarea:focus-visible,
 .metrics-job-retries {
   color: var(--text-dim);
 }
+
+/* Phase 5 Worker Card & Remediation Alert */
+.settings-worker-alert {
+  margin-top: 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  flex-wrap: wrap;
+}
+
+.settings-worker-alert.is-warning {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
+}
+
+.settings-worker-alert.is-neutral {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--border-subtle);
+  color: var(--text-dim);
+}
+
+.settings-worker-alert > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.settings-worker-alert__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.settings-worker-alert__title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.settings-worker-alert__msg {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+.settings-worker-cmd {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(7, 8, 12, 0.65);
+  border: 1px solid var(--border-subtle);
+}
+
+.settings-worker-cmd__code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--cyan);
+  word-break: break-all;
+  min-width: 0;
+  flex: 1 1 180px;
+}
