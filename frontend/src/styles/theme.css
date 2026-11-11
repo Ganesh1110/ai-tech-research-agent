@@ -241,19 +241,29 @@ textarea:focus-visible,
 .skip-link {
   position: fixed;
   top: 8px;
-  left: 8px;
+  left: -9999px;
   z-index: 300;
-  padding: 10px 14px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  padding: 0;
   border-radius: var(--radius-sm);
   background: var(--text);
   color: var(--bg);
   font-weight: 600;
   text-decoration: none;
-  transform: translateY(-160%);
-  transition: transform var(--duration-fast) var(--ease-standard);
 }
-.skip-link:focus {
-  transform: translateY(0);
+.skip-link:focus,
+.skip-link:focus-visible {
+  left: 8px;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  opacity: 1;
+  pointer-events: auto;
+  padding: 10px 14px;
 }
 
 /* ==========================================================================

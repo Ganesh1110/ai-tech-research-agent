@@ -78,6 +78,7 @@ export default function App() {
   const [schedulerStatus, setSchedulerStatus] = useState(null)
   const [discoveries, setDiscoveries] = useState([])
   const [recommendations, setRecommendations] = useState([])
+  const [recommendationsError, setRecommendationsError] = useState(null)
   const [cycles, setCycles] = useState([])
   const [jobs, setJobs] = useState([])
   const [kbStatsData, setKbStatsData] = useState(null)
@@ -144,18 +145,29 @@ export default function App() {
       if (d && d.items) setDiscoveries(d.items)
 
       // Fetch qualifying recommendation levels in parallel to avoid low_priority crowding them out
-      const [rHigh, rWorth, rKeep] = await Promise.all([
-        autonomousRecommendations("high_priority", 20, options).catch(() => ({ items: [] })),
-        autonomousRecommendations("worth_investigating", 20, options).catch(() => ({ items: [] })),
-        autonomousRecommendations("keep_in_kb", 20, options).catch(() => ({ items: [] })),
+      const recResults = await Promise.allSettled([
+        autonomousRecommendations("high_priority", 20, options),
+        autonomousRecommendations("worth_investigating", 20, options),
+        autonomousRecommendations("keep_in_kb", 20, options),
       ])
       if (signal?.aborted) return
-      const qualifyingRecs = [
-        ...(rHigh?.items ?? []),
-        ...(rWorth?.items ?? []),
-        ...(rKeep?.items ?? []),
-      ]
-      if (qualifyingRecs.length > 0) setRecommendations(qualifyingRecs)
+      const rejectedRec = recResults.find((r) => r.status === "rejected")
+      if (rejectedRec && recResults.every((r) => r.status === "rejected")) {
+        setRecommendationsError(
+          rejectedRec.reason || new Error("Failed to fetch /api/autonomous/recommendations")
+        )
+        setRecommendations([])
+      } else {
+        setRecommendationsError(
+          rejectedRec
+            ? rejectedRec.reason || new Error("Partial failure loading recommendations")
+            : null
+        )
+        const qualifyingRecs = recResults.flatMap((r) =>
+          r.status === "fulfilled" && Array.isArray(r.value?.items) ? r.value.items : []
+        )
+        setRecommendations(qualifyingRecs)
+      }
 
       const c = await autonomousCycles(20, options).catch(() => ({ cycles: [] }))
       if (signal?.aborted) return
@@ -481,6 +493,7 @@ export default function App() {
               schedulerStatus={schedulerStatus}
               discoveries={discoveries}
               recommendations={recommendations}
+              recommendationsError={recommendationsError}
               cycles={cycles}
               recentJobs={jobs}
               healthData={healthData}

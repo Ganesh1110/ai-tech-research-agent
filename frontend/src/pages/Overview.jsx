@@ -88,6 +88,7 @@ export function Overview({
   schedulerStatus,
   discoveries = [],
   recommendations = [],
+  recommendationsError = null,
   cycles = [],
   recentJobs = [],
   healthData = null,
@@ -521,6 +522,15 @@ export function Overview({
                 </div>
               ))}
             </div>
+          ) : backendReachable === false || recommendationsError ? (
+            <ErrorState
+              title="Recommendations unavailable"
+              message={
+                recommendationsError ||
+                "Recommendations could not be loaded while the backend is unreachable."
+              }
+              onRetry={onRetry}
+            />
           ) : (
             <EmptyState
               title="Nothing above the review threshold yet"

@@ -1,6 +1,26 @@
 # Backend Queue Stalled Issue (Top Priority)
 
-**Observed:** Scheduler shows "Active" with multiple running discovery cycles but no items collected and a large number of pending jobs. Backend workers are not completing jobs.
+**Observed:** Scheduler shows "Active" with multiple running discovery cycles (`113` total cycles, all `status='running'`, `items_collected=0`) and `1,012` pending jobs (`1,017` total = `113 × 9` jobs per cycle; only `5` historical jobs ever completed).
+
+### Root-Cause Diagnosis (Read-Only Inspection)
+
+1. **Where `JobWorker` runs (CLI only, not uvicorn/API):**
+   - Only `python -m app.main --autonomous` instantiates a `JobWorker()` and runs `worker.run_forever(max_jobs=5)` in a loop (`app/main.py:1118-1156`).
+   - `uvicorn` / FastAPI (`app/api/server.py:16-87`) has no lifespan hook or background worker loop. The only API job execution is single-shot manual `POST /api/autonomous/process` → `JobWorker().process_next()` (`app/api/routes.py:1916-1933`).
+2. **What `POST /api/autonomous/start` starts (scheduler only):**
+   - `autonomous_start()` (`app/api/routes.py:1812-1835`) only starts `AutonomousScheduler.start()` (`app/autonomous/scheduler.py:47-85`).
+   - Every `300s`, `_run_discovery_cycle()` (`app/autonomous/scheduler.py:104-126`) calls `coordinator.start_cycle()` + `coordinator.enqueue_collection_jobs(cycle.id)`, inserting 9 `pending` `AgentJob` rows per cycle with no worker running to consume them.
+3. **Where `JobQueue.recover_stale_jobs()` is called:**
+   - Only inside `JobWorker.process_next()`, throttled to every 60s (`app/autonomous/worker.py:64-71`). Because no `JobWorker` loop runs under uvicorn/API mode, stale-job recovery is never triggered automatically either. *(Method implementation: `app/autonomous/job_queue.py:297-364`.)*
+4. **Why cycles are never marked complete:**
+   - `AutonomousScheduler._run_discovery_cycle()` creates cycles in `status="running"` (`app/autonomous/scheduler.py:110`) and only calls `finish_cycle(..., status="failed")` on an enqueue exception (`L122-126`).
+   - Normal completion lives in `DiscoveryCoordinator.update_cycle_from_jobs(cycle_id)` (`app/autonomous/coordinator.py:203-234`), which is only invoked after `JobWorker.process_next()` (`app/autonomous/worker.py:100-104`) or `recover_stale_jobs()` (`app/autonomous/job_queue.py:359-363`) and requires `len(jobs) >= len(DISCOVERY_CATEGORIES) and len(terminal) == len(jobs)` (`coordinator.py:229`). With no worker processing jobs, zero jobs become terminal so every cycle stays `running` indefinitely. *(Secondary note: if any source's circuit breaker skips enqueueing via `coordinator.py:158-165`, `len(jobs) < len(DISCOVERY_CATEGORIES)` would also block finalization.)*
+5. **Runtime verification note:**
+   - Not verified whether a separate `python -m app.main --autonomous` process was running earlier when the 5 completed jobs executed; static code paths and current DB row counts (`1,012` pending / `5` completed / `113` unfinalized cycles) are directly verified.
+
+### Backlog: Server-Side Summary Stats Endpoint
+
+- **Need:** Expose a lightweight stats endpoint with true database totals (total `discovered_items` + per-source breakdown, total `discovery_cycles`, and `agent_jobs` counts by status) so UI KPIs and ticker labels can show exact counts (`133`, `113`) instead of capped `50+` / `20+` indicators.
 
 **Database statistics (generated on 2026-11-11):**
 
