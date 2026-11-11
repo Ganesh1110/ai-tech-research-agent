@@ -6,8 +6,11 @@ and evaluation as REST endpoints.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -170,7 +173,9 @@ _worker_manager: Optional[Any] = None
 def _get_scheduler() -> AutonomousScheduler:
     global _scheduler
     if _scheduler is None:
-        _scheduler = AutonomousScheduler()
+        _scheduler = AutonomousScheduler(
+            can_enqueue_fn=lambda: bool(settings.WORKER_ENABLED and _get_worker_manager().is_running())
+        )
     return _scheduler
 
 
@@ -239,14 +244,22 @@ def _load_persisted_autonomous_state() -> tuple[bool, Optional[int]]:
 
 
 def start_autonomous_runtime(interval_seconds: Optional[int] = None) -> tuple[AutonomousScheduler, Any]:
-    """Start scheduler and (if enabled) the in-process background worker loop."""
+    """Start worker loop and scheduler cleanly; refuse if worker is disabled or blocked."""
+    if not settings.WORKER_ENABLED:
+        raise RuntimeError(
+            "Cannot start autonomous runtime: worker is disabled (WORKER_ENABLED=false)."
+        )
+    worker_mgr = _get_worker_manager()
+    if not worker_mgr.start():
+        reason = (
+            worker_mgr.get_status().get("blocked_reason")
+            or "Worker loop could not start (leader lock held or worker unavailable)."
+        )
+        raise RuntimeError(reason)
     scheduler = _get_scheduler()
     if interval_seconds is not None and hasattr(scheduler, "interval_seconds"):
         scheduler.interval_seconds = interval_seconds
     scheduler.start()
-    worker_mgr = _get_worker_manager()
-    if settings.WORKER_ENABLED:
-        worker_mgr.start()
     return scheduler, worker_mgr
 
 
@@ -254,8 +267,12 @@ def resume_autonomous_runtime_if_running() -> bool:
     """Resume scheduler and worker loop on API startup if previously left running."""
     was_running, interval = _load_persisted_autonomous_state()
     if was_running:
-        start_autonomous_runtime(interval_seconds=interval)
-        return True
+        try:
+            start_autonomous_runtime(interval_seconds=interval)
+            return True
+        except RuntimeError as exc:
+            logger.warning("Skipping autonomous runtime auto-resume: %s", exc)
+            return False
     return False
 
 
@@ -1905,8 +1922,12 @@ def autonomous_start() -> AutonomousStartResponse:
     scheduler = _get_scheduler()
 
     if scheduler.is_running():
-        if settings.WORKER_ENABLED:
-            _get_worker_manager().start()
+        try:
+            start_autonomous_runtime()
+        except RuntimeError as exc:
+            scheduler.stop()
+            _persist_autonomous_state(False)
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         _persist_autonomous_state(True, scheduler.interval_seconds)
         return AutonomousStartResponse(
 
@@ -1916,7 +1937,10 @@ def autonomous_start() -> AutonomousStartResponse:
 
         )
 
-    start_autonomous_runtime()
+    try:
+        start_autonomous_runtime()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     _persist_autonomous_state(True, scheduler.interval_seconds)
 
     return AutonomousStartResponse(

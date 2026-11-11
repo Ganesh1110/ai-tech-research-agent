@@ -560,16 +560,43 @@ class WorkerManager:
             return self._busy_count == 0
 
     def get_status(self) -> Dict[str, Any]:
+        blocked_reason = None
+        if settings.WORKER_ENABLED:
+            with self._state_lock:
+                blocked_reason = self._blocked_reason
+                is_active = self._running and any(t.is_alive() for t in self._threads)
+            if not is_active and not blocked_reason:
+                try:
+                    backlog = JobQueue().count_stale_backlog()
+                    stale_pending = backlog.get("stale_pending_jobs", 0)
+                    if stale_pending > 0:
+                        blocked_reason = (
+                            f"Backlog gate: {stale_pending} stale pending jobs older than "
+                            f"{backlog.get('max_age_seconds', settings.JOB_MAX_AGE_SECONDS)}s found. "
+                            "Run 'python -m app.main --autonomous-cleanup --apply' before starting the worker."
+                        )
+                except Exception:
+                    pass
         with self._state_lock:
             running = self._running and any(t.is_alive() for t in self._threads)
+            effective_blocked = blocked_reason if settings.WORKER_ENABLED else None
+            if not settings.WORKER_ENABLED:
+                state = "disabled"
+            elif effective_blocked:
+                state = "blocked"
+            elif running and self._busy_count > 0:
+                state = "running"
+            else:
+                state = "idle"
             return {
                 "enabled": bool(settings.WORKER_ENABLED),
+                "state": state,
                 "running": running,
                 "idle": self._busy_count == 0,
                 "concurrency": self.concurrency,
                 "active_jobs": self._busy_count,
                 "leader_lock_held": self._lock_fd is not None,
-                "blocked_reason": self._blocked_reason,
+                "blocked_reason": effective_blocked,
                 "last_job": self._last_job,
             }
 

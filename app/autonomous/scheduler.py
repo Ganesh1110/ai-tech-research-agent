@@ -32,6 +32,8 @@ class AutonomousScheduler:
 
         interval_seconds: int = 300,
 
+        can_enqueue_fn: Optional[Callable[[], bool]] = None,
+
     ):
 
         self.job_queue = job_queue or JobQueue()
@@ -39,6 +41,8 @@ class AutonomousScheduler:
         self.coordinator = coordinator or DiscoveryCoordinator(self.job_queue)
 
         self.interval_seconds = interval_seconds
+
+        self.can_enqueue_fn = can_enqueue_fn
 
         self._scheduler: Optional[BackgroundScheduler] = None
 
@@ -103,7 +107,22 @@ class AutonomousScheduler:
 
     def _run_discovery_cycle(self) -> None:
 
-        """Execute one discovery cycle by enqueuing collection jobs."""
+        """Execute one discovery cycle by enqueuing collection jobs when a worker is active."""
+
+        if self.can_enqueue_fn is not None and not self.can_enqueue_fn():
+            logger.warning("Skipping discovery cycle: worker is not running or disabled")
+            return
+
+        try:
+            backlog = self.job_queue.count_stale_backlog()
+            if backlog.get("stale_pending_jobs", 0) > 0:
+                logger.warning(
+                    "Skipping discovery cycle: %s stale pending jobs require --autonomous-cleanup --apply",
+                    backlog["stale_pending_jobs"],
+                )
+                return
+        except Exception:
+            logger.debug("Unable to check stale backlog before discovery cycle", exc_info=True)
 
         logger.info("Starting discovery cycle")
 
