@@ -107,36 +107,37 @@
      TODO(Phase 4): Temporary legacy aliases for unmigrated pages & components.
      Delete each alias once all listed consumers migrate to the new tokens.
      Removed in Batch 1: --color-background (0 remaining consumers)
+     Updated after Batch 2 (KnowledgeGraph, GrowthCenter, ActivityMetrics migrated)
      ======================================================================== */
-  /* Used by: KnowledgeGraph, TechFrameworksDirectory */
+  /* Used by: TechFrameworksDirectory */
   --color-foreground: var(--text);
-  /* Used by: KnowledgeGraph, TechFrameworksDirectory */
+  /* Used by: TechFrameworksDirectory */
   --color-border: var(--border-subtle);
-  /* Used by: MvpMilestoneTracker, GrowthCenter, ReportExportButtons */
+  /* Used by: MvpMilestoneTracker, ReportExportButtons */
   --text-primary: var(--text);
-  /* Used by: MvpMilestoneTracker, GrowthCenter, ErrorBoundary */
+  /* Used by: MvpMilestoneTracker, ErrorBoundary */
   --text-secondary: var(--text-dim);
-  /* Used by: ActivityMetrics, SkillsMCP, Feasibility, Trending, ResearchPapers, Pagination, FormattedMessage */
+  /* Used by: SkillsMCP, Feasibility, Trending, ResearchPapers, Pagination, FormattedMessage */
   --text-main: var(--text);
-  /* Used by: ActivityMetrics, SkillsMCP, Feasibility, ModelsDatasets, Trending, ResearchPapers */
+  /* Used by: SkillsMCP, Feasibility, ModelsDatasets, Trending, ResearchPapers */
   --text-bright: var(--text);
-  /* Used by: ActivityMetrics, SkillsMCP, MvpMilestoneTracker, Feasibility, KnowledgeGraph, ModelsDatasets, Trending, ResearchPapers, Pagination, FeedbackButtons, TechFrameworksDirectory, FormattedMessage */
+  /* Used by: SkillsMCP, MvpMilestoneTracker, Feasibility, ModelsDatasets, Trending, ResearchPapers, Pagination, FeedbackButtons, TechFrameworksDirectory, FormattedMessage */
   --text-muted: var(--text-faint);
   /* Used by: Feasibility, ModelsDatasets, Trending */
   --bg-card: var(--surface-1);
-  /* Used by: MvpMilestoneTracker, GrowthCenter, ReportExportButtons */
+  /* Used by: MvpMilestoneTracker, ReportExportButtons */
   --bg-secondary: var(--surface-2);
-  /* Used by: KnowledgeGraph, ResearchPapers */
+  /* Used by: ResearchPapers */
   --bg-input: var(--bg);
   /* Used by: TechFrameworksDirectory */
   --radius-md: var(--radius-control);
   /* Used by: TechFrameworksDirectory */
   --radius-full: var(--radius-pill);
-  /* Used by: ActivityMetrics, SkillsMCP, MvpMilestoneTracker, Feasibility, KnowledgeGraph, ModelsDatasets, Trending, ResearchPapers, TechFrameworksDirectory */
+  /* Used by: SkillsMCP, MvpMilestoneTracker, Feasibility, ModelsDatasets, Trending, ResearchPapers, TechFrameworksDirectory */
   --accent-cyan: var(--cyan);
-  /* Used by: ActivityMetrics, SkillsMCP, KnowledgeGraph, ModelsDatasets, Trending, ResearchPapers, TechFrameworksDirectory */
+  /* Used by: SkillsMCP, ModelsDatasets, Trending, ResearchPapers, TechFrameworksDirectory */
   --accent-purple-light: var(--violet-soft);
-  /* Used by: ActivityMetrics, Feasibility, ModelsDatasets, Trending, ResearchPapers */
+  /* Used by: Feasibility, ModelsDatasets, Trending, ResearchPapers */
   --accent-emerald: var(--success-text);
   /* Used by: Feasibility, Trending */
   --accent-amber: var(--warning-text);
@@ -6830,4 +6831,153 @@ textarea:focus-visible,
 
 .growth-goal-item__check {
   color: var(--success-text);
+}
+
+/* ==========================================================================
+   PHASE 4: ACTIVITY & METRICS PAGE (.metrics-*)
+   ========================================================================== */
+
+.metrics-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 16px;
+}
+
+.metrics-chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.metrics-chart-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.metrics-chart-card__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.metrics-chart-card__sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.metrics-chart-card__empty {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+.metrics-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.metrics-chart-legend__item strong {
+  color: var(--cyan);
+}
+
+.metrics-cycle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.metrics-cycle-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.metrics-cycle-card__left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.metrics-cycle-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-control);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--success-bg);
+  border: 1px solid var(--success-border);
+}
+
+.metrics-cycle-icon.is-cyan {
+  background: rgba(34, 211, 238, 0.14);
+  border-color: var(--border-cyan);
+}
+
+.metrics-cycle-card__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.metrics-cycle-card__meta {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.metrics-cycle-card__right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.metrics-cycle-card__counts {
+  text-align: right;
+}
+
+.metrics-cycle-card__collected {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.metrics-cycle-card__new {
+  font-size: 11px;
+  color: var(--success-text);
+}
+
+.metrics-jobs-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.metrics-job-id {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.metrics-job-worker {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--cyan);
+}
+
+.metrics-job-type,
+.metrics-job-retries {
+  color: var(--text-dim);
 }

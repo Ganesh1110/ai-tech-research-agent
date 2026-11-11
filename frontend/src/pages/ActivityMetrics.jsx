@@ -1,182 +1,368 @@
-import React, { useState } from "react"
+import React, { useState, useMemo } from "react"
 import { MetricsIcon, CheckCircleIcon, RefreshIcon, ClockIcon } from "../components/common/Icons"
+import { LineChart } from "../components/common/LineChart"
+import { DonutChart } from "../components/common/DonutChart"
+import { Sparkline } from "../components/common/Sparkline"
+import {
+  SectionHeader,
+  KpiTile,
+  Card,
+  Button,
+  Pill,
+  Tabs,
+  Skeleton,
+  EmptyState,
+  ErrorState,
+} from "../components/common/ui"
 
-export function ActivityMetrics({ cycles = [], jobs = [], onRefresh }) {
+function parseUtcDate(raw) {
+  if (!raw) return null
+  const str = String(raw).trim()
+  const iso =
+    /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(str) &&
+    !/[Z+-]\d{0,4}:?\d{0,2}$/i.test(str)
+      ? `${str.replace(" ", "T")}Z`
+      : str
+  const dt = new Date(iso)
+  return Number.isNaN(dt.getTime()) ? null : dt
+}
+
+function getStatusTone(status) {
+  const s = String(status || "").toLowerCase()
+  if (s === "completed" || s === "done" || s === "success") return "success"
+  if (s === "running" || s === "active") return "cyan"
+  if (s === "pending" || s === "queued" || s === "paused") return "warning"
+  if (s === "failed" || s === "error") return "danger"
+  return "neutral"
+}
+
+export function ActivityMetrics({
+  cycles = [],
+  jobs = [],
+  isLoading = false,
+  backendReachable = true,
+  onRefresh,
+}) {
   const [activeTab, setActiveTab] = useState("cycles")
 
   const displayCycles = cycles
   const displayJobs = jobs
 
+  const isOffline =
+    backendReachable === false && displayCycles.length === 0 && displayJobs.length === 0 && !isLoading
+  const showInitialSkeleton =
+    isLoading && displayCycles.length === 0 && displayJobs.length === 0 && backendReachable !== false
+  const kpiUnknown = isOffline || showInitialSkeleton
+
+  const stats = useMemo(() => {
+    const totalCollected = displayCycles.reduce((s, c) => s + Number(c.items_collected ?? 0), 0)
+    const totalNew = displayCycles.reduce((s, c) => s + Number(c.items_new ?? 0), 0)
+    const avgDuration = displayCycles.length
+      ? displayCycles.reduce((s, c) => s + Number(c.duration_seconds ?? 0), 0) /
+        displayCycles.length
+      : null
+    const completedJobs = displayJobs.filter((j) => j.status === "completed").length
+    const pendingJobs = displayJobs.filter(
+      (j) => j.status === "pending" || j.status === "running"
+    ).length
+    return { totalCollected, totalNew, avgDuration, completedJobs, pendingJobs }
+  }, [displayCycles, displayJobs])
+
+  const throughputSeries = useMemo(
+    () =>
+      [...displayCycles]
+        .slice(0, 12)
+        .reverse()
+        .map((c) => ({
+          label: `#${c.id}`,
+          value: Number(c.items_collected ?? 0),
+        })),
+    [displayCycles]
+  )
+
+  const sparklineValues = useMemo(
+    () => throughputSeries.map((d) => d.value),
+    [throughputSeries]
+  )
+
+  const jobBreakdown = useMemo(() => {
+    const counts = { completed: 0, running: 0, pending: 0, failed: 0 }
+    for (const j of displayJobs) {
+      const s = String(j?.status || "").toLowerCase()
+      if (s === "completed") counts.completed += 1
+      else if (s === "running") counts.running += 1
+      else if (s === "pending" || s === "queued") counts.pending += 1
+      else if (s === "failed" || s === "error") counts.failed += 1
+    }
+    const total = displayJobs.length || 1
+    const pct = (n) => Math.round((n / total) * 100)
+    return [
+      { label: `Completed (${counts.completed})`, value: pct(counts.completed), color: "var(--success)" },
+      { label: `Running (${counts.running})`, value: pct(counts.running), color: "var(--cyan)" },
+      { label: `Pending (${counts.pending})`, value: pct(counts.pending), color: "var(--warning)" },
+      { label: `Failed (${counts.failed})`, value: pct(counts.failed), color: "var(--danger)" },
+    ]
+  }, [displayJobs])
+
+  const offlineErrorObj = useMemo(() => {
+    const err = new Error("Failed to fetch /api/autonomous/cycles and /api/autonomous/jobs")
+    err.isNetworkError = true
+    return err
+  }, [])
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 14 }}>
-        <div>
-          <h2 style={{ fontSize: 22, fontWeight: 700, color: "var(--text-bright)", display: "flex", alignItems: "center", gap: 10 }}>
-            <MetricsIcon size={22} color="var(--accent-purple-light)" />
-            <span>Autonomous Activity & Metrics</span>
-          </h2>
-          <p style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>
-            Execution cycles, job queue telemetry, latency profiling, and worker performance
-          </p>
-        </div>
+    <div className="page-stack">
+      <SectionHeader
+        kicker="Learn / Telemetry & Latency"
+        icon={<MetricsIcon size={22} color="var(--violet-soft)" />}
+        title="Autonomous Activity & Metrics"
+        subtitle="Execution cycles, job queue telemetry, latency profiling, and worker performance."
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            pill
+            loading={isLoading}
+            onClick={() => onRefresh?.()}
+          >
+            <RefreshIcon size={14} spinning={isLoading} />
+            <span>Refresh Telemetry</span>
+          </Button>
+        }
+      />
 
-        <button onClick={() => onRefresh?.()} className="btn-secondary" style={{ padding: "6px 14px", fontSize: 12.5 }}>
-          <RefreshIcon size={14} />
-          <span>Refresh Telemetry</span>
-        </button>
+      {/* KPI Summary */}
+      <div className="kpi-grid">
+        <KpiTile
+          label="Discovery Cycles"
+          value={kpiUnknown ? "—" : displayCycles.length}
+          note={isOffline ? "Unavailable" : "Recent recorded runs"}
+          accent="violet"
+          loading={showInitialSkeleton}
+        />
+        <KpiTile
+          label="Items Collected"
+          value={kpiUnknown ? "—" : stats.totalCollected}
+          note={isOffline ? "Unavailable" : `+${stats.totalNew} new indexed`}
+          accent="cyan"
+          loading={showInitialSkeleton}
+        />
+        <KpiTile
+          label="Job Queue"
+          value={kpiUnknown ? "—" : displayJobs.length}
+          note={
+            isOffline
+              ? "Unavailable"
+              : `${stats.pendingJobs} active/queued · ${stats.completedJobs} done`
+          }
+          accent="indigo"
+          loading={showInitialSkeleton}
+        />
+        <KpiTile
+          label="Avg Cycle Latency"
+          value={
+            kpiUnknown || stats.avgDuration == null ? "—" : `${stats.avgDuration.toFixed(1)}s`
+          }
+          note={isOffline ? "Unavailable" : "Mean worker run duration"}
+          accent="magenta"
+          loading={showInitialSkeleton}
+        />
       </div>
 
-      {/* Tabs */}
-      <div style={{ display: "flex", gap: 8, borderBottom: "1px solid var(--border-subtle)", paddingBottom: 10 }}>
-        <button
-          onClick={() => setActiveTab("cycles")}
-          style={{
-            background: activeTab === "cycles" ? "rgba(139, 92, 246, 0.2)" : "transparent",
-            color: activeTab === "cycles" ? "#ffffff" : "var(--text-dim)",
-            border: activeTab === "cycles" ? "1px solid rgba(139, 92, 246, 0.4)" : "1px solid transparent",
-            padding: "6px 16px",
-            borderRadius: 8,
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
-          Discovery Cycles ({displayCycles.length})
-        </button>
-        <button
-          onClick={() => setActiveTab("jobs")}
-          style={{
-            background: activeTab === "jobs" ? "rgba(139, 92, 246, 0.2)" : "transparent",
-            color: activeTab === "jobs" ? "#ffffff" : "var(--text-dim)",
-            border: activeTab === "jobs" ? "1px solid rgba(139, 92, 246, 0.4)" : "1px solid transparent",
-            padding: "6px 16px",
-            borderRadius: 8,
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
-          Job Queue Telemetry ({displayJobs.length})
-        </button>
-      </div>
-
-      {/* Content */}
-      {activeTab === "cycles" ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {displayCycles.length === 0 && <div className="empty-state">No discovery cycles recorded yet.</div>}
-          {displayCycles.map((c) => (
-            <div
-              key={c.id}
-              className="glass-panel"
-              style={{
-                padding: "16px 20px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-                gap: 14,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                <div
-                  style={{
-                    width: 38,
-                    height: 38,
-                    borderRadius: 10,
-                    background: "rgba(16, 185, 129, 0.15)",
-                    border: "1px solid rgba(16, 185, 129, 0.3)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <CheckCircleIcon size={18} color="#10b981" />
-                </div>
-                <div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text-bright)" }}>
-                    Cycle #{c.id}
-                  </div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    Started: {new Date(c.started_at).toLocaleTimeString()} • Duration: {(c.duration_seconds || 0).toFixed(1)}s
-                  </div>
-                </div>
+      {/* Shared Chart Visuals */}
+      {!isOffline && !showInitialSkeleton && (displayCycles.length > 0 || displayJobs.length > 0) && (
+        <div className="metrics-charts-grid">
+          <Card variant="glass" className="metrics-chart-card">
+            <div className="metrics-chart-card__head">
+              <div>
+                <h3 className="metrics-chart-card__title">Cycle Collection Throughput</h3>
+                <p className="metrics-chart-card__sub">
+                  Items collected across the latest {throughputSeries.length} discovery cycles
+                </p>
               </div>
+              {sparklineValues.length >= 2 && (
+                <Sparkline
+                  data={sparklineValues}
+                  color="var(--cyan)"
+                  label="Items collected per cycle"
+                />
+              )}
+            </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-                <div style={{ textAlign: "right" }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-main)" }}>
-                    {c.items_collected} Collected
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--accent-emerald)" }}>
-                    +{c.items_new} new ({c.high_potential_count} high potential)
-                  </div>
+            {throughputSeries.length > 0 ? (
+              <>
+                <LineChart
+                  data={throughputSeries}
+                  height={150}
+                  lineColor="var(--cyan)"
+                  accentColor="var(--violet)"
+                  ariaLabel="Items collected per discovery cycle"
+                />
+                <div className="metrics-chart-legend" aria-label="Cycle collection values">
+                  {throughputSeries.slice(-6).map((pt) => (
+                    <span key={pt.label} className="metrics-chart-legend__item">
+                      <strong>{pt.label}:</strong> {pt.value} items
+                    </span>
+                  ))}
                 </div>
+              </>
+            ) : (
+              <p className="metrics-chart-card__empty">No cycles available for throughput trend.</p>
+            )}
+          </Card>
 
-                <span
-                  style={{
-                    background: "rgba(16, 185, 129, 0.15)",
-                    color: "var(--accent-emerald)",
-                    border: "1px solid rgba(16, 185, 129, 0.3)",
-                    padding: "3px 10px",
-                    borderRadius: 6,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    textTransform: "capitalize",
-                  }}
-                >
-                  {c.status}
-                </span>
+          <Card variant="glass" className="metrics-chart-card">
+            <div className="metrics-chart-card__head">
+              <div>
+                <h3 className="metrics-chart-card__title">Job Status Breakdown</h3>
+                <p className="metrics-chart-card__sub">
+                  Distribution across {displayJobs.length} queued worker tasks
+                </p>
               </div>
             </div>
-          ))}
+
+            {displayJobs.length > 0 ? (
+              <DonutChart
+                data={jobBreakdown}
+                centerText={String(displayJobs.length)}
+                centerSubtext="Jobs"
+              />
+            ) : (
+              <p className="metrics-chart-card__empty">No worker jobs recorded in this view.</p>
+            )}
+          </Card>
+        </div>
+      )}
+
+      <Tabs
+        idPrefix="metrics-tabs"
+        ariaLabel="Activity telemetry tabs"
+        tabs={[
+          { id: "cycles", label: `Discovery Cycles (${displayCycles.length})` },
+          { id: "jobs", label: `Job Queue Telemetry (${displayJobs.length})` },
+        ]}
+        value={activeTab}
+        onChange={setActiveTab}
+      />
+
+      {isOffline ? (
+        <ErrorState
+          title="Could not load Activity & Metrics"
+          message={offlineErrorObj}
+          onRetry={onRefresh}
+        />
+      ) : showInitialSkeleton ? (
+        <div className="page-stack" aria-busy="true" aria-label="Loading activity metrics">
+          <Skeleton variant="card" lines={3} />
+          <Skeleton variant="card" lines={3} />
+        </div>
+      ) : activeTab === "cycles" ? (
+        <div
+          id="metrics-tabs-panel-cycles"
+          role="tabpanel"
+          aria-labelledby="metrics-tabs-tab-cycles"
+          className="metrics-cycle-list"
+        >
+          {displayCycles.length === 0 ? (
+            <EmptyState
+              icon={<ClockIcon size={24} />}
+              title="No discovery cycles recorded yet"
+              description="Start the autonomous scheduler from the header or Settings to begin collecting cycle telemetry."
+              action={
+                onRefresh ? (
+                  <Button variant="secondary" size="sm" onClick={() => onRefresh?.()}>
+                    Refresh Telemetry
+                  </Button>
+                ) : null
+              }
+            />
+          ) : (
+            displayCycles.map((c) => {
+              const dt = parseUtcDate(c.started_at)
+              const startText = dt
+                ? dt.toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    timeZoneName: "short",
+                  })
+                : "Time unavailable"
+              const tone = getStatusTone(c.status)
+              return (
+                <Card key={c.id} variant="glass" className="metrics-cycle-card">
+                  <div className="metrics-cycle-card__left">
+                    <div className={`metrics-cycle-icon is-${tone}`} aria-hidden="true">
+                      <CheckCircleIcon
+                        size={18}
+                        color={tone === "cyan" ? "var(--cyan)" : "var(--success-text)"}
+                      />
+                    </div>
+                    <div>
+                      <div className="metrics-cycle-card__title">Cycle #{c.id}</div>
+                      <div className="metrics-cycle-card__meta">
+                        Started: {startText} • Duration: {(c.duration_seconds || 0).toFixed(1)}s
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="metrics-cycle-card__right">
+                    <div className="metrics-cycle-card__counts">
+                      <div className="metrics-cycle-card__collected">
+                        {c.items_collected} Collected
+                      </div>
+                      <div className="metrics-cycle-card__new">
+                        +{c.items_new} new ({c.high_potential_count} high potential)
+                      </div>
+                    </div>
+
+                    <Pill tone={tone}>{c.status || "unknown"}</Pill>
+                  </div>
+                </Card>
+              )
+            })
+          )}
         </div>
       ) : (
-        <div className="glass-panel" style={{ padding: "0", overflowX: "auto" }}>
-          {displayJobs.length === 0 ? <div className="empty-state">No jobs are available in the current queue view.</div> : (
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-            <thead>
-              <tr style={{ borderBottom: "1px solid var(--border-subtle)", textAlign: "left", color: "var(--text-muted)" }}>
-                <th style={{ padding: "14px 20px" }}>Job ID</th>
-                <th style={{ padding: "14px 20px" }}>Worker Type</th>
-                <th style={{ padding: "14px 20px" }}>Job Type</th>
-                <th style={{ padding: "14px 20px" }}>Status</th>
-                <th style={{ padding: "14px 20px" }}>Retries</th>
-              </tr>
-            </thead>
-            <tbody>
-              {displayJobs.map((j) => (
-                <tr key={j.id} style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.04)" }}>
-                  <td style={{ padding: "12px 20px", fontWeight: 600, color: "var(--text-bright)" }}>
-                    #{j.id}
-                  </td>
-                  <td style={{ padding: "12px 20px", fontFamily: "var(--font-mono)", color: "var(--accent-cyan)", fontSize: 12 }}>
-                    {j.worker_type}
-                  </td>
-                  <td style={{ padding: "12px 20px", color: "var(--text-dim)" }}>
-                    {j.job_type}
-                  </td>
-                  <td style={{ padding: "12px 20px" }}>
-                    <span
-                      style={{
-                        background: j.status === "completed" ? "rgba(16, 185, 129, 0.15)" : "rgba(0, 240, 255, 0.15)",
-                        color: j.status === "completed" ? "#10b981" : "#00f0ff",
-                        padding: "2px 8px",
-                        borderRadius: 6,
-                        fontSize: 11,
-                        fontWeight: 600,
-                      }}
-                    >
-                      {j.status}
-                    </span>
-                  </td>
-                  <td style={{ padding: "12px 20px", color: "var(--text-dim)" }}>
-                    {j.retry_count}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          )}
+        <div
+          id="metrics-tabs-panel-jobs"
+          role="tabpanel"
+          aria-labelledby="metrics-tabs-tab-jobs"
+        >
+          <Card variant="glass" className="metrics-jobs-card">
+            {displayJobs.length === 0 ? (
+              <EmptyState
+                icon={<MetricsIcon size={24} />}
+                title="No jobs in the current queue view"
+                description="Autonomous worker tasks will appear here as cycles queue synthesis and embedding jobs."
+              />
+            ) : (
+              <div className="disc-table-scroll">
+                <table className="disc-table" aria-label="Job queue telemetry">
+                  <thead>
+                    <tr>
+                      <th>Job ID</th>
+                      <th>Worker Type</th>
+                      <th>Job Type</th>
+                      <th>Status</th>
+                      <th>Retries</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {displayJobs.map((j) => (
+                      <tr key={j.id}>
+                        <td className="metrics-job-id">#{j.id}</td>
+                        <td className="metrics-job-worker">{j.worker_type}</td>
+                        <td className="metrics-job-type">{j.job_type}</td>
+                        <td>
+                          <Pill tone={getStatusTone(j.status)}>{j.status}</Pill>
+                        </td>
+                        <td className="metrics-job-retries">{j.retry_count ?? 0}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
         </div>
       )}
     </div>
