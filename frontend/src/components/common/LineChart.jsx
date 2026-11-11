@@ -46,6 +46,13 @@ export function LineChart({
   const areaD = `${pathD} L ${points[points.length - 1].x},${height - padY} L ${points[0].x},${height - padY} Z`
   const summary = data.map((d) => `${d.label}: ${d.value}`).join(", ")
   const lastPoint = points[points.length - 1]
+  const labelStep = points.length <= 6 ? 1 : Math.ceil((points.length - 1) / 5)
+  const shouldShowLabel = (idx) => {
+    if (points.length <= 6) return true
+    if (idx === points.length - 1) return true
+    if (idx % labelStep !== 0) return false
+    return points.length - 1 - idx >= Math.ceil(labelStep / 2)
+  }
 
   return (
     <div className="ui-line-chart">
@@ -97,15 +104,17 @@ export function LineChart({
           <g key={i}>
             <circle cx={p.x} cy={p.y} r="4.5" fill="var(--bg)" stroke={lineColor} strokeWidth="2" />
             <circle cx={p.x} cy={p.y} r="2" fill="var(--text)" />
-            <text
-              x={p.x}
-              y={height - 4}
-              fontSize="10"
-              fill="var(--text-dim)"
-              textAnchor="middle"
-            >
-              {p.label}
-            </text>
+            {shouldShowLabel(i) ? (
+              <text
+                x={p.x}
+                y={height - 4}
+                fontSize="9"
+                fill="var(--text-dim)"
+                textAnchor="middle"
+              >
+                {p.label}
+              </text>
+            ) : null}
           </g>
         ))}
 

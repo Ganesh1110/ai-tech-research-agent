@@ -9,6 +9,7 @@ import {
   ListIcon,
 } from "../components/common/Icons"
 import { fetchKgGraph, kbSearch } from "../services/api"
+import { getSectionKicker } from "../components/layout/navigation"
 import {
   SectionHeader,
   KpiTile,
@@ -189,7 +190,7 @@ export function KnowledgeGraph({
   return (
     <div className="page-stack">
       <SectionHeader
-        kicker="Learn / Memory & Topology"
+        kicker={getSectionKicker("graph", "Memory & Topology")}
         icon={<GraphIcon size={22} color="var(--cyan)" />}
         title="Knowledge Graph & Vector Corpus"
         subtitle="Interactive semantic topology linking active AI inference, vector stores, autonomous collectors, and customer pain radar."

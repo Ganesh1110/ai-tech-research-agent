@@ -1,5 +1,6 @@
 import React, { useState } from "react"
 import { PaperIcon, ExternalLinkIcon, SearchIcon } from "../components/common/Icons"
+import { formatUtcDate } from "../utils/date"
 
 export function ResearchPapers({ rawItems = [] }) {
   const [search, setSearch] = useState("")
@@ -88,7 +89,7 @@ export function ResearchPapers({ rawItems = [] }) {
                   {paper.category || "Research"}
                 </span>
                 <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                  {paper.published_at ? new Date(paper.published_at).toLocaleDateString() : "Recent"}
+                  {formatUtcDate(paper.published_at, "Recent")}
                 </span>
               </div>
 

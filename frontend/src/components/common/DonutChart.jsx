@@ -12,7 +12,8 @@ export function DonutChart({
   size = 148,
 }) {
   const uid = useId().replace(/:/g, "")
-  const total = data.reduce((sum, d) => sum + d.value, 0) || 1
+  const positiveSegments = data.filter((d) => Number(d.value) > 0)
+  const total = positiveSegments.reduce((sum, d) => sum + Number(d.value), 0) || 1
   const radius = 54
   const strokeWidth = 13
   const circumference = 2 * Math.PI * radius
@@ -33,7 +34,7 @@ export function DonutChart({
         >
           <title>{`${centerSubtext}: ${centerText} (${summaryLabel})`}</title>
           <defs>
-            {data.map((item, idx) => (
+            {positiveSegments.map((item, idx) => (
               <linearGradient
                 key={idx}
                 id={`donut-grad-${uid}-${idx}`}
@@ -55,8 +56,8 @@ export function DonutChart({
             stroke="rgba(255, 255, 255, 0.06)"
             strokeWidth={strokeWidth}
           />
-          {data.map((item, idx) => {
-            const fraction = item.value / total
+          {positiveSegments.map((item, idx) => {
+            const fraction = Number(item.value) / total
             const strokeDasharray = `${fraction * circumference} ${circumference}`
             const strokeDashoffset = -accumulatedPercent * circumference
             accumulatedPercent += fraction

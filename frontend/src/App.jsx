@@ -7,6 +7,7 @@ import { BottomTicker } from "./components/layout/BottomTicker"
 
 import { ErrorBoundary } from "./components/common/ErrorBoundary"
 import { Button, Skeleton, useToast } from "./components/common/ui"
+import { parseUtcDate } from "./utils/date"
 
 const Overview = React.lazy(() => import("./pages/Overview").then((m) => ({ default: m.Overview })))
 const Discoveries = React.lazy(() => import("./pages/Discoveries").then((m) => ({ default: m.Discoveries })))
@@ -92,6 +93,7 @@ export default function App() {
   const [telemetryUpdatedAt, setTelemetryUpdatedAt] = useState(null)
   const [initialLoading, setInitialLoading] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [drawerFocusTarget, setDrawerFocusTarget] = useState("nav")
   const drawerTriggerRef = useRef(null)
   const statusRequestInFlight = useRef(false)
   const countdownRefreshInFlight = useRef(false)
@@ -344,18 +346,6 @@ export default function App() {
 
   const runtimeState = getRuntimeChipState(healthData, backendReachable)
 
-  const parseUtcDate = useCallback((raw) => {
-    if (!raw) return null
-    const str = String(raw).trim()
-    const iso =
-      /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(str) &&
-      !/[Z+-]\d{0,4}:?\d{0,2}$/i.test(str)
-        ? `${str.replace(" ", "T")}Z`
-        : str
-    const dt = new Date(iso)
-    return Number.isNaN(dt.getTime()) ? null : dt
-  }, [])
-
   const lastCycleTime = useMemo(() => {
     if (backendReachable === false || (initialLoading && cycles.length === 0)) {
       return "—"
@@ -370,7 +360,7 @@ export default function App() {
       timeZoneName: "short",
     })
     return `${rel} (${clock})`
-  }, [backendReachable, initialLoading, cycles, parseUtcDate])
+  }, [backendReachable, initialLoading, cycles])
 
   // Data sources shared cleanly across Overview hub & BottomTicker:
   // - `discoveries`: GET /api/autonomous/discoveries?limit=50 (SQL table `discovered_items`, latest 50 rows)
@@ -436,16 +426,29 @@ export default function App() {
         healthData={healthData}
         backendReachable={backendReachable}
         drawerOpen={drawerOpen}
-        onToggleDrawer={() => setDrawerOpen((open) => !open)}
+        onToggleDrawer={(mode = "nav") => {
+          setDrawerFocusTarget(mode === "search" ? "search" : "nav")
+          setDrawerOpen((open) => (mode === "search" ? true : !open))
+        }}
         drawerTriggerRef={drawerTriggerRef}
       />
 
       <MobileDrawer
         open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => {
+          setDrawerOpen(false)
+          setDrawerFocusTarget("nav")
+        }}
         currentTab={activeTab}
         onSelectTab={navigateToTab}
         triggerRef={drawerTriggerRef}
+        focusTarget={drawerFocusTarget}
+        searchQuery={globalSearch}
+        onSearchChange={setGlobalSearch}
+        onSearchSubmit={handleGlobalSearch}
+        isSchedulerRunning={schedulerStatus?.running}
+        schedulerKnown={backendReachable === true && schedulerStatus !== null}
+        nextScanCountdown={countdownText}
         healthData={healthData}
         backendReachable={backendReachable}
       />

@@ -3,7 +3,9 @@ import { MetricsIcon, CheckCircleIcon, RefreshIcon, ClockIcon } from "../compone
 import { LineChart } from "../components/common/LineChart"
 import { DonutChart } from "../components/common/DonutChart"
 import { Sparkline } from "../components/common/Sparkline"
-import { StalledQueueBanner, parseUtcDate } from "../components/common/StalledQueueBanner"
+import { StalledQueueBanner } from "../components/common/StalledQueueBanner"
+import { getSectionKicker } from "../components/layout/navigation"
+import { parseUtcDate } from "../utils/date"
 import {
   SectionHeader,
   KpiTile,
@@ -122,10 +124,12 @@ export function ActivityMetrics({
     return err
   }, [])
 
+  const hasPositiveThroughput = throughputSeries.some((d) => d.value > 0)
+
   return (
     <div className="page-stack">
       <SectionHeader
-        kicker="Learn / Telemetry & Latency"
+        kicker={getSectionKicker("metrics", "Telemetry & Latency")}
         icon={<MetricsIcon size={22} color="var(--violet-soft)" />}
         title="Autonomous Activity & Metrics"
         subtitle="Execution cycles, job queue telemetry, latency profiling, and worker performance."
@@ -231,7 +235,7 @@ export function ActivityMetrics({
                   Items collected across the latest {throughputSeries.length} discovery cycles
                 </p>
               </div>
-              {sparklineValues.length >= 2 && (
+              {hasPositiveThroughput && sparklineValues.length >= 2 && (
                 <Sparkline
                   data={sparklineValues}
                   color="var(--cyan)"
@@ -240,7 +244,7 @@ export function ActivityMetrics({
               )}
             </div>
 
-            {throughputSeries.length > 0 ? (
+            {throughputSeries.length > 0 && hasPositiveThroughput ? (
               <>
                 <LineChart
                   data={throughputSeries}
@@ -258,7 +262,14 @@ export function ActivityMetrics({
                 </div>
               </>
             ) : (
-              <p className="metrics-chart-card__empty">No cycles available for throughput trend.</p>
+              <EmptyState
+                title="No items collected in recent cycles"
+                description={
+                  throughputSeries.length > 0
+                    ? `The latest ${throughputSeries.length} recorded cycles collected 0 items.`
+                    : "Throughput will plot here once discovery cycles run."
+                }
+              />
             )}
           </Card>
 
@@ -340,6 +351,7 @@ export function ActivityMetrics({
                   })
                 : "Time unavailable"
               const tone = getStatusTone(c.status)
+
               return (
                 <Card key={c.id} variant="glass" className="metrics-cycle-card">
                   <div className="metrics-cycle-card__left">

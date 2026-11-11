@@ -163,6 +163,18 @@ export function Header({
         </form>
 
         <div className="header-controls">
+          <Button
+            variant="ghost"
+            size="sm"
+            pill
+            className="header-mobile-search-btn"
+            onClick={() => onToggleDrawer?.("search")}
+            aria-label="Open workspace search"
+            title="Search discoveries"
+          >
+            <SearchIcon size={15} />
+          </Button>
+
           <button
             type="button"
             className={`runtime-chip ${runtime.className}`.trim()}
@@ -248,6 +260,7 @@ export function Header({
             variant={currentTab === "settings" ? "primary" : "ghost"}
             size="sm"
             pill
+            className="header-settings-btn"
             onClick={() => onSelectTab?.("settings")}
             aria-label="Open settings"
             aria-current={currentTab === "settings" ? "page" : undefined}

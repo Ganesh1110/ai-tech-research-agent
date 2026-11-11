@@ -1,18 +1,9 @@
 import React from "react"
 import { AlertCircleIcon } from "./Icons"
 import { Button } from "./ui"
+import { parseUtcDate } from "../../utils/date"
 
-export function parseUtcDate(raw) {
-  if (!raw) return null
-  const str = String(raw).trim()
-  const iso =
-    /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(str) &&
-    !/[Z+-]\d{0,4}:?\d{0,2}$/i.test(str)
-      ? `${str.replace(" ", "T")}Z`
-      : str
-  const dt = new Date(iso)
-  return Number.isNaN(dt.getTime()) ? null : dt
-}
+export { parseUtcDate }
 
 /**
  * Detects when the autonomous scheduler is active, but the last 12 discovery

@@ -16,6 +16,7 @@ import {
   SparklesIcon,
 } from "../components/common/Icons"
 import { Pagination } from "../components/common/Pagination"
+import { getSectionKicker } from "../components/layout/navigation"
 import {
   Button,
   Card,
@@ -247,7 +248,7 @@ export default function IdeaVault({ onNavigate }) {
     <div className="page-stack">
       <SectionHeader
         as="h1"
-        kicker="Think / Idea Validation"
+        kicker={getSectionKicker("idea_vault", "Idea Validation")}
         title="Founder Idea Vault"
         subtitle="Capture brainstormed concepts, run rigorous multi-dimensional AI validation, and match ideas with real-world consumer pain points."
         icon={<LightbulbIcon size={20} />}

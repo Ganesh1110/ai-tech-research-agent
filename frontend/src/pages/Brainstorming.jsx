@@ -12,6 +12,7 @@ import {
 } from "../components/common/Icons"
 import { runAgent, runOrchestrate, fetchConfig, fetchWebSourceContent } from "../services/api"
 import { FormattedMessage } from "../components/common/FormattedMessage"
+import { getSectionKicker } from "../components/layout/navigation"
 import {
   SectionHeader,
   Card,
@@ -395,7 +396,7 @@ export function Brainstorming({
   return (
     <div className="brain-shell">
       <SectionHeader
-        kicker="Think / Research Dialogue"
+        kicker={getSectionKicker("brainstorming", "Research Dialogue")}
         icon={<SparklesIcon size={22} color="var(--violet-soft)" />}
         title="Interactive Research Brainstorming"
         subtitle="Real-time technical dialogue powered by live Google & Bing search engines, repository intelligence, and multi-agent reasoning."

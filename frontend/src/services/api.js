@@ -34,8 +34,10 @@ async function handleResponse(res) {
 
     const errorText = await res.text()
     let errorDetail = `Request failed: ${res.status} ${res.statusText}`
+    let isJsonBody = false
     try {
       const json = JSON.parse(errorText)
+      isJsonBody = Boolean(json && typeof json === "object")
       if (json.detail) {
         errorDetail = typeof json.detail === "string" ? json.detail : JSON.stringify(json.detail)
       }
@@ -45,6 +47,11 @@ async function handleResponse(res) {
     const err = new Error(errorDetail)
     err.status = res.status
     err.statusText = res.statusText
+    err.isJsonBody = isJsonBody
+    if (res.status >= 500 && !isJsonBody) {
+      err.isProxyError = true
+      err.isNetworkError = true
+    }
     throw err
   }
   return res.json()

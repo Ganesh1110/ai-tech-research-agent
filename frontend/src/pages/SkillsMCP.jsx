@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react"
 import { PuzzleIcon, ExternalLinkIcon, CheckCircleIcon, StarIcon, TrendingUpIcon, RefreshIcon } from "../components/common/Icons"
 import { getSkillMatrix, updateSkill } from "../services/api"
+import { formatUtcDate } from "../utils/date"
 
 export function SkillsMCP() {
   const [skills, setSkills] = useState([])
@@ -112,7 +113,7 @@ export function SkillsMCP() {
                         <span style={{ fontSize: 14, fontWeight: 700, color: "var(--text-bright)" }}>{s.skill_name}</span>
                         {s.last_assessed_at && (
                           <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                            assessed {new Date(s.last_assessed_at).toLocaleDateString()}
+                            assessed {formatUtcDate(s.last_assessed_at)}
                           </span>
                         )}
                       </div>

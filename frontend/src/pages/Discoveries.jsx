@@ -16,6 +16,8 @@ import {
   XIcon,
 } from "../components/common/Icons"
 import { FeedbackButtons } from "../components/common/FeedbackButtons"
+import { getSectionKicker } from "../components/layout/navigation"
+import { parseUtcDate, formatUtcDate } from "../utils/date"
 import {
   SectionHeader,
   KpiTile,
@@ -210,7 +212,9 @@ export function Discoveries({
     result.sort((a, b) => {
       if (sortBy === "score_desc") return (b.overall_score || 0) - (a.overall_score || 0)
       if (sortBy === "score_asc") return (a.overall_score || 0) - (b.overall_score || 0)
-      if (sortBy === "newest") return new Date(b.first_seen_at || 0) - new Date(a.first_seen_at || 0)
+      if (sortBy === "newest") {
+        return (parseUtcDate(b.first_seen_at)?.getTime() || 0) - (parseUtcDate(a.first_seen_at)?.getTime() || 0)
+      }
       if (sortBy === "title") return a.title.localeCompare(b.title)
       return 0
     })
@@ -299,7 +303,7 @@ export function Discoveries({
   return (
     <div className="page-stack">
       <SectionHeader
-        kicker="Discover / Autonomous Radar"
+        kicker={getSectionKicker("discoveries", "Autonomous Radar")}
         icon={<SparklesIcon size={22} color="var(--violet-soft)" />}
         title="Technology Discoveries"
         subtitle="Autonomous radar indexing breakthroughs across GitHub, ArXiv, Google, Bing & tech ecosystems."
@@ -921,9 +925,7 @@ export function Discoveries({
               <div className="disc-modal__meta-box">
                 <div className="disc-modal__meta-label">Discovered Date</div>
                 <div className="disc-modal__meta-val">
-                  {selectedItem.first_seen_at
-                    ? new Date(selectedItem.first_seen_at).toLocaleDateString()
-                    : "Date unavailable"}
+                  {formatUtcDate(selectedItem.first_seen_at, "Date unavailable")}
                 </div>
               </div>
             </div>

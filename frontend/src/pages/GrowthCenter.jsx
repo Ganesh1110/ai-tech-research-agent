@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react"
 import { TrophyIcon, RefreshIcon } from "../components/common/Icons"
+import { getSectionKicker } from "../components/layout/navigation"
 import {
   getFounderProfile,
   updateFounderProfile,
@@ -114,7 +115,7 @@ export function GrowthCenter({ backendReachable = true, onRetry }) {
   return (
     <div className="page-stack">
       <SectionHeader
-        kicker="Grow / Founder Capabilities"
+        kicker={getSectionKicker("growth_center", "Founder Capabilities")}
         icon={<TrophyIcon size={22} color="var(--warning-text)" />}
         title="Personal Self-Growth & Skill Matrix"
         subtitle="Continuous technical mentorship and founder capability tracking linked to your product builds."
@@ -201,7 +202,11 @@ export function GrowthCenter({ backendReachable = true, onRetry }) {
                 <Card key={category} variant="glass" className="growth-cat-card">
                   <div className="growth-cat-card__head">
                     <h3 className="growth-cat-card__title">{category}</h3>
-                    <Pill tone="neutral">{catSkills.length} competencies</Pill>
+                    <Pill tone="neutral">
+                      {catSkills.length === 1
+                        ? "1 competency"
+                        : `${catSkills.length} competencies`}
+                    </Pill>
                   </div>
 
                   <div className="growth-skill-list">
@@ -289,7 +294,7 @@ export function GrowthCenter({ backendReachable = true, onRetry }) {
                   <input
                     id="growth-profile-name"
                     type="text"
-                    className="studio-input"
+                    className="ui-input"
                     value={profile.name || ""}
                     onChange={(e) => setProfile({ ...profile, name: e.target.value })}
                     placeholder="Founder name"
@@ -300,7 +305,7 @@ export function GrowthCenter({ backendReachable = true, onRetry }) {
                   <input
                     id="growth-profile-title"
                     type="text"
-                    className="studio-input"
+                    className="ui-input"
                     value={profile.title || ""}
                     onChange={(e) => setProfile({ ...profile, title: e.target.value })}
                     placeholder="Role / Title"
@@ -316,7 +321,7 @@ export function GrowthCenter({ backendReachable = true, onRetry }) {
                     type="number"
                     min="1"
                     max="80"
-                    className="studio-input"
+                    className="ui-input"
                     value={profile.weekly_hours ?? 20}
                     onChange={(e) => setProfile({ ...profile, weekly_hours: Number(e.target.value) })}
                   />

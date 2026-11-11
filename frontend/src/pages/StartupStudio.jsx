@@ -16,6 +16,7 @@ import {
 import { Pagination } from "../components/common/Pagination"
 import { FeedbackButtons } from "../components/common/FeedbackButtons"
 import { MvpMilestoneTracker } from "./MvpMilestoneTracker"
+import { getSectionKicker } from "../components/layout/navigation"
 import {
   Button,
   Card,
@@ -243,7 +244,7 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
     <div className="page-stack">
       <SectionHeader
         as="h1"
-        kicker="Build / Opportunity Synthesis"
+        kicker={getSectionKicker("startup_studio", "Opportunity Synthesis")}
         title="Startup Opportunity Intelligence"
         subtitle="Autonomous discovery-to-startup pipeline: turning research breakthroughs into validated business concepts."
         icon={<RocketIcon size={20} />}

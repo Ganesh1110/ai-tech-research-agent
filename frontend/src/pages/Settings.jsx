@@ -8,6 +8,7 @@ import {
   ShieldCheckIcon,
   BrainIcon,
 } from "../components/common/Icons"
+import { getSectionKicker } from "../components/layout/navigation"
 import {
   runAgent,
   runWorkflow,
@@ -206,7 +207,7 @@ export function Settings({
   return (
     <div className="page-stack">
       <SectionHeader
-        kicker="System / Control & Runtime"
+        kicker={getSectionKicker("settings", "Control & Runtime")}
         icon={<SettingsIcon size={22} color="var(--violet-soft)" />}
         title="Agent Platform Settings & Diagnostic Control"
         subtitle="Manage autonomous scheduler cadence, local Ollama endpoints, API authentication, and manual test suites."
@@ -446,7 +447,13 @@ export function Settings({
                               <div>
                                 <div className="settings-provider-card__name-row">
                                   <span className="settings-provider-card__name">Infospica Cloud AI</span>
-                                  <Pill tone="cyan">OpenAI API (v1)</Pill>
+                                  <Pill tone="cyan">
+                                    {profile?.protocol === "ollama"
+                                      ? "Ollama API"
+                                      : profile?.protocol === "openai"
+                                      ? "OpenAI API (v1)"
+                                      : "Hosted API"}
+                                  </Pill>
                                 </div>
                                 <div className="settings-provider-card__url">
                                   {profile?.base_url || "https://chatbot.infospica.in"}
@@ -459,7 +466,9 @@ export function Settings({
                             </div>
 
                             <p className="settings-provider-card__desc">
-                              Hosted remote AI with OpenAI-compatible API and high-throughput inference models preloaded.
+                              {profile?.protocol === "ollama"
+                                ? "Hosted remote AI endpoint using Ollama-compatible API with high-throughput inference models."
+                                : "Hosted remote AI endpoint (OpenAI v1 or Ollama protocol) with high-throughput inference models."}
                             </p>
 
                             <div className="settings-field-group">

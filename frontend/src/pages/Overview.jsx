@@ -22,6 +22,7 @@ import { FounderOsNodeHub } from "../components/overview/FounderOsNodeHub"
 import { DonutChart } from "../components/common/DonutChart"
 import { Sparkline } from "../components/common/Sparkline"
 import { StalledQueueBanner } from "../components/common/StalledQueueBanner"
+import { formatUtcDateTime } from "../utils/date"
 import {
   fetchIdeas,
   fetchProblems,
@@ -374,7 +375,7 @@ export function Overview({
                       <Pill tone={statusToneForJob(item.status)}>{item.status}</Pill>
                     </div>
                     <div className="activity-row__time">
-                      {item.time ? new Date(item.time).toLocaleString() : "Time unavailable"}
+                      {formatUtcDateTime(item.time, "Time unavailable")}
                     </div>
                   </div>
                 </div>
@@ -550,7 +551,7 @@ export function Overview({
             </div>
             <p className="panel-subcopy">
               {cycles[0]?.started_at
-                ? `Last cycle: ${new Date(cycles[0].started_at).toLocaleString()} · ${(cycles[0].duration_seconds || 0).toFixed(0)}s`
+                ? `Last cycle: ${formatUtcDateTime(cycles[0].started_at)} · ${(cycles[0].duration_seconds || 0).toFixed(0)}s`
                 : "No discovery cycle recorded yet."}
             </p>
           </div>
@@ -560,7 +561,7 @@ export function Overview({
               <div>
                 <div className="cycle-sparkline-label">Items collected per cycle</div>
                 <div className="style-guide-meta">
-                  Recent {cycleItemsSeries.length} cycles · Queue: {pendingCount} pending
+                  Recent {cycleItemsSeries.length} cycles · Queue: {pendingCountLabel} pending
                 </div>
               </div>
               <Sparkline
@@ -572,7 +573,7 @@ export function Overview({
               />
             </div>
           ) : (
-            <p className="panel-subcopy">Queue depth: {pendingCount} pending</p>
+            <p className="panel-subcopy">Queue depth: {pendingCountLabel} pending</p>
           )}
         </Card>
       </div>

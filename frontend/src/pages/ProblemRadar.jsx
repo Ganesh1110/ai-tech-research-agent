@@ -15,6 +15,7 @@ import {
   CheckCircleIcon,
 } from "../components/common/Icons"
 import { Pagination } from "../components/common/Pagination"
+import { getSectionKicker } from "../components/layout/navigation"
 import {
   Button,
   Card,
@@ -244,7 +245,7 @@ export default function ProblemRadar({ onNavigate }) {
     <div className="page-stack">
       <SectionHeader
         as="h1"
-        kicker="Discover / Pain Signals"
+        kicker={getSectionKicker("problem_radar", "Pain Signals")}
         title="Global Problem & Pain-Point Radar"
         subtitle="Autonomous discovery scanning Reddit, Hacker News, and public developer channels for friction, complaints, and unmet needs."
         icon={<RadarIcon size={20} />}

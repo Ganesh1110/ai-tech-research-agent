@@ -94,3 +94,16 @@ export function getActiveSectionId(currentTab) {
   }
   return "overview"
 }
+
+export function getSectionKicker(currentTab, detail = "") {
+  for (const section of NAV_SECTIONS) {
+    if (section.tabId === currentTab) {
+      return detail ? `${section.label} / ${detail}` : section.label
+    }
+    const item = section.items?.find((entry) => entry.id === currentTab)
+    if (item) {
+      return `${section.label} / ${detail || item.label}`
+    }
+  }
+  return detail || "Workspace"
+}

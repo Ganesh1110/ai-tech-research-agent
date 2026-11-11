@@ -15,6 +15,8 @@ import {
   createProductBlueprint,
 } from "../services/api"
 import { ReportExportButtons, blueprintMarkdown } from "../components/common/ReportExportButtons"
+import { getSectionKicker } from "../components/layout/navigation"
+import { formatUtcDate } from "../utils/date"
 import {
   Button,
   Card,
@@ -447,7 +449,7 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
     <div className="page-stack">
       <SectionHeader
         as="h1"
-        kicker="Build / Product Architecture"
+        kicker={getSectionKicker("product_lab", "Product Architecture")}
         title="AI Product Architect & Builder"
         subtitle="Transforming validated startup opportunities into technical blueprints, system architectures, and MVP epics."
         icon={<BlueprintIcon size={20} />}
@@ -561,7 +563,7 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
                         {bpStatus}
                       </Pill>
                       <span className="lab-blueprint-item__date">
-                        {bp.created_at ? new Date(bp.created_at).toLocaleDateString() : ""}
+                        {formatUtcDate(bp.created_at)}
                       </span>
                     </div>
                     <h2 className="lab-blueprint-item__title">{bp.name}</h2>

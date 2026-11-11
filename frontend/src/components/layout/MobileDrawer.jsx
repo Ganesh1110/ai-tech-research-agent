@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react"
 import { ALL_NAV_ITEMS, NAV_SECTIONS } from "./navigation"
-import { BrainIcon, XIcon } from "../common/Icons"
+import { BrainIcon, ClockIcon, SearchIcon, XIcon } from "../common/Icons"
 import { Button, StatusDot } from "../common/ui"
 import { getRuntimeChipState } from "./Header"
 
@@ -21,10 +21,18 @@ export function MobileDrawer({
   currentTab,
   onSelectTab,
   triggerRef,
+  focusTarget = "nav",
+  searchQuery = "",
+  onSearchChange,
+  onSearchSubmit,
+  isSchedulerRunning = false,
+  schedulerKnown = false,
+  nextScanCountdown = "",
   healthData,
   backendReachable,
 }) {
   const drawerRef = useRef(null)
+  const searchInputRef = useRef(null)
   const previousFocusRef = useRef(null)
 
   useEffect(() => {
@@ -32,6 +40,10 @@ export function MobileDrawer({
     previousFocusRef.current = triggerRef?.current || document.activeElement
 
     const frame = requestAnimationFrame(() => {
+      if (focusTarget === "search" && searchInputRef.current) {
+        searchInputRef.current.focus()
+        return
+      }
       const focusables = getFocusableElements(drawerRef.current)
       const current = focusables.find((el) => el.getAttribute("aria-current") === "page")
       ;(current || focusables[0] || drawerRef.current)?.focus()
@@ -70,7 +82,7 @@ export function MobileDrawer({
         requestAnimationFrame(() => target.focus())
       }
     }
-  }, [open, onClose, triggerRef])
+  }, [open, focusTarget, onClose, triggerRef])
 
   if (!open) return null
 
@@ -105,6 +117,30 @@ export function MobileDrawer({
         </div>
 
         <div className="mobile-drawer__body">
+          <form
+            className="mobile-drawer__search"
+            role="search"
+            aria-label="Search discoveries"
+            onSubmit={(event) => {
+              event.preventDefault()
+              onSearchSubmit?.(searchQuery)
+              onClose?.()
+            }}
+          >
+            <SearchIcon size={15} color="var(--text-faint)" aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              className="ui-input"
+              aria-label="Search discoveries"
+              value={searchQuery}
+              onChange={(e) => onSearchChange?.(e.target.value)}
+              placeholder="Search discoveries…"
+            />
+            <Button type="submit" variant="secondary" size="sm">
+              Go
+            </Button>
+          </form>
           {NAV_SECTIONS.map((section) => {
             const entries = section.items
               ? section.items
@@ -137,12 +173,20 @@ export function MobileDrawer({
         </div>
 
         <div className="mobile-drawer__foot">
-          <StatusDot
-            status={runtime.dotStatus}
-            pulse={runtime.pulse}
-            label={runtime.label}
-          />
-          <span className="style-guide-meta">{runtime.detail}</span>
+          <div className="mobile-drawer__foot-row">
+            <StatusDot
+              status={runtime.dotStatus}
+              pulse={runtime.pulse}
+              label={runtime.label}
+            />
+            <span className="style-guide-meta">{runtime.detail}</span>
+          </div>
+          {schedulerKnown && backendReachable !== false && isSchedulerRunning && (
+            <div className="mobile-drawer__scheduler">
+              <ClockIcon size={13} color="var(--cyan)" aria-hidden="true" />
+              <span>Next cycle in {nextScanCountdown}</span>
+            </div>
+          )}
         </div>
       </div>
     </div>
