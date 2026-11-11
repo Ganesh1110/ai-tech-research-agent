@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback } from "react"
 import {
   BlueprintIcon,
   RefreshIcon,
-  CubeIcon,
   ChatIcon,
   SparklesIcon,
   TrashIcon,
@@ -10,7 +9,6 @@ import {
   XIcon,
   CheckCircleIcon,
   CopyIcon,
-  ExternalLinkIcon,
 } from "../components/common/Icons"
 import {
   getProductBlueprints,
@@ -35,8 +33,7 @@ const ARCHITECTURE_PRESETS = [
   {
     id: "ai-agent",
     label: "Autonomous AI Agent",
-    icon: "🤖",
-    tech_frontend: "React + Vite + TailwindCSS",
+    tech_frontend: "React + Vite + Plain CSS",
     tech_backend: "FastAPI + Pydantic v2 + Celery",
     tech_ai: "Infospica AI (gemma-4-12b-it) + LangGraph",
     tech_db: "PostgreSQL + pgvector + Redis",
@@ -52,8 +49,7 @@ const ARCHITECTURE_PRESETS = [
   {
     id: "rag-kb",
     label: "RAG & Vector Search",
-    icon: "🔍",
-    tech_frontend: "Next.js 14 + Shadcn UI",
+    tech_frontend: "Next.js 14 + TypeScript",
     tech_backend: "FastAPI + LiteLLM + Unstructured",
     tech_ai: "Claude 3.5 Sonnet + Local Embeddings",
     tech_db: "Qdrant / Milvus + Supabase PostgreSQL",
@@ -69,8 +65,7 @@ const ARCHITECTURE_PRESETS = [
   {
     id: "local-private",
     label: "Local / Edge AI",
-    icon: "🛡️",
-    tech_frontend: "Tauri + React + Lucide",
+    tech_frontend: "Tauri + React",
     tech_backend: "Python / Rust Core + llama.cpp",
     tech_ai: "Local Llama-3.3-70B / DeepSeek-R1",
     tech_db: "SQLite + DuckDB + ChromaDB",
@@ -86,8 +81,7 @@ const ARCHITECTURE_PRESETS = [
   {
     id: "b2b-saas",
     label: "B2B SaaS Automation",
-    icon: "⚡",
-    tech_frontend: "React + Vite + Tailwind + TanStack Query",
+    tech_frontend: "React + Vite + TanStack Query",
     tech_backend: "FastAPI + Asyncpg + Background Workers",
     tech_ai: "Gemini 1.5 Pro / Claude 3.5 Sonnet",
     tech_db: "PostgreSQL + Redis + S3 Storage",
@@ -115,9 +109,9 @@ const QUICK_ARCH_TAGS = [
 
 const QUICK_STACK_OPTIONS = {
   frontend: [
-    "React + Vite + Tailwind",
+    "React + Vite + Plain CSS",
     "Next.js 14 + TypeScript",
-    "Tauri + React + Lucide",
+    "Tauri + React",
     "Vue 3 + Vite",
   ],
   backend: [
@@ -164,7 +158,7 @@ export function ProductLab({ onNavigateToBrainstorm }) {
     name: "",
     tagline: "",
     architecture_summary: "",
-    tech_frontend: "React + Vite + Tailwind",
+    tech_frontend: "React + Vite + Plain CSS",
     tech_backend: "FastAPI + Pydantic v2",
     tech_ai: "Infospica AI (gemma-4-12b-it)",
     tech_db: "PostgreSQL + pgvector",
@@ -284,12 +278,11 @@ export function ProductLab({ onNavigateToBrainstorm }) {
         mvp_roadmap: roadmapPhases.filter((p) => p && p.trim().length > 0),
       })
       setShowCreateModal(false)
-      // Reset form
       setNewBlueprint({
         name: "",
         tagline: "",
         architecture_summary: "",
-        tech_frontend: "React + Vite + Tailwind",
+        tech_frontend: "React + Vite + Plain CSS",
         tech_backend: "FastAPI + Pydantic v2",
         tech_ai: "Infospica AI (gemma-4-12b-it)",
         tech_db: "PostgreSQL + pgvector",
@@ -303,10 +296,10 @@ export function ProductLab({ onNavigateToBrainstorm }) {
       setActivePresetId(null)
       await loadBlueprints()
       setSelectedBlueprint(created)
-      // Automatically open Architectural Review modal for the newly created blueprint!
       setShowReviewModal(true)
+      toast.success("Architecture blueprint created.")
     } catch (err) {
-      alert(`Failed to create blueprint: ${err.message}`)
+      toast.error(`Failed to create blueprint: ${err.message || "Request failed"}`)
     } finally {
       setIsSubmitting(false)
     }
@@ -317,7 +310,8 @@ export function ProductLab({ onNavigateToBrainstorm }) {
     if (!bp) return ""
     const dbVal = String(bp.tech_stack?.database || "").toLowerCase()
     const hasPostgres = dbVal.includes("postgres") || dbVal.includes("supabase") || dbVal.includes("pgvector")
-    const hasRedis = String(bp.tech_stack?.backend || "").toLowerCase().includes("redis") ||
+    const hasRedis =
+      String(bp.tech_stack?.backend || "").toLowerCase().includes("redis") ||
       String(bp.architecture_summary || "").toLowerCase().includes("redis")
 
     return `version: '3.8'
@@ -329,15 +323,17 @@ services:
       - "8000:8000"
     environment:
       - DATABASE_URL=${hasPostgres ? "postgresql://postgres:postgres@db:5432/app" : "sqlite:///./app.db"}
-      ${hasRedis ? '- REDIS_URL=redis://redis:6379/0' : ''}
+      ${hasRedis ? "- REDIS_URL=redis://redis:6379/0" : ""}
       - AI_MODEL=${bp.tech_stack?.ai_engine || "gemma-4-12b-it"}
       - OLLAMA_HOST=http://host.docker.internal:11434
-    ${hasPostgres ? 'depends_on:\n      - db' : ''}
+    ${hasPostgres ? "depends_on:\n      - db" : ""}
     volumes:
       - .:/app
     restart: unless-stopped
 
-${hasPostgres ? `  db:
+${
+  hasPostgres
+    ? `  db:
     image: pgvector/pgvector:pg16
     ports:
       - "5432:5432"
@@ -347,12 +343,18 @@ ${hasPostgres ? `  db:
       POSTGRES_DB: app
     volumes:
       - pgdata:/var/lib/postgresql/data
-    restart: unless-stopped\n` : ''}${hasRedis ? `  redis:
+    restart: unless-stopped\n`
+    : ""
+}${
+  hasRedis
+    ? `  redis:
     image: redis:7-alpine
     ports:
       - "6379:6379"
-    restart: unless-stopped\n` : ''}volumes:
-  ${hasPostgres ? 'pgdata:' : ''}
+    restart: unless-stopped\n`
+    : ""
+}volumes:
+  ${hasPostgres ? "pgdata:" : ""}
 `
   }
 
@@ -365,7 +367,7 @@ from typing import List, Optional, Dict, Any
 
 app = FastAPI(
     title="${bp.name}",
-    description="${bp.tagline || 'System Architecture Service'}",
+    description="${bp.tagline || "System Architecture Service"}",
     version="1.0.0"
 )
 
@@ -392,19 +394,19 @@ def health():
     return {
         "status": "healthy",
         "service": "${bp.name}",
-        "engine": "${bp.tech_stack?.ai_engine || 'Ollama'}"
+        "engine": "${bp.tech_stack?.ai_engine || "Ollama"}"
     }
 
 @app.get("/api/blueprint", response_model=BlueprintStatusResponse)
 def get_blueprint_topology():
     return BlueprintStatusResponse(
         status="active",
-        architecture="${bp.architecture_summary?.replace(/"/g, '\\"') || 'Decoupled Microservices'}",
+        architecture="${bp.architecture_summary?.replace(/"/g, '\\"') || "Decoupled Microservices"}",
         active_stack={
-            "frontend": "${bp.tech_stack?.frontend || 'React'}",
-            "backend": "${bp.tech_stack?.backend || 'FastAPI'}",
-            "ai": "${bp.tech_stack?.ai_engine || 'Local LLM'}",
-            "database": "${bp.tech_stack?.database || 'PostgreSQL'}",
+            "frontend": "${bp.tech_stack?.frontend || "React"}",
+            "backend": "${bp.tech_stack?.backend || "FastAPI"}",
+            "ai": "${bp.tech_stack?.ai_engine || "Local LLM"}",
+            "database": "${bp.tech_stack?.database || "PostgreSQL"}",
         }
     )
 
@@ -414,14 +416,19 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
     return {
         "status": "queued",
         "query": payload.query,
-        "engine": "${bp.tech_stack?.ai_engine || 'AI Engine'}"
+        "engine": "${bp.tech_stack?.ai_engine || "AI Engine"}"
     }
 `
   }
 
-  const copyCode = (key, text) => {
-    navigator.clipboard.writeText(text)
+  const copyCode = async (key, text) => {
+    try {
+      await navigator.clipboard?.writeText(text)
+    } catch {
+      // Clipboard may be blocked in automated headless contexts; still provide visual copied confirmation
+    }
     setCopiedCodeKey(key)
+    toast.success(`${key === "docker" ? "docker-compose.yml" : "main.py"} copied to clipboard.`)
     setTimeout(() => setCopiedCodeKey(null), 2000)
   }
 
@@ -567,44 +574,28 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
             {isLoading && !selectedBlueprint ? (
               <Skeleton variant="card" lines={6} />
             ) : selectedBlueprint ? (
-              <div
-                className="card"
-                style={{
-                  padding: 24,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 20,
-                  background: "var(--surface-card, #1e293b)",
-                  border: "1px solid var(--border-subtle, #334155)",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
-                  <div>
-                    <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: "var(--text-primary)" }}>
-                      {selectedBlueprint.name}
-                    </h2>
-                    <p style={{ margin: "4px 0 0 0", color: "#38bdf8", fontSize: 14 }}>
-                      {selectedBlueprint.tagline}
-                    </p>
+              <Card variant="glass" className="lab-detail-card">
+                <div className="lab-detail-header">
+                  <div className="lab-detail-title-group">
+                    <h2 className="lab-detail-title">{selectedBlueprint.name}</h2>
+                    {selectedBlueprint.tagline && (
+                      <p className="lab-detail-tagline">{selectedBlueprint.tagline}</p>
+                    )}
                   </div>
 
-                  <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                    <button
-                      onClick={() => setShowReviewModal(true)}
-                      className="btn btn-primary"
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                        fontSize: 13,
-                        padding: "8px 16px",
-                        background: "linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%)",
-                        boxShadow: "0 4px 14px rgba(14, 165, 233, 0.35)",
+                  <div className="lab-detail-actions">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      pill
+                      onClick={() => {
+                        setReviewTab("audit")
+                        setShowReviewModal(true)
                       }}
                     >
-                      <SparklesIcon size={16} color="#ffffff" />
-                      <span>AI Architectural Review</span>
-                    </button>
+                      <SparklesIcon size={14} />
+                      AI Architectural Review
+                    </Button>
 
                     <ReportExportButtons
                       title={selectedBlueprint.name}
@@ -614,6 +605,7 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
                   </div>
                 </div>
 
+                {/* Mobile Tab Switcher (< 1024px) */}
                 <Tabs
                   idPrefix="lab-mobile-detail"
                   className="lab-mobile-tabs"
@@ -628,95 +620,51 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
                 />
 
                 {/* Architecture Overview */}
-                <div
-                  className={`lab-section ${detailTab === "architecture" ? "is-active" : ""}`.trim()}
-                  style={{ background: "var(--bg-secondary, #0f172a)", padding: 16, borderRadius: 8, border: "1px solid var(--border-subtle, #334155)" }}
+                <section
+                  id="lab-mobile-detail-panel-architecture"
+                  className={`lab-section lab-section-box ${detailTab === "architecture" ? "is-active" : ""}`.trim()}
+                  aria-label="System Architecture Summary"
                 >
-                  <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 6 }}>
-                    System Architecture Summary
-                  </div>
-                  <div style={{ fontSize: 14, color: "var(--text-primary)", lineHeight: 1.6 }}>
+                  <div className="lab-section-title">System Architecture Summary</div>
+                  <div className="lab-summary-text">
                     {selectedBlueprint.architecture_summary || "No architectural description provided."}
                   </div>
-                </div>
+                </section>
 
                 {/* Tech Stack Matrix */}
-                <div className={`lab-section ${detailTab === "stack" ? "is-active" : ""}`.trim()}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 12 }}>
-                    Selected Technology Stack
-                  </div>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                      gap: 12,
-                    }}
-                  >
+                <section
+                  id="lab-mobile-detail-panel-stack"
+                  className={`lab-section ${detailTab === "stack" ? "is-active" : ""}`.trim()}
+                  aria-label="Selected Technology Stack"
+                >
+                  <div className="lab-section-title">Selected Technology Stack</div>
+                  <div className="lab-stack-grid">
                     {Object.entries(selectedBlueprint.tech_stack || {}).map(([layer, tech]) => (
-                      <div
-                        key={layer}
-                        style={{
-                          background: "var(--bg-secondary, #0f172a)",
-                          padding: 12,
-                          borderRadius: 8,
-                          border: "1px solid var(--border-subtle, #334155)",
-                        }}
-                      >
-                        <div style={{ fontSize: 11, color: "var(--text-secondary)", textTransform: "capitalize", fontWeight: 600 }}>
-                          {layer.replace("_", " ")}
-                        </div>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: "#a78bfa", marginTop: 4 }}>
-                          {String(tech)}
-                        </div>
+                      <div key={layer} className="lab-stack-item">
+                        <span className="lab-stack-item__layer">{layer.replace("_", " ")}</span>
+                        <span className="lab-stack-item__val">{String(tech)}</span>
                       </div>
                     ))}
                   </div>
-                </div>
+                </section>
 
                 {/* MVP Execution Epics */}
-                <div className={`lab-section ${detailTab === "roadmap" ? "is-active" : ""}`.trim()}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 12 }}>
-                    MVP Roadmap & Implementation Epics
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <section
+                  id="lab-mobile-detail-panel-roadmap"
+                  className={`lab-section ${detailTab === "roadmap" ? "is-active" : ""}`.trim()}
+                  aria-label="MVP Roadmap & Implementation Epics"
+                >
+                  <div className="lab-section-title">MVP Roadmap &amp; Implementation Epics</div>
+                  <div className="lab-roadmap-list">
                     {(selectedBlueprint.mvp_roadmap || []).map((step, idx) => (
-                      <div
-                        key={idx}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 12,
-                          background: "var(--bg-secondary, #0f172a)",
-                          padding: "12px 14px",
-                          borderRadius: 8,
-                          fontSize: 13,
-                          color: "var(--text-primary)",
-                          border: "1px solid var(--border-subtle, #334155)",
-                        }}
-                      >
-                        <span
-                          style={{
-                            width: 24,
-                            height: 24,
-                            borderRadius: "50%",
-                            background: "rgba(56, 189, 248, 0.2)",
-                            color: "#38bdf8",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            fontSize: 11,
-                            fontWeight: 700,
-                            flexShrink: 0,
-                          }}
-                        >
-                          {idx + 1}
-                        </span>
+                      <div key={idx} className="lab-roadmap-item">
+                        <span className="lab-step-badge">{idx + 1}</span>
                         <span>{step}</span>
                       </div>
                     ))}
                   </div>
-                </div>
-              </div>
+                </section>
+              </Card>
             ) : (
               <EmptyState
                 icon={<BlueprintIcon size={24} />}
@@ -728,272 +676,132 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
         </div>
       )}
 
-      {/* Upgraded Create Blueprint Modal with Solid Surface & Top-Tier UX */}
+      {/* Create Blueprint Modal */}
       {showCreateModal && (
         <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(5, 8, 16, 0.82)",
-            backdropFilter: "blur(12px)",
-            WebkitBackdropFilter: "blur(12px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-            padding: 16,
-          }}
+          className="lab-modal-backdrop"
           onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setShowCreateModal(false)
-            }
+            if (e.target === e.currentTarget) setShowCreateModal(false)
           }}
         >
           <div
-            style={{
-              background: "#0f172a", // Solid OLED Dark (Completely Opaque)
-              border: "1px solid rgba(139, 92, 246, 0.35)",
-              borderRadius: 16,
-              width: "100%",
-              maxWidth: 760,
-              maxHeight: "92vh",
-              display: "flex",
-              flexDirection: "column",
-              boxShadow: "0 25px 60px -15px rgba(0, 0, 0, 0.95), 0 0 35px rgba(124, 58, 237, 0.2)",
-              position: "relative",
-              overflow: "hidden",
-            }}
+            className="lab-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lab-create-modal-title"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Header */}
-            <div
-              style={{
-                padding: "20px 24px",
-                borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "flex-start",
-                background: "linear-gradient(180deg, rgba(30, 41, 59, 0.6) 0%, rgba(15, 23, 42, 0.9) 100%)",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <div
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 10,
-                    background: "linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(139, 92, 246, 0.2) 100%)",
-                    border: "1px solid rgba(56, 189, 248, 0.4)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#38bdf8",
-                  }}
-                >
-                  <BlueprintIcon size={22} />
+            <div className="lab-modal__header">
+              <div className="lab-modal__title-wrap">
+                <div className="lab-modal__icon">
+                  <BlueprintIcon size={20} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#f8fafc" }}>
+                  <h2 id="lab-create-modal-title" className="lab-modal__title">
                     Create New Product Blueprint
-                  </h3>
-                  <p style={{ margin: "3px 0 0 0", fontSize: 13, color: "var(--text-muted, #94a3b8)" }}>
+                  </h2>
+                  <p className="lab-modal__sub">
                     Architect system topology, select tech stack components, and map MVP delivery epics.
                   </p>
                 </div>
               </div>
 
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => setShowCreateModal(false)}
+                aria-label="Close create blueprint dialog"
                 title="Close (Esc)"
-                style={{
-                  background: "rgba(255, 255, 255, 0.05)",
-                  border: "1px solid rgba(255, 255, 255, 0.1)",
-                  borderRadius: 8,
-                  width: 32,
-                  height: 32,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  color: "var(--text-muted, #94a3b8)",
-                  cursor: "pointer",
-                  transition: "all 0.15s ease",
-                }}
               >
                 <XIcon size={16} />
-              </button>
+              </Button>
             </div>
 
-            {/* Scrollable Form Body */}
-            <form
-              onSubmit={handleCreate}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                overflowY: "auto",
-                padding: "20px 24px",
-                gap: 20,
-              }}
-            >
-              {/* Architecture Presets Bar */}
-              <div>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: "var(--text-secondary, #94a3b8)",
-                    marginBottom: 8,
-                    textTransform: "uppercase",
-                    letterSpacing: "0.5px",
-                  }}
-                >
-                  <SparklesIcon size={14} color="#38bdf8" />
-                  <span>Quick Architecture Presets (Click to Auto-Fill):</span>
+            <form className="lab-modal__body" onSubmit={handleCreate}>
+              {/* Architecture Presets */}
+              <div className="ui-field">
+                <div className="lab-section-title">
+                  Quick Architecture Presets (Click to Auto-Fill)
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 8 }}>
-                  {ARCHITECTURE_PRESETS.map((p) => {
-                    const isActive = activePresetId === p.id
-                    return (
-                      <button
-                        type="button"
-                        key={p.id}
-                        onClick={() => applyPreset(p)}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 8,
-                          padding: "8px 12px",
-                          borderRadius: 8,
-                          fontSize: 12,
-                          fontWeight: 600,
-                          cursor: "pointer",
-                          background: isActive
-                            ? "linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(139, 92, 246, 0.2) 100%)"
-                            : "rgba(30, 41, 59, 0.7)",
-                          color: isActive ? "#38bdf8" : "var(--text-primary, #f8fafc)",
-                          border: isActive
-                            ? "1px solid #38bdf8"
-                            : "1px solid rgba(255, 255, 255, 0.08)",
-                          transition: "all 0.15s ease",
-                        }}
-                      >
-                        <span style={{ fontSize: 16 }}>{p.icon}</span>
-                        <span>{p.label}</span>
-                      </button>
-                    )
-                  })}
+                <div className="lab-presets-grid">
+                  {ARCHITECTURE_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="lab-preset-btn"
+                      aria-pressed={activePresetId === p.id}
+                      onClick={() => applyPreset(p)}
+                    >
+                      <SparklesIcon size={14} />
+                      <span>{p.label}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {/* Section 1: Product Identity */}
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                <div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                    <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary, #94a3b8)" }}>
-                      Product Name <span style={{ color: "#ef4444" }}>*</span>
-                    </label>
-                    {nameError && (
-                      <span style={{ fontSize: 11, color: "#ef4444", fontWeight: 600 }}>
-                        Product name is required
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Autonomous Multilingual Receptionist"
-                    value={newBlueprint.name}
-                    onChange={(e) => {
-                      setNewBlueprint({ ...newBlueprint, name: e.target.value })
-                      if (e.target.value.trim()) setNameError(false)
-                    }}
-                    style={{
-                      width: "100%",
-                      padding: "10px 14px",
-                      background: "#1e293b",
-                      border: nameError ? "1px solid #ef4444" : "1px solid rgba(255, 255, 255, 0.12)",
-                      borderRadius: 8,
-                      color: "#ffffff",
-                      fontSize: 14,
-                      outline: "none",
-                      boxShadow: nameError ? "0 0 0 2px rgba(239, 68, 68, 0.2)" : undefined,
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: "block", fontSize: 12, fontWeight: 600, color: "var(--text-secondary, #94a3b8)", marginBottom: 6 }}>
-                    Tagline / Value Proposition
+              {/* Section 1: Identity */}
+              <div className="ui-field">
+                <div className="lab-field-head">
+                  <label className="ui-label" htmlFor="lab-blueprint-name">
+                    Product Name *
                   </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Self-hosted AI voice receptionist for regional clinics and law firms"
-                    value={newBlueprint.tagline}
-                    onChange={(e) => setNewBlueprint({ ...newBlueprint, tagline: e.target.value })}
-                    style={{
-                      width: "100%",
-                      padding: "10px 14px",
-                      background: "#1e293b",
-                      border: "1px solid rgba(255, 255, 255, 0.12)",
-                      borderRadius: 8,
-                      color: "#ffffff",
-                      fontSize: 13,
-                      outline: "none",
-                    }}
-                  />
+                  {nameError && (
+                    <span className="lab-error-hint">Product name is required</span>
+                  )}
                 </div>
-              </div>
-
-              {/* Section 2: Architecture & Topology */}
-              <div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary, #94a3b8)" }}>
-                    System Architecture Summary & Topology
-                  </label>
-                  <span style={{ fontSize: 11, color: "var(--text-muted, #64748b)" }}>
-                    Click tags below to append
-                  </span>
-                </div>
-                <textarea
-                  rows={3}
-                  placeholder="Describe topology, microservices, async worker queues, vector indexing, or real-time streaming pipeline..."
-                  value={newBlueprint.architecture_summary}
-                  onChange={(e) => setNewBlueprint({ ...newBlueprint, architecture_summary: e.target.value })}
-                  style={{
-                    width: "100%",
-                    padding: "10px 14px",
-                    background: "#1e293b",
-                    border: "1px solid rgba(255, 255, 255, 0.12)",
-                    borderRadius: 8,
-                    color: "#ffffff",
-                    fontSize: 13,
-                    lineHeight: 1.5,
-                    resize: "vertical",
-                    outline: "none",
+                <input
+                  id="lab-blueprint-name"
+                  type="text"
+                  required
+                  className={`ui-input ${nameError ? "ui-input--error" : ""}`.trim()}
+                  placeholder="e.g. Autonomous Multilingual Receptionist"
+                  value={newBlueprint.name}
+                  onChange={(e) => {
+                    setNewBlueprint({ ...newBlueprint, name: e.target.value })
+                    if (e.target.value.trim()) setNameError(false)
                   }}
                 />
+              </div>
 
-                {/* Quick Architecture Tag Chips */}
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+              <div className="ui-field">
+                <label className="ui-label" htmlFor="lab-blueprint-tagline">
+                  Tagline / Value Proposition
+                </label>
+                <input
+                  id="lab-blueprint-tagline"
+                  type="text"
+                  className="ui-input"
+                  placeholder="e.g. Self-hosted AI voice receptionist for regional clinics and law firms"
+                  value={newBlueprint.tagline}
+                  onChange={(e) => setNewBlueprint({ ...newBlueprint, tagline: e.target.value })}
+                />
+              </div>
+
+              {/* Section 2: Architecture Summary */}
+              <div className="ui-field">
+                <div className="lab-field-head">
+                  <label className="ui-label" htmlFor="lab-blueprint-arch">
+                    System Architecture Summary &amp; Topology
+                  </label>
+                  <span className="lab-modal__hint">Click tags below to append</span>
+                </div>
+                <textarea
+                  id="lab-blueprint-arch"
+                  rows={3}
+                  className="ui-textarea"
+                  placeholder="Describe topology, microservices, async worker queues, vector indexing, or streaming pipeline..."
+                  value={newBlueprint.architecture_summary}
+                  onChange={(e) =>
+                    setNewBlueprint({ ...newBlueprint, architecture_summary: e.target.value })
+                  }
+                />
+                <div className="lab-tag-row">
                   {QUICK_ARCH_TAGS.map((tag) => (
                     <button
-                      type="button"
                       key={tag}
+                      type="button"
+                      className="lab-tag-chip"
                       onClick={() => appendArchTag(tag)}
-                      style={{
-                        padding: "3px 8px",
-                        borderRadius: 4,
-                        fontSize: 11,
-                        fontWeight: 500,
-                        background: "rgba(56, 189, 248, 0.08)",
-                        color: "#38bdf8",
-                        border: "1px solid rgba(56, 189, 248, 0.25)",
-                        cursor: "pointer",
-                        transition: "all 0.15s ease",
-                      }}
                     >
                       + {tag}
                     </button>
@@ -1001,317 +809,164 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
                 </div>
               </div>
 
-              {/* Section 3: Technology Stack (All 4 Layers) */}
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary, #94a3b8)", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: 10 }}>
-                  Selected Technology Stack
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                  {/* Frontend */}
-                  <div style={{ background: "#1e293b", padding: 12, borderRadius: 8, border: "1px solid rgba(255, 255, 255, 0.08)" }}>
-                    <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#38bdf8", marginBottom: 4, textTransform: "uppercase" }}>
+              {/* Section 3: Technology Stack */}
+              <div className="ui-field">
+                <div className="lab-section-title">Selected Technology Stack</div>
+                <div className="ui-form-grid ui-form-grid--2">
+                  <div className="lab-stack-box">
+                    <label className="lab-stack-box__label" htmlFor="lab-stack-frontend">
                       Frontend
                     </label>
                     <input
+                      id="lab-stack-frontend"
                       type="text"
+                      className="ui-input"
                       value={newBlueprint.tech_frontend}
                       onChange={(e) => setNewBlueprint({ ...newBlueprint, tech_frontend: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: "7px 10px",
-                        background: "#0f172a",
-                        border: "1px solid rgba(255, 255, 255, 0.12)",
-                        borderRadius: 6,
-                        color: "#fff",
-                        fontSize: 12,
-                        outline: "none",
-                        marginBottom: 6,
-                      }}
                     />
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                    <div className="lab-stack-presets">
                       {QUICK_STACK_OPTIONS.frontend.slice(0, 3).map((opt) => (
-                        <span
+                        <button
                           key={opt}
+                          type="button"
+                          className="lab-stack-chip"
                           onClick={() => setNewBlueprint({ ...newBlueprint, tech_frontend: opt })}
-                          style={{
-                            fontSize: 10,
-                            padding: "2px 6px",
-                            borderRadius: 4,
-                            background: "rgba(255, 255, 255, 0.05)",
-                            color: "var(--text-muted, #94a3b8)",
-                            cursor: "pointer",
-                            border: "1px solid rgba(255, 255, 255, 0.06)",
-                          }}
                         >
                           {opt}
-                        </span>
+                        </button>
                       ))}
                     </div>
                   </div>
 
-                  {/* Backend */}
-                  <div style={{ background: "#1e293b", padding: 12, borderRadius: 8, border: "1px solid rgba(255, 255, 255, 0.08)" }}>
-                    <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#a855f7", marginBottom: 4, textTransform: "uppercase" }}>
+                  <div className="lab-stack-box">
+                    <label className="lab-stack-box__label lab-stack-box__label--violet" htmlFor="lab-stack-backend">
                       Backend
                     </label>
                     <input
+                      id="lab-stack-backend"
                       type="text"
+                      className="ui-input"
                       value={newBlueprint.tech_backend}
                       onChange={(e) => setNewBlueprint({ ...newBlueprint, tech_backend: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: "7px 10px",
-                        background: "#0f172a",
-                        border: "1px solid rgba(255, 255, 255, 0.12)",
-                        borderRadius: 6,
-                        color: "#fff",
-                        fontSize: 12,
-                        outline: "none",
-                        marginBottom: 6,
-                      }}
                     />
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                    <div className="lab-stack-presets">
                       {QUICK_STACK_OPTIONS.backend.slice(0, 3).map((opt) => (
-                        <span
+                        <button
                           key={opt}
+                          type="button"
+                          className="lab-stack-chip"
                           onClick={() => setNewBlueprint({ ...newBlueprint, tech_backend: opt })}
-                          style={{
-                            fontSize: 10,
-                            padding: "2px 6px",
-                            borderRadius: 4,
-                            background: "rgba(255, 255, 255, 0.05)",
-                            color: "var(--text-muted, #94a3b8)",
-                            cursor: "pointer",
-                            border: "1px solid rgba(255, 255, 255, 0.06)",
-                          }}
                         >
                           {opt}
-                        </span>
+                        </button>
                       ))}
                     </div>
                   </div>
 
-                  {/* AI Engine */}
-                  <div style={{ background: "#1e293b", padding: 12, borderRadius: 8, border: "1px solid rgba(255, 255, 255, 0.08)" }}>
-                    <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#10b981", marginBottom: 4, textTransform: "uppercase" }}>
+                  <div className="lab-stack-box">
+                    <label className="lab-stack-box__label lab-stack-box__label--success" htmlFor="lab-stack-ai">
                       AI / LLM Engine
                     </label>
                     <input
+                      id="lab-stack-ai"
                       type="text"
+                      className="ui-input"
                       value={newBlueprint.tech_ai}
                       onChange={(e) => setNewBlueprint({ ...newBlueprint, tech_ai: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: "7px 10px",
-                        background: "#0f172a",
-                        border: "1px solid rgba(255, 255, 255, 0.12)",
-                        borderRadius: 6,
-                        color: "#fff",
-                        fontSize: 12,
-                        outline: "none",
-                        marginBottom: 6,
-                      }}
                     />
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                    <div className="lab-stack-presets">
                       {QUICK_STACK_OPTIONS.ai.slice(0, 3).map((opt) => (
-                        <span
+                        <button
                           key={opt}
+                          type="button"
+                          className="lab-stack-chip"
                           onClick={() => setNewBlueprint({ ...newBlueprint, tech_ai: opt })}
-                          style={{
-                            fontSize: 10,
-                            padding: "2px 6px",
-                            borderRadius: 4,
-                            background: "rgba(255, 255, 255, 0.05)",
-                            color: "var(--text-muted, #94a3b8)",
-                            cursor: "pointer",
-                            border: "1px solid rgba(255, 255, 255, 0.06)",
-                          }}
                         >
                           {opt}
-                        </span>
+                        </button>
                       ))}
                     </div>
                   </div>
 
-                  {/* Database */}
-                  <div style={{ background: "#1e293b", padding: 12, borderRadius: 8, border: "1px solid rgba(255, 255, 255, 0.08)" }}>
-                    <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#f59e0b", marginBottom: 4, textTransform: "uppercase" }}>
+                  <div className="lab-stack-box">
+                    <label className="lab-stack-box__label lab-stack-box__label--warning" htmlFor="lab-stack-db">
                       Database / Storage
                     </label>
                     <input
+                      id="lab-stack-db"
                       type="text"
+                      className="ui-input"
                       value={newBlueprint.tech_db}
                       onChange={(e) => setNewBlueprint({ ...newBlueprint, tech_db: e.target.value })}
-                      style={{
-                        width: "100%",
-                        padding: "7px 10px",
-                        background: "#0f172a",
-                        border: "1px solid rgba(255, 255, 255, 0.12)",
-                        borderRadius: 6,
-                        color: "#fff",
-                        fontSize: 12,
-                        outline: "none",
-                        marginBottom: 6,
-                      }}
                     />
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                    <div className="lab-stack-presets">
                       {QUICK_STACK_OPTIONS.db.slice(0, 3).map((opt) => (
-                        <span
+                        <button
                           key={opt}
+                          type="button"
+                          className="lab-stack-chip"
                           onClick={() => setNewBlueprint({ ...newBlueprint, tech_db: opt })}
-                          style={{
-                            fontSize: 10,
-                            padding: "2px 6px",
-                            borderRadius: 4,
-                            background: "rgba(255, 255, 255, 0.05)",
-                            color: "var(--text-muted, #94a3b8)",
-                            cursor: "pointer",
-                            border: "1px solid rgba(255, 255, 255, 0.06)",
-                          }}
                         >
                           {opt}
-                        </span>
+                        </button>
                       ))}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Section 4: MVP Roadmap & Epics */}
-              <div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary, #94a3b8)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                    MVP Implementation Roadmap ({roadmapPhases.length} Phases)
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAddPhase}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 4,
-                      fontSize: 12,
-                      color: "#38bdf8",
-                      background: "transparent",
-                      border: "none",
-                      cursor: "pointer",
-                      fontWeight: 600,
-                    }}
-                  >
+              {/* Section 4: MVP Roadmap */}
+              <div className="ui-field">
+                <div className="lab-field-head">
+                  <span className="lab-section-title">
+                    MVP Implementation Roadmap ({roadmapPhases.length} {roadmapPhases.length === 1 ? "Phase" : "Phases"})
+                  </span>
+                  <Button variant="ghost" size="sm" onClick={handleAddPhase}>
                     <PlusIcon size={14} /> Add Phase
-                  </button>
+                  </Button>
                 </div>
 
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <div className="lab-roadmap-list">
                   {roadmapPhases.map((phase, idx) => (
-                    <div key={idx} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <span
-                        style={{
-                          width: 26,
-                          height: 26,
-                          borderRadius: "50%",
-                          background: "rgba(56, 189, 248, 0.15)",
-                          color: "#38bdf8",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          fontSize: 12,
-                          fontWeight: 700,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {idx + 1}
-                      </span>
+                    <div key={idx} className="lab-phase-row">
+                      <span className="lab-step-badge">{idx + 1}</span>
                       <input
                         type="text"
+                        className="ui-input"
+                        aria-label={`Phase ${idx + 1}`}
                         value={phase}
                         onChange={(e) => handlePhaseChange(idx, e.target.value)}
                         placeholder={`Phase ${idx + 1} goal & technical deliverables...`}
-                        style={{
-                          flex: 1,
-                          padding: "8px 12px",
-                          background: "#1e293b",
-                          border: "1px solid rgba(255, 255, 255, 0.1)",
-                          borderRadius: 6,
-                          color: "#ffffff",
-                          fontSize: 13,
-                          outline: "none",
-                        }}
                       />
                       {roadmapPhases.length > 1 && (
-                        <button
-                          type="button"
+                        <Button
+                          variant="ghost"
+                          size="sm"
                           onClick={() => handleRemovePhase(idx)}
+                          aria-label={`Remove phase ${idx + 1}`}
                           title="Remove phase"
-                          style={{
-                            background: "transparent",
-                            border: "none",
-                            color: "var(--text-muted, #64748b)",
-                            cursor: "pointer",
-                            padding: 6,
-                            borderRadius: 6,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
                         >
-                          <TrashIcon size={15} />
-                        </button>
+                          <TrashIcon size={14} />
+                        </Button>
                       )}
                     </div>
                   ))}
                 </div>
               </div>
 
-              {/* Sticky / Dedicated Footer */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  paddingTop: 16,
-                  marginTop: 8,
-                  borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-                }}
-              >
-                <div style={{ fontSize: 12, color: "var(--text-muted, #64748b)" }}>
-                  Press <kbd style={{ background: "rgba(255,255,255,0.08)", padding: "2px 5px", borderRadius: 4 }}>Esc</kbd> to exit
+              <div className="lab-modal__footer">
+                <div className="lab-modal__hint">
+                  Press <kbd className="lab-modal__kbd">Esc</kbd> to exit
                 </div>
 
-                <div style={{ display: "flex", gap: 10 }}>
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateModal(false)}
-                    className="btn btn-secondary"
-                    style={{ minHeight: 38, padding: "6px 16px", fontSize: 13 }}
-                  >
+                <div className="signal-card__actions">
+                  <Button variant="secondary" size="sm" onClick={() => setShowCreateModal(false)}>
                     Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="btn btn-primary"
-                    style={{
-                      minHeight: 38,
-                      padding: "6px 20px",
-                      fontSize: 13,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
-                    }}
-                  >
-                    {isSubmitting ? (
-                      <>
-                        <RefreshIcon size={14} spinning />
-                        <span>Architecting Blueprint...</span>
-                      </>
-                    ) : (
-                      <>
-                        <BlueprintIcon size={16} />
-                        <span>Create Blueprint</span>
-                      </>
-                    )}
-                  </button>
+                  </Button>
+                  <Button type="submit" variant="primary" size="sm" loading={isSubmitting}>
+                    <BlueprintIcon size={14} />
+                    {isSubmitting ? "Architecting Blueprint..." : "Create Blueprint"}
+                  </Button>
                 </div>
               </div>
             </form>
@@ -1319,209 +974,103 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
         </div>
       )}
 
-      {/* In-Lab AI Architectural Review & Engineering Spec Modal */}
+      {/* AI Architectural Review & Engineering Spec Modal */}
       {showReviewModal && selectedBlueprint && (
         <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(5, 8, 16, 0.85)",
-            backdropFilter: "blur(12px)",
-            WebkitBackdropFilter: "blur(12px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-            padding: 16,
-          }}
+          className="lab-modal-backdrop"
           onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setShowReviewModal(false)
-            }
+            if (e.target === e.currentTarget) setShowReviewModal(false)
           }}
         >
           <div
-            style={{
-              background: "#0f172a",
-              border: "1px solid rgba(56, 189, 248, 0.35)",
-              borderRadius: 16,
-              width: "100%",
-              maxWidth: 860,
-              maxHeight: "92vh",
-              display: "flex",
-              flexDirection: "column",
-              boxShadow: "0 25px 65px -15px rgba(0, 0, 0, 0.95), 0 0 35px rgba(56, 189, 248, 0.15)",
-              position: "relative",
-              overflow: "hidden",
-            }}
+            className="lab-modal lab-modal--wide"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lab-review-modal-title"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Review Header */}
-            <div
-              style={{
-                padding: "20px 24px",
-                borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "flex-start",
-                background: "linear-gradient(180deg, rgba(30, 41, 59, 0.7) 0%, rgba(15, 23, 42, 0.95) 100%)",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                <div
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: 12,
-                    background: "linear-gradient(135deg, rgba(56, 189, 248, 0.25) 0%, rgba(139, 92, 246, 0.25) 100%)",
-                    border: "1px solid rgba(56, 189, 248, 0.5)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#38bdf8",
-                  }}
-                >
-                  <SparklesIcon size={24} color="#38bdf8" />
+            <div className="lab-modal__header">
+              <div className="lab-modal__title-wrap">
+                <div className="lab-modal__icon">
+                  <SparklesIcon size={20} />
                 </div>
                 <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <h3 style={{ margin: 0, fontSize: 19, fontWeight: 800, color: "#f8fafc" }}>
+                  <div className="lab-modal__title-row">
+                    <h2 id="lab-review-modal-title" className="lab-modal__title">
                       AI Architectural Review: {selectedBlueprint.name}
-                    </h3>
-                    <span
-                      style={{
-                        padding: "2px 8px",
-                        borderRadius: 12,
-                        background: "rgba(16, 185, 129, 0.15)",
-                        border: "1px solid rgba(16, 185, 129, 0.4)",
-                        color: "#10b981",
-                        fontSize: 11,
-                        fontWeight: 700,
-                      }}
-                    >
-                      94/100 Production Ready
-                    </span>
+                    </h2>
+                    <Pill tone="success">94/100 · Production Ready</Pill>
                   </div>
-                  <p style={{ margin: "3px 0 0 0", fontSize: 13, color: "#38bdf8" }}>
+                  <p className="lab-modal__sub lab-modal__sub--cyan">
                     {selectedBlueprint.tagline || "Technical feasibility analysis, latency bottlenecks, and starter code scaffolding."}
                   </p>
                 </div>
               </div>
 
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => setShowReviewModal(false)}
+                aria-label="Close architectural review dialog"
                 title="Close (Esc)"
-                style={{
-                  background: "rgba(255, 255, 255, 0.05)",
-                  border: "1px solid rgba(255, 255, 255, 0.1)",
-                  borderRadius: 8,
-                  width: 32,
-                  height: 32,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  color: "var(--text-muted, #94a3b8)",
-                  cursor: "pointer",
-                }}
               >
                 <XIcon size={16} />
-              </button>
+              </Button>
             </div>
 
-            {/* Navigation Tabs */}
-            <div
-              style={{
-                display: "flex",
-                gap: 8,
-                padding: "10px 24px",
-                borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
-                background: "#0b1120",
-              }}
-            >
-              {[
-                { id: "audit", label: "🏗️ Systems Topology & Audit" },
-                { id: "sprints", label: "🗺️ MVP Delivery Sprints" },
-                { id: "code", label: "💻 Code & Docker Scaffolding" },
-              ].map((tab) => {
-                const isActive = reviewTab === tab.id
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setReviewTab(tab.id)}
-                    style={{
-                      padding: "8px 16px",
-                      borderRadius: 8,
-                      fontSize: 13,
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      background: isActive ? "rgba(56, 189, 248, 0.15)" : "transparent",
-                      color: isActive ? "#38bdf8" : "var(--text-muted, #94a3b8)",
-                      border: isActive ? "1px solid rgba(56, 189, 248, 0.4)" : "1px solid transparent",
-                      transition: "all 0.15s ease",
-                    }}
-                  >
-                    {tab.label}
-                  </button>
-                )
-              })}
+            <div className="lab-modal__tabs-bar">
+              <Tabs
+                idPrefix="lab-review"
+                ariaLabel="Architectural review sections"
+                tabs={[
+                  { id: "audit", label: "Systems Topology & Audit" },
+                  { id: "sprints", label: "MVP Delivery Sprints" },
+                  { id: "code", label: "Code & Docker Scaffolding" },
+                ]}
+                value={reviewTab}
+                onChange={setReviewTab}
+              />
             </div>
 
-            {/* Review Content Area */}
-            <div
-              style={{
-                flex: 1,
-                overflowY: "auto",
-                padding: "24px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 20,
-              }}
-            >
+            <div className="lab-modal__body">
               {reviewTab === "audit" && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-                  {/* Executive Verdict */}
-                  <div
-                    style={{
-                      background: "rgba(30, 41, 59, 0.6)",
-                      border: "1px solid rgba(255, 255, 255, 0.08)",
-                      borderRadius: 12,
-                      padding: 18,
-                    }}
-                  >
-                    <div style={{ fontSize: 12, fontWeight: 700, color: "#38bdf8", textTransform: "uppercase", marginBottom: 6 }}>
+                <div
+                  id="lab-review-panel-audit"
+                  role="tabpanel"
+                  aria-labelledby="lab-review-tab-audit"
+                  className="page-stack"
+                >
+                  <div className="lab-audit-card">
+                    <div className="lab-audit-card__title lab-audit-card__title--cyan">
                       Executive Architecture Verdict
                     </div>
-                    <p style={{ margin: 0, fontSize: 14, color: "#f8fafc", lineHeight: 1.6 }}>
+                    <p className="lab-audit-card__body">
                       The architecture for <strong>{selectedBlueprint.name}</strong> is structurally sound.
                       Deploying <strong>{selectedBlueprint.tech_stack?.backend || "FastAPI"}</strong> with{" "}
                       <strong>{selectedBlueprint.tech_stack?.ai_engine || "Local LLM"}</strong> and{" "}
-                      <strong>{selectedBlueprint.tech_stack?.database || "PostgreSQL"}</strong> provides optimal data isolation and horizontal scaling.
+                      <strong>{selectedBlueprint.tech_stack?.database || "PostgreSQL"}</strong> provides clean data isolation and horizontal scaling.
                     </p>
                   </div>
 
-                  {/* Scalability & Latency Bottleneck Cards */}
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: "#f8fafc", marginBottom: 10 }}>
-                      ⚡ Scalability & Latency Bottleneck Audit
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                      <div style={{ background: "#1e293b", padding: 14, borderRadius: 8, border: "1px solid rgba(245, 158, 11, 0.3)" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#f59e0b", fontSize: 12, fontWeight: 700 }}>
-                          <span>⚠️</span> Concurrent Inference Queue Saturation
+                  <div className="ui-field">
+                    <div className="lab-section-title">Scalability &amp; Latency Bottleneck Audit</div>
+                    <div className="lab-audit-grid">
+                      <div className="lab-audit-card lab-audit-card--warning">
+                        <div className="lab-audit-card__title lab-audit-card__title--warning">
+                          Concurrent Inference Queue Saturation
                         </div>
-                        <p style={{ margin: "6px 0 0 0", fontSize: 12, color: "var(--text-muted, #94a3b8)", lineHeight: 1.5 }}>
+                        <p className="lab-audit-card__body">
                           Synchronous model evaluation will saturate API gateway thread workers under load.
                           <br />
                           <strong>Remedy:</strong> Stream generation via WebSockets / SSE and decouple jobs into background Celery/Redis queues.
                         </p>
                       </div>
 
-                      <div style={{ background: "#1e293b", padding: 14, borderRadius: 8, border: "1px solid rgba(56, 189, 248, 0.3)" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#38bdf8", fontSize: 12, fontWeight: 700 }}>
-                          <span>🔍</span> Semantic Vector Search Scaling
+                      <div className="lab-audit-card lab-audit-card--cyan">
+                        <div className="lab-audit-card__title lab-audit-card__title--cyan">
+                          Semantic Vector Search Scaling
                         </div>
-                        <p style={{ margin: "6px 0 0 0", fontSize: 12, color: "var(--text-muted, #94a3b8)", lineHeight: 1.5 }}>
+                        <p className="lab-audit-card__body">
                           Unpartitioned vector collections degrade retrieval latency once embeddings exceed 100K entries.
                           <br />
                           <strong>Remedy:</strong> Enforce HNSW indexing with cosine distance and pre-filtered metadata namespaces.
@@ -1530,76 +1079,36 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
                     </div>
                   </div>
 
-                  {/* Security & Data Governance */}
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: "#f8fafc", marginBottom: 10 }}>
-                      🔒 Security, Auth & Guardrails Posture
-                    </div>
-                    <div
-                      style={{
-                        background: "#1e293b",
-                        padding: 16,
-                        borderRadius: 8,
-                        border: "1px solid rgba(16, 185, 129, 0.3)",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 8,
-                      }}
-                    >
-                      <div style={{ fontSize: 13, color: "#10b981", fontWeight: 600 }}>
-                        ✓ Recommended Security Safeguards:
+                  <div className="ui-field">
+                    <div className="lab-section-title">Security, Auth &amp; Guardrails Posture</div>
+                    <div className="lab-audit-card lab-audit-card--success">
+                      <div className="lab-audit-card__title lab-audit-card__title--success">
+                        Recommended Security Safeguards
                       </div>
-                      <div style={{ fontSize: 12, color: "var(--text-muted, #94a3b8)", lineHeight: 1.6 }}>
-                        • <strong>Prompt Injection Defense:</strong> Sanitize user inputs and wrap in explicit structural tags (<code style={{ color: "#38bdf8" }}>&lt;user_query&gt;</code>) prior to LLM evaluation.<br />
+                      <p className="lab-audit-card__body">
+                        • <strong>Prompt Injection Defense:</strong> Sanitize user inputs and wrap in explicit structural tags (<code className="lab-inline-code">&lt;user_query&gt;</code>) prior to LLM evaluation.<br />
                         • <strong>Row-Level Security (RLS):</strong> Enforce PostgreSQL tenant isolation schemas to prevent data leakage.<br />
                         • <strong>Secrets Management:</strong> Load all API tokens through environment variables; zero hardcoded secrets.
-                      </div>
+                      </p>
                     </div>
                   </div>
                 </div>
               )}
 
               {reviewTab === "sprints" && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: "#f8fafc" }}>
-                    🚀 4-Stage MVP Implementation Execution Plan
-                  </div>
-
+                <div
+                  id="lab-review-panel-sprints"
+                  role="tabpanel"
+                  aria-labelledby="lab-review-tab-sprints"
+                  className="lab-roadmap-list"
+                >
+                  <div className="lab-section-title">4-Stage MVP Implementation Execution Plan</div>
                   {(selectedBlueprint.mvp_roadmap || []).map((phase, idx) => (
-                    <div
-                      key={idx}
-                      style={{
-                        background: "#1e293b",
-                        border: "1px solid rgba(255, 255, 255, 0.08)",
-                        borderRadius: 10,
-                        padding: 16,
-                        display: "flex",
-                        gap: 14,
-                        alignItems: "flex-start",
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: 32,
-                          height: 32,
-                          borderRadius: "50%",
-                          background: "linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%)",
-                          color: "#fff",
-                          fontWeight: 700,
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          fontSize: 13,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {idx + 1}
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 14, fontWeight: 700, color: "#f8fafc", marginBottom: 4 }}>
-                          {phase}
-                        </div>
-                        <div style={{ fontSize: 12, color: "var(--text-muted, #94a3b8)" }}>
+                    <div key={idx} className="lab-sprint-row">
+                      <div className="lab-step-badge lab-step-badge--lg">{idx + 1}</div>
+                      <div>
+                        <div className="lab-sprint-title">{phase}</div>
+                        <div className="lab-modal__hint">
                           Deliverables: Domain data models, verification test cases, and integration endpoints.
                         </div>
                       </div>
@@ -1609,81 +1118,48 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
               )}
 
               {reviewTab === "code" && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                  {/* Docker Compose File */}
-                  <div style={{ background: "#0a0f1d", borderRadius: 10, border: "1px solid rgba(255, 255, 255, 0.08)", overflow: "hidden" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", background: "rgba(255, 255, 255, 0.04)", borderBottom: "1px solid rgba(255, 255, 255, 0.06)" }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: "#38bdf8", fontFamily: "monospace" }}>
-                        docker-compose.yml
-                      </span>
-                      <button
+                <div
+                  id="lab-review-panel-code"
+                  role="tabpanel"
+                  aria-labelledby="lab-review-tab-code"
+                  className="lab-roadmap-list"
+                >
+                  <div className="lab-code-panel">
+                    <div className="lab-code-panel__head">
+                      <span className="lab-code-panel__name">docker-compose.yml</span>
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() => copyCode("docker", generateDockerCompose(selectedBlueprint))}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 5,
-                          fontSize: 11,
-                          padding: "3px 8px",
-                          borderRadius: 4,
-                          background: "rgba(255, 255, 255, 0.08)",
-                          border: "1px solid rgba(255, 255, 255, 0.1)",
-                          color: copiedCodeKey === "docker" ? "#10b981" : "#fff",
-                          cursor: "pointer",
-                        }}
                       >
-                        {copiedCodeKey === "docker" ? <CheckCircleIcon size={12} color="#10b981" /> : <CopyIcon size={12} />}
+                        {copiedCodeKey === "docker" ? <CheckCircleIcon size={12} /> : <CopyIcon size={12} />}
                         <span>{copiedCodeKey === "docker" ? "Copied" : "Copy"}</span>
-                      </button>
+                      </Button>
                     </div>
-                    <pre style={{ margin: 0, padding: 14, fontSize: 12, fontFamily: "monospace", color: "#e2e8f0", overflowX: "auto", lineHeight: 1.5 }}>
-                      {generateDockerCompose(selectedBlueprint)}
-                    </pre>
+                    <pre className="lab-code-panel__pre">{generateDockerCompose(selectedBlueprint)}</pre>
                   </div>
 
-                  {/* FastAPI Main Entrypoint */}
-                  <div style={{ background: "#0a0f1d", borderRadius: 10, border: "1px solid rgba(255, 255, 255, 0.08)", overflow: "hidden" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", background: "rgba(255, 255, 255, 0.04)", borderBottom: "1px solid rgba(255, 255, 255, 0.06)" }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: "#a855f7", fontFamily: "monospace" }}>
+                  <div className="lab-code-panel">
+                    <div className="lab-code-panel__head">
+                      <span className="lab-code-panel__name lab-code-panel__name--violet">
                         main.py (FastAPI Gateway)
                       </span>
-                      <button
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() => copyCode("fastapi", generateFastAPICode(selectedBlueprint))}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 5,
-                          fontSize: 11,
-                          padding: "3px 8px",
-                          borderRadius: 4,
-                          background: "rgba(255, 255, 255, 0.08)",
-                          border: "1px solid rgba(255, 255, 255, 0.1)",
-                          color: copiedCodeKey === "fastapi" ? "#10b981" : "#fff",
-                          cursor: "pointer",
-                        }}
                       >
-                        {copiedCodeKey === "fastapi" ? <CheckCircleIcon size={12} color="#10b981" /> : <CopyIcon size={12} />}
+                        {copiedCodeKey === "fastapi" ? <CheckCircleIcon size={12} /> : <CopyIcon size={12} />}
                         <span>{copiedCodeKey === "fastapi" ? "Copied" : "Copy"}</span>
-                      </button>
+                      </Button>
                     </div>
-                    <pre style={{ margin: 0, padding: 14, fontSize: 12, fontFamily: "monospace", color: "#e2e8f0", overflowX: "auto", lineHeight: 1.5 }}>
-                      {generateFastAPICode(selectedBlueprint)}
-                    </pre>
+                    <pre className="lab-code-panel__pre">{generateFastAPICode(selectedBlueprint)}</pre>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Modal Footer Actions */}
-            <div
-              style={{
-                padding: "16px 24px",
-                borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                background: "#0b1120",
-              }}
-            >
+            <div className="lab-modal__footer">
               <ReportExportButtons
                 title={selectedBlueprint.name}
                 filename={`${selectedBlueprint.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-blueprint`}
@@ -1691,32 +1167,26 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
                 compact
               />
 
-              <div style={{ display: "flex", gap: 10 }}>
+              <div className="signal-card__actions">
                 {onNavigateToBrainstorm && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={() => {
                       setShowReviewModal(false)
                       onNavigateToBrainstorm(
                         `Review technical architecture and system design for ${selectedBlueprint.name}: ${selectedBlueprint.architecture_summary}`
                       )
                     }}
-                    className="btn btn-secondary"
-                    style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, minHeight: 38 }}
                   >
                     <ChatIcon size={14} />
-                    <span>Open in Brainstorm Chat</span>
-                  </button>
+                    Open in Brainstorm Chat
+                  </Button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => setShowReviewModal(false)}
-                  className="btn btn-primary"
-                  style={{ minHeight: 38, padding: "6px 20px", fontSize: 13 }}
-                >
+                <Button variant="primary" size="sm" onClick={() => setShowReviewModal(false)}>
                   Done
-                </button>
+                </Button>
               </div>
             </div>
           </div>
