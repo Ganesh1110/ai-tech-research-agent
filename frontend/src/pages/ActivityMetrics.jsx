@@ -1,11 +1,12 @@
 import React, { useState, useMemo } from "react"
-import { MetricsIcon, CheckCircleIcon, RefreshIcon, ClockIcon } from "../components/common/Icons"
+import { MetricsIcon, CheckCircleIcon, AlertCircleIcon, RefreshIcon, ClockIcon } from "../components/common/Icons"
 import { LineChart } from "../components/common/LineChart"
 import { DonutChart } from "../components/common/DonutChart"
 import { Sparkline } from "../components/common/Sparkline"
 import { StalledQueueBanner } from "../components/common/StalledQueueBanner"
 import { getSectionKicker } from "../components/layout/navigation"
 import { parseUtcDate } from "../utils/date"
+import { getStatusTone } from "../utils/worker"
 import {
   SectionHeader,
   KpiTile,
@@ -18,13 +19,16 @@ import {
   ErrorState,
 } from "../components/common/ui"
 
-function getStatusTone(status) {
-  const s = String(status || "").toLowerCase()
-  if (s === "completed" || s === "done" || s === "success") return "success"
-  if (s === "running" || s === "active") return "cyan"
-  if (s === "pending" || s === "queued" || s === "paused") return "warning"
-  if (s === "failed" || s === "error") return "danger"
-  return "neutral"
+function formatCategoryLabel(category) {
+  return String(category || "")
+    .replace(/_/g, " ")
+    .trim()
+}
+
+function formatOutcomeStatus(status) {
+  const s = String(status || "unknown").toLowerCase()
+  if (s === "not_implemented") return "not implemented"
+  return s
 }
 
 export function ActivityMetrics({
@@ -36,6 +40,11 @@ export function ActivityMetrics({
   onRefresh,
 }) {
   const [activeTab, setActiveTab] = useState("cycles")
+  const [expandedCycleIds, setExpandedCycleIds] = useState({})
+
+  function toggleCycleOutcomes(cycleId) {
+    setExpandedCycleIds((prev) => ({ ...prev, [cycleId]: !prev[cycleId] }))
+  }
 
   const displayCycles = cycles
   const displayJobs = jobs
@@ -62,13 +71,34 @@ export function ActivityMetrics({
     const pendingJobs = serverJobCounts
       ? Number(serverJobCounts.pending ?? 0) + Number(serverJobCounts.running ?? 0)
       : displayJobs.filter((j) => j.status === "pending" || j.status === "running").length
+    const failedJobs = serverJobCounts
+      ? Number(serverJobCounts.failed ?? 0)
+      : displayJobs.filter((j) => j.status === "failed").length
+    const expiredJobs = serverJobCounts
+      ? Number(serverJobCounts.expired ?? 0)
+      : displayJobs.filter((j) => j.status === "expired").length
+    const notImplementedJobs = serverJobCounts
+      ? Number(serverJobCounts.not_implemented ?? 0)
+      : displayJobs.filter((j) => j.status === "not_implemented").length
     const totalJobs = serverJobCounts
       ? Number(serverJobCounts.completed ?? 0) +
         Number(serverJobCounts.running ?? 0) +
         Number(serverJobCounts.pending ?? 0) +
-        Number(serverJobCounts.failed ?? 0)
+        Number(serverJobCounts.failed ?? 0) +
+        Number(serverJobCounts.expired ?? 0) +
+        Number(serverJobCounts.not_implemented ?? 0)
       : displayJobs.length
-    return { totalCollected, totalNew, avgDuration, completedJobs, pendingJobs, totalJobs }
+    return {
+      totalCollected,
+      totalNew,
+      avgDuration,
+      completedJobs,
+      pendingJobs,
+      failedJobs,
+      expiredJobs,
+      notImplementedJobs,
+      totalJobs,
+    }
   }, [displayCycles, displayJobs, serverJobCounts])
 
   const throughputSeries = useMemo(
@@ -95,6 +125,8 @@ export function ActivityMetrics({
           running: Number(serverJobCounts.running ?? 0),
           pending: Number(serverJobCounts.pending ?? 0),
           failed: Number(serverJobCounts.failed ?? 0),
+          expired: Number(serverJobCounts.expired ?? 0),
+          not_implemented: Number(serverJobCounts.not_implemented ?? 0),
         }
       : displayJobs.reduce(
           (acc, j) => {
@@ -103,18 +135,27 @@ export function ActivityMetrics({
             else if (s === "running") acc.running += 1
             else if (s === "pending" || s === "queued") acc.pending += 1
             else if (s === "failed" || s === "error") acc.failed += 1
+            else if (s === "expired") acc.expired += 1
+            else if (s === "not_implemented") acc.not_implemented += 1
             return acc
           },
-          { completed: 0, running: 0, pending: 0, failed: 0 }
+          { completed: 0, running: 0, pending: 0, failed: 0, expired: 0, not_implemented: 0 }
         )
     const total =
-      counts.completed + counts.running + counts.pending + counts.failed || 1
+      counts.completed +
+        counts.running +
+        counts.pending +
+        counts.failed +
+        counts.expired +
+        counts.not_implemented || 1
     const pct = (n) => Math.round((n / total) * 100)
     return [
       { label: `Completed (${counts.completed.toLocaleString()})`, count: counts.completed, value: pct(counts.completed), color: "var(--success)" },
       { label: `Running (${counts.running.toLocaleString()})`, count: counts.running, value: pct(counts.running), color: "var(--cyan)" },
       { label: `Pending (${counts.pending.toLocaleString()})`, count: counts.pending, value: pct(counts.pending), color: "var(--warning)" },
       { label: `Failed (${counts.failed.toLocaleString()})`, count: counts.failed, value: pct(counts.failed), color: "var(--danger)" },
+      { label: `Expired (${counts.expired.toLocaleString()})`, count: counts.expired, value: pct(counts.expired), color: "#71717a" },
+      { label: `Not implemented (${counts.not_implemented.toLocaleString()})`, count: counts.not_implemented, value: pct(counts.not_implemented), color: "#52525b" },
     ]
   }, [displayJobs, serverJobCounts])
 
@@ -194,16 +235,22 @@ export function ActivityMetrics({
             kpiUnknown
               ? "—"
               : jobsCapped
-              ? `${stats.totalJobs}+`
-              : stats.totalJobs.toLocaleString()
+              ? `${stats.pendingJobs}+`
+              : stats.pendingJobs.toLocaleString()
           }
-          note={
-            isOffline
-              ? "Unavailable"
-              : jobsCapped
-              ? `Showing latest ${displayJobs.length} · ${stats.pendingJobs} queued · ${stats.completedJobs} done`
-              : `${stats.pendingJobs.toLocaleString()} active/queued · ${stats.completedJobs.toLocaleString()} done`
-          }
+          note={(() => {
+            if (isOffline) return "Unavailable"
+            const historyParts = []
+            if (stats.expiredJobs > 0) historyParts.push(`${stats.expiredJobs.toLocaleString()} expired`)
+            historyParts.push(`${stats.completedJobs.toLocaleString()} completed`)
+            if (stats.failedJobs > 0) historyParts.push(`${stats.failedJobs.toLocaleString()} failed`)
+            if (stats.notImplementedJobs > 0) {
+              historyParts.push(`${stats.notImplementedJobs.toLocaleString()} not implemented`)
+            }
+            return jobsCapped
+              ? `Latest ${displayJobs.length} · ${historyParts.join(" · ")}`
+              : historyParts.join(" · ")
+          })()}
           accent="indigo"
           loading={showInitialSkeleton}
         />
@@ -351,36 +398,105 @@ export function ActivityMetrics({
                   })
                 : "Time unavailable"
               const tone = getStatusTone(c.status)
+              const outcomeEntries = c.category_outcomes
+                ? Object.entries(c.category_outcomes)
+                : []
+              const isExpanded = Boolean(expandedCycleIds[c.id])
+              const cycleStatusLower = String(c.status || "").toLowerCase()
+              const iconColor =
+                tone === "cyan"
+                  ? "var(--cyan)"
+                  : tone === "danger"
+                  ? "var(--danger-text)"
+                  : tone === "warning"
+                  ? "var(--warning-text)"
+                  : tone === "neutral"
+                  ? "var(--text-faint)"
+                  : "var(--success-text)"
 
               return (
                 <Card key={c.id} variant="glass" className="metrics-cycle-card">
-                  <div className="metrics-cycle-card__left">
-                    <div className={`metrics-cycle-icon is-${tone}`} aria-hidden="true">
-                      <CheckCircleIcon
-                        size={18}
-                        color={tone === "cyan" ? "var(--cyan)" : "var(--success-text)"}
-                      />
-                    </div>
-                    <div>
-                      <div className="metrics-cycle-card__title">Cycle #{c.id}</div>
-                      <div className="metrics-cycle-card__meta">
-                        Started: {startText} • Duration: {(c.duration_seconds || 0).toFixed(1)}s
+                  <div className="metrics-cycle-card__row">
+                    <div className="metrics-cycle-card__left">
+                      <div className={`metrics-cycle-icon is-${tone}`} aria-hidden="true">
+                        {tone === "danger" || tone === "warning" ? (
+                          <AlertCircleIcon size={18} color={iconColor} />
+                        ) : tone === "neutral" || tone === "cyan" ? (
+                          <ClockIcon size={18} color={iconColor} />
+                        ) : (
+                          <CheckCircleIcon size={18} color={iconColor} />
+                        )}
                       </div>
-                    </div>
-                  </div>
-
-                  <div className="metrics-cycle-card__right">
-                    <div className="metrics-cycle-card__counts">
-                      <div className="metrics-cycle-card__collected">
-                        {c.items_collected} Collected
-                      </div>
-                      <div className="metrics-cycle-card__new">
-                        +{c.items_new} new ({c.high_potential_count} high potential)
+                      <div>
+                        <div className="metrics-cycle-card__title">Cycle #{c.id}</div>
+                        <div className="metrics-cycle-card__meta">
+                          Started: {startText} • Duration: {(c.duration_seconds || 0).toFixed(1)}s
+                        </div>
                       </div>
                     </div>
 
-                    <Pill tone={tone}>{c.status || "unknown"}</Pill>
+                    <div className="metrics-cycle-card__right">
+                      <div className="metrics-cycle-card__counts">
+                        <div className="metrics-cycle-card__collected">
+                          {c.items_collected} Collected
+                        </div>
+                        <div className="metrics-cycle-card__new">
+                          +{c.items_new} new ({c.high_potential_count} high potential)
+                        </div>
+                      </div>
+
+                      <Pill
+                        tone={tone}
+                        title={cycleStatusLower === "abandoned" ? "closed by cleanup" : undefined}
+                      >
+                        {c.status || "unknown"}
+                      </Pill>
+
+                      {outcomeEntries.length > 0 && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-expanded={isExpanded}
+                          onClick={() => toggleCycleOutcomes(c.id)}
+                        >
+                          {isExpanded
+                            ? "Hide categories"
+                            : `Categories (${outcomeEntries.length})`}
+                        </Button>
+                      )}
+                    </div>
                   </div>
+
+                  {isExpanded && outcomeEntries.length > 0 && (
+                    <div
+                      className="metrics-cycle-outcomes"
+                      aria-label={`Category outcomes for cycle ${c.id}`}
+                    >
+                      {outcomeEntries.map(([category, outcome]) => {
+                        const outTone = getStatusTone(outcome?.status)
+                        const outStatus = formatOutcomeStatus(outcome?.status)
+                        const titleParts = [
+                          outcome?.worker_type ? `worker: ${outcome.worker_type}` : null,
+                          outcome?.duration_seconds != null
+                            ? `duration: ${Number(outcome.duration_seconds).toFixed(1)}s`
+                            : null,
+                          outcome?.error ? `error: ${outcome.error}` : null,
+                        ].filter(Boolean)
+                        return (
+                          <Pill
+                            key={category}
+                            tone={outTone}
+                            title={titleParts.length > 0 ? titleParts.join(" · ") : undefined}
+                          >
+                            {formatCategoryLabel(category)}: {outStatus}
+                            {outcome?.collected != null && Number(outcome.collected) > 0
+                              ? ` (${outcome.collected})`
+                              : ""}
+                          </Pill>
+                        )
+                      })}
+                    </div>
+                  )}
                 </Card>
               )
             })

@@ -2616,6 +2616,16 @@ textarea:focus-visible,
   flex-wrap: wrap;
 }
 
+.stalled-queue-banner.is-neutral {
+  border-color: var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+}
+
+.stalled-queue-banner.is-neutral .stalled-queue-banner__title {
+  color: var(--text);
+}
+
 .stalled-queue-banner__body {
   display: flex;
   align-items: flex-start;
@@ -7014,10 +7024,17 @@ textarea:focus-visible,
 
 .metrics-cycle-card {
   display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.metrics-cycle-card__row {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 14px;
+  width: 100%;
 }
 
 .metrics-cycle-card__left {
@@ -7042,6 +7059,30 @@ textarea:focus-visible,
 .metrics-cycle-icon.is-cyan {
   background: rgba(34, 211, 238, 0.14);
   border-color: var(--border-cyan);
+}
+
+.metrics-cycle-icon.is-warning {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+
+.metrics-cycle-icon.is-danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+}
+
+.metrics-cycle-icon.is-neutral {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--border-subtle);
+}
+
+.metrics-cycle-outcomes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  width: 100%;
 }
 
 .metrics-cycle-card__title {
