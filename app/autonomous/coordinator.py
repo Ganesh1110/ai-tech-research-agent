@@ -219,7 +219,11 @@ class DiscoveryCoordinator:
             ).scalars().all()
             if not jobs:
                 return
-            terminal = [j for j in jobs if j.status in ("completed", "failed")]
+            terminal = [
+                j
+                for j in jobs
+                if j.status in ("completed", "failed", "not_implemented", "expired")
+            ]
             failed = [j for j in terminal if j.status == "failed"]
             collected = sum(int((j.result or {}).get("collected", 0)) for j in terminal if j.status == "completed")
             new = sum(int((j.result or {}).get("new", 0)) for j in terminal if j.status == "completed")
@@ -262,6 +266,33 @@ class DiscoveryCoordinator:
             stmt = select(DiscoveryCycle).order_by(desc(DiscoveryCycle.started_at)).limit(limit)
 
             rows = db.execute(stmt).scalars().all()
+            cycle_ids = {r.id for r in rows}
+            outcomes_by_cycle: Dict[int, Dict[str, Any]] = {cid: {} for cid in cycle_ids}
+            if cycle_ids:
+                job_rows = db.execute(
+                    select(AgentJob).order_by(AgentJob.id.asc())
+                ).scalars().all()
+                for job in job_rows:
+                    payload = job.payload or {}
+                    cid = payload.get("cycle_id")
+                    category = payload.get("category")
+                    if cid not in outcomes_by_cycle or not category:
+                        continue
+                    duration_sec = None
+                    if job.started_at and job.finished_at:
+                        s = job.started_at if job.started_at.tzinfo else job.started_at.replace(tzinfo=timezone.utc)
+                        f = job.finished_at if job.finished_at.tzinfo else job.finished_at.replace(tzinfo=timezone.utc)
+                        duration_sec = round(max(0.0, (f - s).total_seconds()), 3)
+                    res = job.result or {}
+                    outcomes_by_cycle[cid][category] = {
+                        "status": job.status,
+                        "worker_type": job.worker_type,
+                        "job_id": job.id,
+                        "duration_seconds": duration_sec,
+                        "collected": res.get("collected", 0) if isinstance(res, dict) else 0,
+                        "new": res.get("new", 0) if isinstance(res, dict) else 0,
+                        "error": job.error,
+                    }
 
             return [
 
@@ -284,6 +315,8 @@ class DiscoveryCoordinator:
                     "high_potential_count": r.high_potential_count,
 
                     "failed_collectors": r.failed_collectors,
+
+                    "category_outcomes": outcomes_by_cycle.get(r.id, {}),
 
                     "status": r.status,
 

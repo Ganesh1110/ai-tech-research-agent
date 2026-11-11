@@ -136,13 +136,24 @@ class JobWorker:
 
             if not handler:
 
-                raise ValueError(f"No handler for worker: {job['worker_type']}")
+                raise NotImplementedError(f"No handler for worker: {job['worker_type']}")
 
             result = handler(job)
 
             self.job_queue.complete(
                 job["id"],
                 result=result,
+                expected_started_at=job.get("started_at"),
+                claimed_by=self.worker_id,
+            )
+
+        except NotImplementedError as exc:
+
+            logger.info("Job %s not implemented: %s", job["id"], exc)
+
+            self.job_queue.mark_not_implemented(
+                job["id"],
+                reason=str(exc),
                 expected_started_at=job.get("started_at"),
                 claimed_by=self.worker_id,
             )
@@ -271,6 +282,10 @@ class JobWorker:
         try:
 
             items = collector_fn()
+
+        except NotImplementedError:
+
+            raise
 
         except Exception as exc:
 

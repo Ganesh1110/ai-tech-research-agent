@@ -291,6 +291,7 @@ class AutonomousStatusResponse(BaseModel):
     job_counts: Dict[str, int]
     circuit_breakers: Optional[List[Dict[str, Any]]] = None
     worker: Optional[Dict[str, Any]] = None
+    category_outcomes: Dict[str, Any] = {}
 
 
 class CircuitBreakerStatusResponse(BaseModel):
@@ -378,6 +379,7 @@ class CycleResponse(BaseModel):
     items_deduped: int
     high_potential_count: int
     failed_collectors: List[str]
+    category_outcomes: Dict[str, Any] = {}
     status: str
 
 

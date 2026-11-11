@@ -44,6 +44,7 @@ def parse_arxiv_date(value):
 def fetch_arxiv_papers():
 
     results = []
+    failures = []
 
     with httpx.Client(timeout=45) as client:
 
@@ -110,8 +111,12 @@ def fetch_arxiv_papers():
 
             except Exception as error:
 
+                failures.append(f"{category}: {error}")
                 logger.warning(
                     f"[ARXIV ERROR] {category}: {error}"
                 )
+
+    if not results and failures:
+        raise RuntimeError("All arXiv queries failed: " + "; ".join(failures[:3]))
 
     return results

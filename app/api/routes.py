@@ -1992,6 +1992,8 @@ def autonomous_status() -> AutonomousStatusResponse:
 
         worker=_get_worker_manager().get_status(),
 
+        category_outcomes=jq.get_category_last_outcomes(),
+
     )
 
 

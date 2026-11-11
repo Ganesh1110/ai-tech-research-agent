@@ -19,6 +19,7 @@ JOB_STATUS_RUNNING = "running"
 JOB_STATUS_COMPLETED = "completed"
 JOB_STATUS_FAILED = "failed"
 JOB_STATUS_EXPIRED = "expired"
+JOB_STATUS_NOT_IMPLEMENTED = "not_implemented"
 
 
 def compute_retry_backoff_seconds(
@@ -494,6 +495,56 @@ class JobQueue:
             self._finalize_cycle(cycle_id)
         return updated
 
+    def mark_not_implemented(
+        self,
+        job_id: int,
+        reason: str = "Collector not implemented",
+        expected_started_at: Optional[str] = None,
+        claimed_by: Optional[str] = None,
+    ) -> bool:
+        """Mark a job as not_implemented without retrying or emitting placeholder items."""
+        now = datetime.now(timezone.utc)
+        with SessionLocal() as db:
+            job = db.get(AgentJob, job_id)
+            if not job or job.status != JOB_STATUS_RUNNING:
+                return False
+            if expected_started_at and job.started_at and job.started_at.isoformat() != expected_started_at:
+                return False
+            if claimed_by is not None and job.claimed_by != claimed_by:
+                return False
+
+            payload = job.payload or {}
+            cycle_id = payload.get("cycle_id")
+            category = payload.get("category")
+            conditions = [
+                AgentJob.id == job_id,
+                AgentJob.status == JOB_STATUS_RUNNING,
+                AgentJob.started_at == job.started_at,
+            ]
+            if claimed_by is not None:
+                conditions.append(AgentJob.claimed_by == claimed_by)
+            res = db.execute(
+                update(AgentJob)
+                .where(*conditions)
+                .values(
+                    status=JOB_STATUS_NOT_IMPLEMENTED,
+                    finished_at=now,
+                    lease_expires_at=None,
+                    next_attempt_at=None,
+                    error=reason,
+                    result={
+                        "status": JOB_STATUS_NOT_IMPLEMENTED,
+                        "category": category,
+                        "reason": reason,
+                    },
+                )
+            )
+            db.commit()
+            updated = res.rowcount == 1
+        if updated and cycle_id is not None:
+            self._finalize_cycle(cycle_id)
+        return updated
+
     def _finalize_cycle(self, cycle_id: int) -> None:
         from app.autonomous.coordinator import DiscoveryCoordinator
 
@@ -540,30 +591,59 @@ class JobQueue:
             return [self._job_to_dict(r) for r in rows]
 
     def count_by_status(self) -> Dict[str, int]:
+        from sqlalchemy import func
 
         with SessionLocal() as db:
-
-            result: Dict[str, int] = {}
-
-            for status in (
-
-                JOB_STATUS_PENDING,
-
-                JOB_STATUS_RUNNING,
-
-                JOB_STATUS_COMPLETED,
-
-                JOB_STATUS_FAILED,
-
-            ):
-
-                stmt = select(AgentJob).where(AgentJob.status == status)
-
-                count = len(db.execute(stmt).scalars().all())
-
-                result[status] = count
-
+            result: Dict[str, int] = {
+                status: 0
+                for status in (
+                    JOB_STATUS_PENDING,
+                    JOB_STATUS_RUNNING,
+                    JOB_STATUS_COMPLETED,
+                    JOB_STATUS_FAILED,
+                    JOB_STATUS_EXPIRED,
+                    JOB_STATUS_NOT_IMPLEMENTED,
+                )
+            }
+            rows = db.execute(
+                select(AgentJob.status, func.count(AgentJob.id)).group_by(AgentJob.status)
+            ).all()
+            for status_name, cnt in rows:
+                result[status_name] = int(cnt or 0)
             return result
+
+    def get_category_last_outcomes(self) -> Dict[str, Dict[str, Any]]:
+        """Return the latest job outcome observed per discovery category."""
+        with SessionLocal() as db:
+            rows = db.execute(
+                select(AgentJob).order_by(AgentJob.id.desc()).limit(500)
+            ).scalars().all()
+
+        outcomes: Dict[str, Dict[str, Any]] = {}
+        for job in rows:
+            payload = job.payload or {}
+            category = payload.get("category")
+            if not category:
+                continue
+            if category in outcomes:
+                continue
+            duration_sec = None
+            if job.started_at and job.finished_at:
+                s = job.started_at if job.started_at.tzinfo else job.started_at.replace(tzinfo=timezone.utc)
+                f = job.finished_at if job.finished_at.tzinfo else job.finished_at.replace(tzinfo=timezone.utc)
+                duration_sec = round(max(0.0, (f - s).total_seconds()), 3)
+            res = job.result or {}
+            outcomes[category] = {
+                "status": job.status,
+                "worker_type": job.worker_type,
+                "job_id": job.id,
+                "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+                "duration_seconds": duration_sec,
+                "collected": res.get("collected", 0) if isinstance(res, dict) else 0,
+                "new": res.get("new", 0) if isinstance(res, dict) else 0,
+                "error": job.error,
+            }
+        return outcomes
 
     # ---- stale recovery ------------------------------------------------
 
@@ -802,6 +882,8 @@ __all__ = [
     "JOB_STATUS_FAILED",
 
     "JOB_STATUS_EXPIRED",
+
+    "JOB_STATUS_NOT_IMPLEMENTED",
 
     "compute_retry_backoff_seconds",
 

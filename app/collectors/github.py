@@ -40,6 +40,7 @@ def get_headers():
 def fetch_github_repositories():
 
     results = []
+    failures = []
 
     since = (
         datetime.now(timezone.utc)
@@ -110,8 +111,12 @@ def fetch_github_repositories():
 
             except httpx.HTTPError as error:
 
+                failures.append(f"{category}: {error}")
                 logger.warning(
                     f"[GITHUB ERROR] {category}: {error}"
                 )
+
+    if not results and failures:
+        raise RuntimeError("All GitHub topic queries failed: " + "; ".join(failures[:3]))
 
     return results
