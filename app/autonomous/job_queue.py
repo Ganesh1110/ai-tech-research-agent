@@ -70,6 +70,36 @@ class JobQueue:
 
     # ---- claim ---------------------------------------------------------
 
+    def _build_claim_statement(
+        self,
+        dialect_name: str,
+        worker_type: Optional[str] = None,
+        now: Optional[datetime] = None,
+    ):
+        """Build a single-statement atomic UPDATE...RETURNING claim query."""
+        claim_time = now or datetime.now(timezone.utc)
+        candidate = select(AgentJob.id).where(AgentJob.status == JOB_STATUS_PENDING)
+        if worker_type:
+            candidate = candidate.where(AgentJob.worker_type == worker_type)
+        candidate = candidate.order_by(AgentJob.created_at.asc(), AgentJob.id.asc()).limit(1)
+        if dialect_name == "postgresql":
+            candidate = candidate.with_for_update(skip_locked=True)
+
+        return (
+            update(AgentJob)
+            .where(
+                AgentJob.id == candidate.scalar_subquery(),
+                AgentJob.status == JOB_STATUS_PENDING,
+            )
+            .values(
+                status=JOB_STATUS_RUNNING,
+                started_at=claim_time,
+                finished_at=None,
+            )
+            .returning(AgentJob)
+            .execution_options(synchronize_session=False)
+        )
+
     def claim_next(
 
         self,
@@ -80,50 +110,41 @@ class JobQueue:
 
     ) -> Optional[Dict[str, Any]]:
 
-        """Claim the next pending job with row locking and a conditional update.
+        """Atomically claim the next pending job via single-statement UPDATE...RETURNING.
 
-        Sets status to running and records started_at. Returns the job
-        dict or None if nothing is available.
+        Uses SELECT ... FOR UPDATE SKIP LOCKED inside the UPDATE subquery on PostgreSQL
+        and BEGIN IMMEDIATE + conditional UPDATE...RETURNING (with brief lock retry) on SQLite.
         """
+        import time as _time
+        from sqlalchemy.exc import OperationalError
 
-        now = datetime.now(timezone.utc)
+        max_attempts = 4
+        for attempt in range(max_attempts):
+            now = datetime.now(timezone.utc)
+            try:
+                with SessionLocal() as db:
+                    dialect_name = db.get_bind().dialect.name
+                    if dialect_name == "sqlite":
+                        db.execute(text("BEGIN IMMEDIATE"))
 
-        with SessionLocal() as db:
-
-            if self.engine.dialect.name == "sqlite":
-                db.execute(text("BEGIN IMMEDIATE"))
-
-            # Find pending jobs, optionally filtered by worker_type
-
-            stmt = select(AgentJob).where(AgentJob.status == JOB_STATUS_PENDING)
-
-            if worker_type:
-
-                stmt = stmt.where(AgentJob.worker_type == worker_type)
-
-            stmt = stmt.order_by(AgentJob.created_at.asc()).limit(1).with_for_update(skip_locked=True)
-
-            job = db.execute(stmt).scalar_one_or_none()
-
-            if not job:
-
-                return None
-
-            claimed = db.execute(
-                update(AgentJob)
-                .where(AgentJob.id == job.id, AgentJob.status == JOB_STATUS_PENDING)
-                .values(status=JOB_STATUS_RUNNING, started_at=now, finished_at=None)
-                .execution_options(synchronize_session=False)
-            )
-            if claimed.rowcount != 1:
-                db.rollback()
-                return None
-            job_id = job.id
-            db.commit()
-            db.expire_all()
-            job = db.get(AgentJob, job_id)
-
-            return self._job_to_dict(job)
+                    stmt = self._build_claim_statement(
+                        dialect_name=dialect_name,
+                        worker_type=worker_type,
+                        now=now,
+                    )
+                    job = db.execute(stmt).scalar_one_or_none()
+                    if not job:
+                        db.rollback()
+                        return None
+                    result = self._job_to_dict(job)
+                    db.commit()
+                    return result
+            except OperationalError as exc:
+                if "locked" in str(exc).lower() and attempt < max_attempts - 1:
+                    _time.sleep(0.02 * (attempt + 1))
+                    continue
+                raise
+        return None
 
     # ---- complete ------------------------------------------------------
 
