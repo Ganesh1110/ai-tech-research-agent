@@ -1,34 +1,46 @@
 import React, { useState, useEffect, useCallback } from "react"
-import {
-  TrophyIcon,
-  RefreshIcon,
-  CheckReportIcon,
-} from "../components/common/Icons"
+import { TrophyIcon, RefreshIcon } from "../components/common/Icons"
 import {
   getFounderProfile,
   updateFounderProfile,
   getSkillMatrix,
   updateSkill,
 } from "../services/api"
+import {
+  SectionHeader,
+  KpiTile,
+  Card,
+  Button,
+  Pill,
+  Skeleton,
+  EmptyState,
+  ErrorState,
+  useToast,
+} from "../components/common/ui"
 
-export function GrowthCenter() {
+export function GrowthCenter({ backendReachable = true, onRetry }) {
+  const toast = useToast()
   const [profile, setProfile] = useState(null)
   const [skills, setSkills] = useState([])
-  const [isLoading, setIsLoading] = useState(false)
+  const [hasLoaded, setHasLoaded] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState(null)
   const [isSaving, setIsSaving] = useState(false)
-  const [statusMessage, setStatusMessage] = useState("")
+  const [busySkillId, setBusySkillId] = useState(null)
 
   const loadData = useCallback(async () => {
     setIsLoading(true)
+    setError(null)
     try {
       const [profData, skillsData] = await Promise.all([
-        getFounderProfile().catch(() => null),
-        getSkillMatrix().catch(() => ({ skills: [] })),
+        getFounderProfile(),
+        getSkillMatrix(),
       ])
-      if (profData) setProfile(profData)
-      if (skillsData && skillsData.skills) setSkills(skillsData.skills)
+      setProfile(profData || null)
+      setSkills(skillsData?.skills || [])
+      setHasLoaded(true)
     } catch (err) {
-      console.error("Failed to load growth data:", err)
+      setError(err)
     } finally {
       setIsLoading(false)
     }
@@ -42,18 +54,22 @@ export function GrowthCenter() {
     const targetSkill = skills.find((s) => s.id === skillId)
     if (!targetSkill) return
     const newLevel = Math.min(100, Math.max(0, targetSkill.proficiency_level + delta))
-
+    setBusySkillId(skillId)
     try {
       await updateSkill(skillId, { proficiency_level: newLevel })
       setSkills((prev) =>
         prev.map((s) => (s.id === skillId ? { ...s, proficiency_level: newLevel } : s))
       )
+      toast.success(`${targetSkill.skill_name} updated to ${newLevel}%.`)
     } catch (err) {
-      console.error("Failed to update skill:", err)
+      toast.error(`Failed to update skill: ${err.message || "Request failed"}`)
+    } finally {
+      setBusySkillId(null)
     }
   }
 
-  const handleSaveProfile = async () => {
+  const handleSaveProfile = async (e) => {
+    if (e?.preventDefault) e.preventDefault()
     if (!profile) return
     setIsSaving(true)
     try {
@@ -66,12 +82,11 @@ export function GrowthCenter() {
         primary_goals: profile.primary_goals,
       })
       setProfile(updated)
-      setStatusMessage("Founder profile updated successfully!")
+      toast.success("Founder profile updated successfully!")
     } catch (err) {
-      setStatusMessage(`Failed to update profile: ${err.message}`)
+      toast.error(`Failed to update profile: ${err.message || "Request failed"}`)
     } finally {
       setIsSaving(false)
-      setTimeout(() => setStatusMessage(""), 4000)
     }
   }
 
@@ -84,371 +99,266 @@ export function GrowthCenter() {
 
   const avgProficiency = skills.length
     ? Math.round(skills.reduce((sum, s) => sum + s.proficiency_level, 0) / skills.length)
-    : 0
+    : null
+  const masteredCount = skills.filter((s) => s.proficiency_level >= 80).length
+
+  const isOffline = Boolean(error) || backendReachable === false
+  const kpiUnknown = isOffline || (!hasLoaded && isLoading)
+
+  const getToneClass = (level) => {
+    if (level >= 80) return "is-high"
+    if (level >= 60) return "is-mid"
+    return "is-low"
+  }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 16 }}>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span
-              style={{
-                display: "inline-flex",
-                padding: 8,
-                borderRadius: 10,
-                background: "rgba(234, 179, 8, 0.15)",
-                color: "#facc15",
-              }}
-            >
-              <TrophyIcon size={22} />
-            </span>
-            <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, color: "var(--text-primary)" }}>
-              Personal Self-Growth & Skill Matrix
-            </h1>
-          </div>
-          <p style={{ margin: "6px 0 0 0", color: "var(--text-secondary)", fontSize: 14 }}>
-            Continuous technical mentorship and founder capability tracking linked to your product builds.
-          </p>
-        </div>
+    <div className="page-stack">
+      <SectionHeader
+        kicker="Grow / Founder Capabilities"
+        icon={<TrophyIcon size={22} color="var(--warning-text)" />}
+        title="Personal Self-Growth & Skill Matrix"
+        subtitle="Continuous technical mentorship and founder capability tracking linked to your product builds."
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            pill
+            loading={isLoading}
+            onClick={loadData}
+          >
+            <RefreshIcon size={14} spinning={isLoading} />
+            <span>Refresh Matrix</span>
+          </Button>
+        }
+      />
 
-        <button
-          onClick={loadData}
-          disabled={isLoading}
-          className="btn btn-secondary"
-          style={{ display: "flex", alignItems: "center", gap: 8 }}
-        >
-          <RefreshIcon size={14} spinning={isLoading} />
-          Refresh Matrix
-        </button>
+      {/* Top KPI Row */}
+      <div className="kpi-grid">
+        <KpiTile
+          label="Competency Index"
+          value={kpiUnknown || avgProficiency == null ? "—" : `${avgProficiency}/100`}
+          note={isOffline ? "Unavailable" : `Across ${skills.length} disciplines`}
+          accent="cyan"
+          loading={isLoading && !error && !hasLoaded}
+        />
+        <KpiTile
+          label="Weekly Commitment"
+          value={kpiUnknown || !profile ? "—" : `${profile.weekly_hours ?? 20} hrs`}
+          note={isOffline ? "Unavailable" : "Dedicated deep-work target"}
+          accent="violet"
+          loading={isLoading && !error && !hasLoaded}
+        />
+        <KpiTile
+          label="Focus Domains"
+          value={kpiUnknown || !profile ? "—" : profile.target_domains?.length ?? 0}
+          note={isOffline ? "Unavailable" : "High-leverage startup areas"}
+          accent="indigo"
+          loading={isLoading && !error && !hasLoaded}
+        />
+        <KpiTile
+          label="Skills Mastered (≥80%)"
+          value={kpiUnknown ? "—" : masteredCount}
+          note={isOffline ? "Unavailable" : `${skills.length} total tracked skills`}
+          accent="magenta"
+          loading={isLoading && !error && !hasLoaded}
+        />
       </div>
 
-      {statusMessage && (
-        <div
-          style={{
-            padding: "10px 16px",
-            borderRadius: 8,
-            background: "rgba(74, 222, 128, 0.1)",
-            border: "1px solid rgba(74, 222, 128, 0.3)",
-            color: "#4ade80",
-            fontSize: 13,
+      {error ? (
+        <ErrorState
+          title="Could not load Growth Center"
+          message={error}
+          onRetry={() => {
+            loadData()
+            onRetry?.()
           }}
-        >
-          {statusMessage}
+        />
+      ) : isLoading && !hasLoaded ? (
+        <div className="growth-layout" aria-busy="true" aria-label="Loading skill matrix">
+          <div className="page-stack">
+            <Skeleton variant="card" lines={4} />
+            <Skeleton variant="card" lines={4} />
+          </div>
+          <Skeleton variant="card" lines={6} />
         </div>
-      )}
+      ) : (
+        <div className="growth-layout">
+          {/* Left: Skill Matrix by Categories */}
+          <div className="page-stack">
+            {skills.length === 0 ? (
+              <EmptyState
+                icon={<TrophyIcon size={24} />}
+                title="No competencies tracked yet"
+                description="Refresh the matrix or register founder skill tracks via the backend growth API."
+                action={
+                  <Button variant="primary" size="sm" onClick={loadData}>
+                    Refresh Matrix
+                  </Button>
+                }
+              />
+            ) : (
+              Object.entries(skillsByCategory).map(([category, catSkills]) => (
+                <Card key={category} variant="glass" className="growth-cat-card">
+                  <div className="growth-cat-card__head">
+                    <h3 className="growth-cat-card__title">{category}</h3>
+                    <Pill tone="neutral">{catSkills.length} competencies</Pill>
+                  </div>
 
-      {/* Top Banner Overview */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-          gap: 16,
-        }}
-      >
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600 }}>
-            Overall Competency Index
-          </div>
-          <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6, color: "#38bdf8" }}>
-            {avgProficiency}/100
-          </div>
-          <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>
-            Across {skills.length} tracked technical & founder disciplines
-          </div>
-        </div>
+                  <div className="growth-skill-list">
+                    {catSkills.map((s) => {
+                      const toneClass = getToneClass(s.proficiency_level)
+                      return (
+                        <div key={s.id} className="growth-skill-item">
+                          <div className="growth-skill-item__top">
+                            <div className="growth-skill-item__info">
+                              <div className="growth-skill-item__name">{s.skill_name}</div>
+                              {s.notes && <div className="growth-skill-item__notes">{s.notes}</div>}
+                            </div>
 
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600 }}>
-            Weekly Growth Commitment
-          </div>
-          <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6, color: "#facc15" }}>
-            {profile?.weekly_hours || 20} hrs/week
-          </div>
-          <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>
-            Dedicated deep-work allocation
-          </div>
-        </div>
-
-        <div className="card" style={{ padding: 18 }}>
-          <div style={{ fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600 }}>
-            Active Focus Domains
-          </div>
-          <div style={{ fontSize: 28, fontWeight: 800, marginTop: 6, color: "#c084fc" }}>
-            {profile?.target_domains?.length || 4} Domains
-          </div>
-          <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>
-            High-leverage startup areas
-          </div>
-        </div>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 340px", gap: 24, alignItems: "start" }}>
-        {/* Left: Skill Matrix by Categories */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          {Object.entries(skillsByCategory).map(([category, catSkills]) => (
-            <div key={category} className="card" style={{ padding: 20 }}>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  borderBottom: "1px solid var(--border-subtle)",
-                  paddingBottom: 12,
-                  marginBottom: 16,
-                }}
-              >
-                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--text-primary)" }}>
-                  {category}
-                </h3>
-                <span
-                  style={{
-                    fontSize: 12,
-                    color: "var(--text-secondary)",
-                    background: "rgba(255,255,255,0.06)",
-                    padding: "2px 8px",
-                    borderRadius: 4,
-                  }}
-                >
-                  {catSkills.length} competencies
-                </span>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-                {catSkills.map((s) => {
-                  const progressColor =
-                    s.proficiency_level >= 80 ? "#4ade80" : s.proficiency_level >= 60 ? "#38bdf8" : "#facc15"
-
-                  return (
-                    <div
-                      key={s.id}
-                      style={{
-                        background: "var(--bg-secondary)",
-                        padding: 16,
-                        borderRadius: 8,
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 10,
-                      }}
-                    >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-                        <div>
-                          <div style={{ fontWeight: 600, fontSize: 15, color: "var(--text-primary)" }}>
-                            {s.skill_name}
+                            <div className="growth-skill-item__controls">
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={busySkillId === s.id || s.proficiency_level <= 0}
+                                aria-label={`Decrease ${s.skill_name} proficiency by 5 percent`}
+                                title="Decrease proficiency"
+                                onClick={() => handleUpdateLevel(s.id, -5)}
+                              >
+                                -5%
+                              </Button>
+                              <span className={`growth-skill-item__pct ${toneClass}`}>
+                                {s.proficiency_level}%
+                              </span>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={busySkillId === s.id || s.proficiency_level >= 100}
+                                aria-label={`Increase ${s.skill_name} proficiency by 5 percent`}
+                                title="Level up proficiency"
+                                onClick={() => handleUpdateLevel(s.id, 5)}
+                              >
+                                +5%
+                              </Button>
+                            </div>
                           </div>
-                          {s.notes && (
-                            <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
-                              {s.notes}
+
+                          <progress
+                            className={`growth-progress ${toneClass}`}
+                            max={100}
+                            value={s.proficiency_level}
+                            aria-label={`${s.skill_name} proficiency`}
+                          />
+
+                          <div className="growth-skill-item__meta">
+                            <span>Current: {s.proficiency_level}%</span>
+                            <span>Target Goal: {s.target_level}%</span>
+                          </div>
+
+                          {s.actionable_recommendations?.length > 0 && (
+                            <div className="growth-recs">
+                              <div className="growth-recs__label">
+                                Recommended Micro-Learning Activity:
+                              </div>
+                              {s.actionable_recommendations.map((rec, idx) => (
+                                <div key={idx} className="growth-recs__item">
+                                  <span className="growth-recs__bullet" aria-hidden="true">›</span>
+                                  <span>{rec}</span>
+                                </div>
+                              ))}
                             </div>
                           )}
                         </div>
+                      )
+                    })}
+                  </div>
+                </Card>
+              ))
+            )}
+          </div>
 
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <button
-                            onClick={() => handleUpdateLevel(s.id, -5)}
-                            className="btn btn-secondary"
-                            style={{ padding: "2px 8px", fontSize: 12 }}
-                            title="Decrease proficiency"
-                          >
-                            -5%
-                          </button>
-                          <span
-                            style={{
-                              fontSize: 14,
-                              fontWeight: 700,
-                              color: progressColor,
-                              minWidth: 42,
-                              textAlign: "center",
-                            }}
-                          >
-                            {s.proficiency_level}%
-                          </span>
-                          <button
-                            onClick={() => handleUpdateLevel(s.id, 5)}
-                            className="btn btn-secondary"
-                            style={{ padding: "2px 8px", fontSize: 12 }}
-                            title="Level up proficiency"
-                          >
-                            +5%
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Progress Bar vs Target */}
-                      <div style={{ position: "relative", height: 8, background: "rgba(255,255,255,0.08)", borderRadius: 4, overflow: "hidden" }}>
-                        <div
-                          style={{
-                            width: `${s.proficiency_level}%`,
-                            height: "100%",
-                            background: progressColor,
-                            transition: "width 0.3s",
-                          }}
-                        />
-                      </div>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--text-secondary)" }}>
-                        <span>Current: {s.proficiency_level}%</span>
-                        <span>Target Goal: {s.target_level}%</span>
-                      </div>
-
-                      {/* Actionable Recommendations */}
-                      {s.actionable_recommendations?.length > 0 && (
-                        <div
-                          style={{
-                            marginTop: 4,
-                            borderTop: "1px solid rgba(255,255,255,0.06)",
-                            paddingTop: 8,
-                          }}
-                        >
-                          <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-secondary)", marginBottom: 4 }}>
-                            Recommended Micro-Learning Activity:
-                          </div>
-                          {s.actionable_recommendations.map((rec, idx) => (
-                            <div key={idx} style={{ fontSize: 12, color: "var(--text-primary)", display: "flex", gap: 6 }}>
-                              <span style={{ color: "#38bdf8" }}>›</span>
-                              <span>{rec}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Right: Founder Profile & Objectives */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div className="card" style={{ padding: 20 }}>
-            <h3 style={{ margin: "0 0 16px 0", fontSize: 16, fontWeight: 700, color: "var(--text-primary)" }}>
-              Founder Profile & Goals
-            </h3>
+          {/* Right: Founder Profile & Objectives */}
+          <Card variant="glass" className="growth-profile-card">
+            <h3 className="growth-profile-card__title">Founder Profile &amp; Goals</h3>
 
             {profile ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                <div>
-                  <label style={{ fontSize: 11, color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600 }}>
-                    Name & Role
+              <form onSubmit={handleSaveProfile} className="growth-profile-form">
+                <div className="growth-field-group">
+                  <label htmlFor="growth-profile-name" className="growth-field-label">
+                    Name &amp; Role
                   </label>
                   <input
+                    id="growth-profile-name"
                     type="text"
-                    value={profile.name}
+                    className="studio-input"
+                    value={profile.name || ""}
                     onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-                    style={{
-                      width: "100%",
-                      marginTop: 4,
-                      padding: "8px 10px",
-                      background: "var(--bg-secondary)",
-                      border: "1px solid var(--border-subtle)",
-                      borderRadius: 6,
-                      color: "var(--text-primary)",
-                      fontSize: 13,
-                    }}
+                    placeholder="Founder name"
                   />
+                  <label htmlFor="growth-profile-title" className="sr-only">
+                    Founder role or title
+                  </label>
                   <input
+                    id="growth-profile-title"
                     type="text"
-                    value={profile.title}
+                    className="studio-input"
+                    value={profile.title || ""}
                     onChange={(e) => setProfile({ ...profile, title: e.target.value })}
-                    style={{
-                      width: "100%",
-                      marginTop: 6,
-                      padding: "8px 10px",
-                      background: "var(--bg-secondary)",
-                      border: "1px solid var(--border-subtle)",
-                      borderRadius: 6,
-                      color: "var(--text-primary)",
-                      fontSize: 13,
-                    }}
+                    placeholder="Role / Title"
                   />
                 </div>
 
-                <div>
-                  <label style={{ fontSize: 11, color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600 }}>
+                <div className="growth-field-group">
+                  <label htmlFor="growth-profile-hours" className="growth-field-label">
                     Weekly Deep-Work Hours
                   </label>
                   <input
+                    id="growth-profile-hours"
                     type="number"
                     min="1"
                     max="80"
-                    value={profile.weekly_hours}
+                    className="studio-input"
+                    value={profile.weekly_hours ?? 20}
                     onChange={(e) => setProfile({ ...profile, weekly_hours: Number(e.target.value) })}
-                    style={{
-                      width: "100%",
-                      marginTop: 4,
-                      padding: "8px 10px",
-                      background: "var(--bg-secondary)",
-                      border: "1px solid var(--border-subtle)",
-                      borderRadius: 6,
-                      color: "var(--text-primary)",
-                      fontSize: 13,
-                    }}
                   />
                 </div>
 
-                <div>
-                  <label style={{ fontSize: 11, color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600 }}>
-                    Strategic Focus Domains
-                  </label>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                    {profile.target_domains?.map((d, i) => (
-                      <span
-                        key={i}
-                        style={{
-                          fontSize: 11,
-                          padding: "3px 8px",
-                          borderRadius: 4,
-                          background: "rgba(139, 92, 246, 0.15)",
-                          color: "#c084fc",
-                        }}
-                      >
+                <div className="growth-field-group">
+                  <span className="growth-field-label">Strategic Focus Domains</span>
+                  <div className="growth-domains-row">
+                    {(profile.target_domains || []).map((d, i) => (
+                      <Pill key={i} tone="violet">
                         {d}
-                      </span>
+                      </Pill>
                     ))}
                   </div>
                 </div>
 
-                <div>
-                  <label style={{ fontSize: 11, color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: 600 }}>
-                    Core Startup Objectives
-                  </label>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
-                    {profile.primary_goals?.map((g, i) => (
-                      <div
-                        key={i}
-                        style={{
-                          fontSize: 12,
-                          color: "var(--text-primary)",
-                          background: "var(--bg-secondary)",
-                          padding: "6px 10px",
-                          borderRadius: 6,
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 6,
-                        }}
-                      >
-                        <span style={{ color: "#4ade80" }}>✓</span>
+                <div className="growth-field-group">
+                  <span className="growth-field-label">Core Startup Objectives</span>
+                  <div className="growth-goals-list">
+                    {(profile.primary_goals || []).map((g, i) => (
+                      <div key={i} className="growth-goal-item">
+                        <span className="growth-goal-item__check" aria-hidden="true">✓</span>
                         <span>{g}</span>
                       </div>
                     ))}
                   </div>
                 </div>
 
-                <button
-                  onClick={handleSaveProfile}
-                  disabled={isSaving}
-                  className="btn btn-primary"
-                  style={{ marginTop: 10, width: "100%" }}
-                >
+                <Button type="submit" variant="primary" loading={isSaving}>
                   {isSaving ? "Saving Profile..." : "Save Profile"}
-                </button>
-              </div>
+                </Button>
+              </form>
             ) : (
-              <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>Loading profile...</div>
+              <EmptyState
+                icon={<TrophyIcon size={20} />}
+                title="No founder profile loaded"
+                description="Configure a founder profile via the backend API or refresh."
+              />
             )}
-          </div>
+          </Card>
         </div>
-      </div>
+      )}
     </div>
   )
 }
