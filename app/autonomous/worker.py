@@ -5,7 +5,10 @@ collector or specialist. Runs independently of the scheduler.
 """
 
 import logging
+import os
+import threading
 import time
+import uuid
 from typing import Any, Callable, Dict, Optional
 
 from app.autonomous.discovery_manager import DiscoveryManager
@@ -28,9 +31,20 @@ class JobWorker:
 
     """Executes jobs claimed from the job queue."""
 
-    def __init__(self, job_queue: Optional[JobQueue] = None):
+    def __init__(
+        self,
+        job_queue: Optional[JobQueue] = None,
+        worker_id: Optional[str] = None,
+        lease_seconds: int = 120,
+        heartbeat_interval: float = 30.0,
+        stale_recovery_interval: float = 60.0,
+    ):
 
         self.job_queue = job_queue or JobQueue()
+        self.worker_id = worker_id or f"worker-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        self.lease_seconds = lease_seconds
+        self.heartbeat_interval = heartbeat_interval
+        self.stale_recovery_interval = stale_recovery_interval
         self._last_stale_recovery = 0.0
 
         self.discovery_manager = DiscoveryManager()
@@ -61,20 +75,49 @@ class JobWorker:
 
     # ---- main loop -----------------------------------------------------
 
+    def _start_heartbeat(self, job_id: int) -> tuple[threading.Event, threading.Thread]:
+        stop_event = threading.Event()
+
+        def _beat():
+            while not stop_event.wait(self.heartbeat_interval):
+                try:
+                    alive = self.job_queue.heartbeat(
+                        job_id,
+                        claimed_by=self.worker_id,
+                        lease_seconds=self.lease_seconds,
+                    )
+                    if not alive:
+                        break
+                except Exception:
+                    logger.exception("Heartbeat failed for job %s", job_id)
+
+        thread = threading.Thread(
+            target=_beat,
+            name=f"job-heartbeat-{job_id}",
+            daemon=True,
+        )
+        thread.start()
+        return stop_event, thread
+
     def process_next(self, worker_type: Optional[str] = None) -> bool:
 
         """Claim and execute the next job. Returns True if a job was processed."""
 
         now = time.monotonic()
-        if now - self._last_stale_recovery >= 60:
+        if now - self._last_stale_recovery >= self.stale_recovery_interval:
             self.job_queue.recover_stale_jobs()
             self._last_stale_recovery = now
-        job = self.job_queue.claim_next(worker_type=worker_type)
+        job = self.job_queue.claim_next(
+            worker_type=worker_type,
+            claimed_by=self.worker_id,
+            lease_seconds=self.lease_seconds,
+        )
 
         if not job:
 
             return False
 
+        stop_hb, hb_thread = self._start_heartbeat(job["id"])
         try:
 
             handler = self._worker_handlers.get(job["worker_type"])
@@ -86,7 +129,10 @@ class JobWorker:
             result = handler(job)
 
             self.job_queue.complete(
-                job["id"], result=result, expected_started_at=job.get("started_at")
+                job["id"],
+                result=result,
+                expected_started_at=job.get("started_at"),
+                claimed_by=self.worker_id,
             )
 
         except Exception as exc:  # noqa: BLE001
@@ -94,8 +140,16 @@ class JobWorker:
             logger.exception("Job %s failed", job["id"])
 
             self.job_queue.fail(
-                job["id"], str(exc), expected_started_at=job.get("started_at")
+                job["id"],
+                str(exc),
+                retry=True,
+                expected_started_at=job.get("started_at"),
+                claimed_by=self.worker_id,
             )
+
+        finally:
+            stop_hb.set()
+            hb_thread.join(timeout=1.0)
 
         cycle_id = (job.get("payload") or {}).get("cycle_id")
         if cycle_id:

@@ -725,6 +725,16 @@ class AgentJob(Base):
 
     max_retries: Mapped[int] = mapped_column(Integer, default=3)
 
+    claimed_by: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+
+    heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
 
 class BrainstormSession(Base):
 

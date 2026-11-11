@@ -239,6 +239,9 @@ def migrate_database():
         ("discovered_items", "feedback_updated_at", "TIMESTAMP"),
         ("startup_opportunities", "feedback_vote", "INTEGER"),
         ("startup_opportunities", "feedback_updated_at", "TIMESTAMP"),
+        ("agent_jobs", "claimed_by", "VARCHAR(100)"),
+        ("agent_jobs", "lease_expires_at", "TIMESTAMP"),
+        ("agent_jobs", "heartbeat_at", "TIMESTAMP"),
     )
 
     with engine.begin() as connection:

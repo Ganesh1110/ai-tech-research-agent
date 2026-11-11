@@ -75,9 +75,14 @@ class JobQueue:
         dialect_name: str,
         worker_type: Optional[str] = None,
         now: Optional[datetime] = None,
+        claimed_by: Optional[str] = None,
+        lease_seconds: int = 120,
     ):
         """Build a single-statement atomic UPDATE...RETURNING claim query."""
+        from datetime import timedelta
+
         claim_time = now or datetime.now(timezone.utc)
+        lease_until = claim_time + timedelta(seconds=lease_seconds)
         candidate = select(AgentJob.id).where(AgentJob.status == JOB_STATUS_PENDING)
         if worker_type:
             candidate = candidate.where(AgentJob.worker_type == worker_type)
@@ -95,6 +100,9 @@ class JobQueue:
                 status=JOB_STATUS_RUNNING,
                 started_at=claim_time,
                 finished_at=None,
+                claimed_by=claimed_by,
+                heartbeat_at=claim_time,
+                lease_expires_at=lease_until,
             )
             .returning(AgentJob)
             .execution_options(synchronize_session=False)
@@ -108,6 +116,10 @@ class JobQueue:
 
         claim_seconds: int = 300,
 
+        claimed_by: Optional[str] = None,
+
+        lease_seconds: Optional[int] = None,
+
     ) -> Optional[Dict[str, Any]]:
 
         """Atomically claim the next pending job via single-statement UPDATE...RETURNING.
@@ -115,9 +127,13 @@ class JobQueue:
         Uses SELECT ... FOR UPDATE SKIP LOCKED inside the UPDATE subquery on PostgreSQL
         and BEGIN IMMEDIATE + conditional UPDATE...RETURNING (with brief lock retry) on SQLite.
         """
+        import os
+        import threading
         import time as _time
         from sqlalchemy.exc import OperationalError
 
+        effective_lease = lease_seconds if lease_seconds is not None else claim_seconds
+        owner = claimed_by or f"worker-{os.getpid()}-{threading.get_ident()}"
         max_attempts = 4
         for attempt in range(max_attempts):
             now = datetime.now(timezone.utc)
@@ -131,6 +147,8 @@ class JobQueue:
                         dialect_name=dialect_name,
                         worker_type=worker_type,
                         now=now,
+                        claimed_by=owner,
+                        lease_seconds=effective_lease,
                     )
                     job = db.execute(stmt).scalar_one_or_none()
                     if not job:
@@ -146,6 +164,33 @@ class JobQueue:
                 raise
         return None
 
+    def heartbeat(
+        self,
+        job_id: int,
+        claimed_by: Optional[str] = None,
+        lease_seconds: int = 120,
+    ) -> bool:
+        """Renew lease_expires_at and heartbeat_at if caller still owns the running job."""
+        from datetime import timedelta
+
+        now = datetime.now(timezone.utc)
+        lease_until = now + timedelta(seconds=lease_seconds)
+        conditions = [
+            AgentJob.id == job_id,
+            AgentJob.status == JOB_STATUS_RUNNING,
+        ]
+        if claimed_by is not None:
+            conditions.append(AgentJob.claimed_by == claimed_by)
+
+        with SessionLocal() as db:
+            res = db.execute(
+                update(AgentJob)
+                .where(*conditions)
+                .values(heartbeat_at=now, lease_expires_at=lease_until)
+            )
+            db.commit()
+            return res.rowcount == 1
+
     # ---- complete ------------------------------------------------------
 
     def complete(
@@ -158,9 +203,11 @@ class JobQueue:
 
         expected_started_at: Optional[str] = None,
 
-    ) -> None:
+        claimed_by: Optional[str] = None,
 
-        """Mark a job as completed with an optional result."""
+    ) -> bool:
+
+        """Mark a job as completed with an optional result if caller still owns the lease."""
 
         now = datetime.now(timezone.utc)
 
@@ -170,29 +217,37 @@ class JobQueue:
 
             if not job:
 
-                return
+                return False
 
-            if job.status != JOB_STATUS_RUNNING or (
-                expected_started_at and job.started_at and job.started_at.isoformat() != expected_started_at
-            ):
-                return
+            if job.status != JOB_STATUS_RUNNING:
+                return False
+            if expected_started_at and job.started_at and job.started_at.isoformat() != expected_started_at:
+                return False
+            if claimed_by is not None and job.claimed_by != claimed_by:
+                return False
+
             values: Dict[str, Any] = {
                 "status": JOB_STATUS_COMPLETED,
                 "finished_at": now,
+                "lease_expires_at": None,
                 "error": None,
             }
             if result is not None:
                 values["result"] = result
-            db.execute(
+            conditions = [
+                AgentJob.id == job_id,
+                AgentJob.status == JOB_STATUS_RUNNING,
+                AgentJob.started_at == job.started_at,
+            ]
+            if claimed_by is not None:
+                conditions.append(AgentJob.claimed_by == claimed_by)
+            res = db.execute(
                 update(AgentJob)
-                .where(
-                    AgentJob.id == job_id,
-                    AgentJob.status == JOB_STATUS_RUNNING,
-                    AgentJob.started_at == job.started_at,
-                )
+                .where(*conditions)
                 .values(**values)
             )
             db.commit()
+            return res.rowcount == 1
 
     # ---- fail ----------------------------------------------------------
 
@@ -208,9 +263,11 @@ class JobQueue:
 
         expected_started_at: Optional[str] = None,
 
-    ) -> None:
+        claimed_by: Optional[str] = None,
 
-        """Mark a job as failed, optionally retrying later."""
+    ) -> bool:
+
+        """Mark a job as failed or re-queue for retry if caller still owns the lease."""
 
         now = datetime.now(timezone.utc)
 
@@ -220,32 +277,47 @@ class JobQueue:
 
             if not job:
 
-                return
+                return False
 
-            if job.status != JOB_STATUS_RUNNING or (
-                expected_started_at and job.started_at and job.started_at.isoformat() != expected_started_at
-            ):
-                return
+            if job.status != JOB_STATUS_RUNNING:
+                return False
+            if expected_started_at and job.started_at and job.started_at.isoformat() != expected_started_at:
+                return False
+            if claimed_by is not None and job.claimed_by != claimed_by:
+                return False
+
             if retry and job.retry_count < job.max_retries:
                 values = {
                     "error": error,
-                    "finished_at": now,
+                    "finished_at": None,
                     "retry_count": job.retry_count + 1,
                     "status": JOB_STATUS_PENDING,
                     "started_at": None,
+                    "claimed_by": None,
+                    "lease_expires_at": None,
+                    "heartbeat_at": None,
                 }
             else:
-                values = {"error": error, "finished_at": now, "status": JOB_STATUS_FAILED}
-            db.execute(
+                values = {
+                    "error": error,
+                    "finished_at": now,
+                    "lease_expires_at": None,
+                    "status": JOB_STATUS_FAILED,
+                }
+            conditions = [
+                AgentJob.id == job_id,
+                AgentJob.status == JOB_STATUS_RUNNING,
+                AgentJob.started_at == job.started_at,
+            ]
+            if claimed_by is not None:
+                conditions.append(AgentJob.claimed_by == claimed_by)
+            res = db.execute(
                 update(AgentJob)
-                .where(
-                    AgentJob.id == job_id,
-                    AgentJob.status == JOB_STATUS_RUNNING,
-                    AgentJob.started_at == job.started_at,
-                )
+                .where(*conditions)
                 .values(**values)
             )
             db.commit()
+            return res.rowcount == 1
 
     # ---- query ---------------------------------------------------------
 
@@ -317,26 +389,27 @@ class JobQueue:
 
     def recover_stale_jobs(self, older_than_seconds: int = 600) -> int:
 
-        """Retry stale running jobs, failing them after their retry budget is used."""
-
-        cutoff = datetime.now(timezone.utc)
+        """Retry stale running jobs whose lease expired (or started_at predates cutoff)."""
 
         from datetime import timedelta
+        from sqlalchemy import or_
 
-        cutoff = cutoff - timedelta(seconds=older_than_seconds)
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(seconds=older_than_seconds)
 
         with SessionLocal() as db:
 
             stmt = select(AgentJob).where(
-
                 and_(
-
                     AgentJob.status == JOB_STATUS_RUNNING,
-
-                    AgentJob.started_at < cutoff,
-
+                    or_(
+                        AgentJob.lease_expires_at < now,
+                        and_(
+                            AgentJob.lease_expires_at.is_(None),
+                            AgentJob.started_at < cutoff,
+                        ),
+                    ),
                 )
-
             )
 
             rows = db.execute(stmt).scalars().all()
@@ -349,28 +422,41 @@ class JobQueue:
                 if cycle_id is not None:
                     cycle_ids.add(cycle_id)
 
-                stale_error = (job.error or "") + "\nRecovered stale running job"
+                stale_error = ((job.error or "") + "\nRecovered stale running job").strip()
                 if job.retry_count < job.max_retries:
                     values = {
                         "retry_count": job.retry_count + 1,
                         "status": JOB_STATUS_PENDING,
                         "started_at": None,
                         "finished_at": None,
+                        "claimed_by": None,
+                        "lease_expires_at": None,
+                        "heartbeat_at": None,
                         "error": stale_error,
                     }
                 else:
                     values = {
                         "status": JOB_STATUS_FAILED,
-                        "finished_at": datetime.now(timezone.utc),
+                        "finished_at": now,
+                        "lease_expires_at": None,
                         "error": stale_error + "\nStale job exhausted retries",
                     }
+                conditions = [
+                    AgentJob.id == job.id,
+                    AgentJob.status == JOB_STATUS_RUNNING,
+                    AgentJob.started_at == job.started_at,
+                ]
+                if job.claimed_by is not None:
+                    conditions.append(AgentJob.claimed_by == job.claimed_by)
+                else:
+                    conditions.append(AgentJob.claimed_by.is_(None))
+                if job.lease_expires_at is not None:
+                    conditions.append(AgentJob.lease_expires_at == job.lease_expires_at)
+                else:
+                    conditions.append(AgentJob.lease_expires_at.is_(None))
                 recovered = db.execute(
                     update(AgentJob)
-                    .where(
-                        AgentJob.id == job.id,
-                        AgentJob.status == JOB_STATUS_RUNNING,
-                        AgentJob.started_at == job.started_at,
-                    )
+                    .where(*conditions)
                     .values(**values)
                 )
                 if recovered.rowcount == 1:
@@ -427,6 +513,16 @@ class JobQueue:
             "retry_count": job.retry_count,
 
             "max_retries": job.max_retries,
+
+            "claimed_by": job.claimed_by,
+
+            "lease_expires_at": job.lease_expires_at.isoformat()
+            if job.lease_expires_at
+            else None,
+
+            "heartbeat_at": job.heartbeat_at.isoformat()
+            if job.heartbeat_at
+            else None,
 
         }
 
