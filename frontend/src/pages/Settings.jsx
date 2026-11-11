@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useCallback } from "react"
 import {
   SettingsIcon,
   CheckCircleIcon,
@@ -7,20 +7,29 @@ import {
   RefreshIcon,
   ShieldCheckIcon,
   BrainIcon,
-  GlobeIcon,
-  CubeIcon,
-  BoltIcon,
 } from "../components/common/Icons"
 import {
   runAgent,
   runWorkflow,
-  runOrchestrate,
   runEvaluate,
   getStoredApiKey,
   setStoredApiKey,
   getLLMStatus,
   switchLLMProfile,
 } from "../services/api"
+import {
+  SectionHeader,
+  KpiTile,
+  Card,
+  Button,
+  Pill,
+  StatusDot,
+  Tabs,
+  Skeleton,
+  EmptyState,
+  ErrorState,
+  useToast,
+} from "../components/common/ui"
 
 export function Settings({
   healthData,
@@ -29,6 +38,7 @@ export function Settings({
   onStopScheduler,
   onRefreshHealth,
 }) {
+  const toast = useToast()
   const [activeSection, setActiveSection] = useState("general")
   const [manualOutput, setManualOutput] = useState(null)
   const [isManualRunning, setIsManualRunning] = useState(false)
@@ -38,29 +48,36 @@ export function Settings({
 
   // Dual LLM Provider state
   const [llmStatus, setLlmStatus] = useState(null)
+  const [isLlmLoading, setIsLlmLoading] = useState(true)
+  const [llmError, setLlmError] = useState(null)
   const [isSwitchingLlm, setIsSwitchingLlm] = useState(false)
   const [llmMsg, setLlmMsg] = useState("")
   const [selectedHostedModel, setSelectedHostedModel] = useState("qwen2.5:14b")
   const [selectedLocalModel, setSelectedLocalModel] = useState("llama3.1:8b")
-  const [customBaseUrl, setCustomBaseUrl] = useState("")
-  const [customModel, setCustomModel] = useState("")
 
-  const refreshLLMInfo = async () => {
+  const refreshLLMInfo = useCallback(async () => {
+    setIsLlmLoading(true)
+    setLlmError(null)
     try {
       const res = await getLLMStatus()
       if (res) {
         setLlmStatus(res)
         if (res.profiles?.hosted?.model) setSelectedHostedModel(res.profiles.hosted.model)
         if (res.profiles?.local?.model) setSelectedLocalModel(res.profiles.local.model)
+      } else {
+        setLlmStatus(null)
       }
     } catch (e) {
-      console.warn("Failed to query LLM status:", e)
+      setLlmError(e)
+      setLlmStatus(null)
+    } finally {
+      setIsLlmLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     refreshLLMInfo()
-  }, [])
+  }, [refreshLLMInfo])
 
   async function handleSwitchProvider(provider, modelOverride, baseOverride) {
     setIsSwitchingLlm(true)
@@ -72,16 +89,25 @@ export function Settings({
         baseUrl: baseOverride,
       })
       setLlmStatus(updated)
-      setLlmMsg(`Active AI provider changed to ${provider === "hosted" ? "Infospica Cloud" : provider === "local" ? "Local System Ollama" : "Custom Endpoint"} (${updated.active_model})`)
+      const providerLabel =
+        provider === "hosted"
+          ? "Infospica Cloud"
+          : provider === "local"
+          ? "Local System Ollama"
+          : "Custom Endpoint"
+      const successText = `Active AI provider changed to ${providerLabel} (${updated.active_model})`
+      setLlmMsg(successText)
+      toast.success(successText)
       if (onRefreshHealth) onRefreshHealth()
       setTimeout(() => setLlmMsg(""), 6000)
     } catch (err) {
       const errStr = err.message || String(err)
-      if (errStr.toLowerCase().includes("not found") || errStr.includes("404")) {
-        setLlmMsg("Backend server needs a restart to register the new /api/llm/switch route. Please restart your backend server: uvicorn app.api.server:app --reload")
-      } else {
-        setLlmMsg(`Failed to switch provider: ${errStr}`)
-      }
+      const failureText =
+        errStr.toLowerCase().includes("not found") || errStr.includes("404")
+          ? "Backend server needs a restart to register the new /api/llm/switch route."
+          : `Failed to switch provider: ${errStr}`
+      setLlmMsg(failureText)
+      toast.error(failureText)
     } finally {
       setIsSwitchingLlm(false)
     }
@@ -91,11 +117,12 @@ export function Settings({
     e.preventDefault()
     setStoredApiKey(apiKeyInput.trim())
     setAuthMsg("API key saved! Requests will include this key.")
+    toast.success("API key saved.")
     setTimeout(() => setAuthMsg(""), 4000)
     if (onRefreshHealth) onRefreshHealth()
   }
 
-  const isRunning = schedulerStatus?.running ?? true
+  const isRunning = schedulerStatus?.running ?? false
 
   async function handleRunSingleAgent(e) {
     e.preventDefault()
@@ -106,8 +133,10 @@ export function Settings({
     try {
       const data = await runAgent(objective)
       setManualOutput({ title: "Agent Run Result", data })
+      toast.success("Agent run completed.")
     } catch (err) {
       setManualOutput({ title: "Error", data: { error: err.message || String(err) } })
+      toast.error(`Agent run failed: ${err.message || String(err)}`)
     } finally {
       setIsManualRunning(false)
     }
@@ -124,8 +153,10 @@ export function Settings({
     try {
       const data = await runWorkflow({ workflowType, objective, criteria })
       setManualOutput({ title: "Workflow Result", data })
+      toast.success("Workflow run completed.")
     } catch (err) {
       setManualOutput({ title: "Error", data: { error: err.message || String(err) } })
+      toast.error(`Workflow failed: ${err.message || String(err)}`)
     } finally {
       setIsManualRunning(false)
     }
@@ -137,628 +168,548 @@ export function Settings({
     try {
       const data = await runEvaluate()
       setManualOutput({ title: "Evaluation Report", data })
+      toast.success("Evaluation suite completed.")
     } catch (err) {
       setManualOutput({ title: "Error", data: { error: err.message || String(err) } })
+      toast.error(`Evaluation suite failed: ${err.message || String(err)}`)
     } finally {
       setIsManualRunning(false)
     }
   }
 
+  const llmUnavailable = Boolean(llmError)
+  const runtimeAvailable = llmStatus?.is_available ?? healthData?.ollama_available
+  const activeProvider = llmStatus?.active_provider ?? healthData?.llm_provider
+  const activeProviderName =
+    llmUnavailable && !healthData
+      ? "—"
+      : activeProvider === "hosted"
+      ? "Infospica Cloud"
+      : activeProvider === "local"
+      ? "Local Ollama"
+      : activeProvider
+      ? "Custom LLM"
+      : "—"
+  const activeModelDisplay =
+    llmUnavailable && !healthData
+      ? "—"
+      : llmStatus?.active_model ||
+        healthData?.ollama_model ||
+        (activeProvider === "local" ? "llama3.1:8b" : activeProvider ? "qwen2.5:14b" : "—")
+
+  const hasHostedProfile = Boolean(llmStatus?.profiles?.hosted)
+  const hasLocalProfile = Boolean(llmStatus?.profiles?.local)
+  const hasAnyProfiles = hasHostedProfile || hasLocalProfile
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <div>
-          <h2 style={{ fontSize: 22, fontWeight: 700, color: "var(--text-bright)", display: "flex", alignItems: "center", gap: 10 }}>
-            <SettingsIcon size={22} color="var(--accent-purple-light)" />
-            <span>Agent Platform Settings & Diagnostic Control</span>
-          </h2>
-          <p style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>
-            Manage autonomous scheduler cadence, local Ollama endpoints, scoring factors, and manual test suites
-          </p>
-        </div>
+    <div className="page-stack">
+      <SectionHeader
+        kicker="System / Control & Runtime"
+        icon={<SettingsIcon size={22} color="var(--violet-soft)" />}
+        title="Agent Platform Settings & Diagnostic Control"
+        subtitle="Manage autonomous scheduler cadence, local Ollama endpoints, API authentication, and manual test suites."
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            pill
+            loading={isLlmLoading}
+            onClick={() => {
+              refreshLLMInfo()
+              if (onRefreshHealth) onRefreshHealth()
+            }}
+          >
+            <RefreshIcon size={14} />
+            <span>Probe Endpoints</span>
+          </Button>
+        }
+      />
+
+      <div className="kpi-grid">
+        <KpiTile
+          label="Scheduler Status"
+          value={isRunning ? "Active" : "Paused"}
+          note="5-minute (300s) scan cadence"
+          accent="violet"
+        />
+        <KpiTile
+          label="Active Provider"
+          value={activeProviderName}
+          note={llmUnavailable && !healthData ? "Unavailable" : "Configured inference route"}
+          accent="cyan"
+          loading={isLlmLoading && !llmStatus && !llmError}
+        />
+        <KpiTile
+          label="Runtime Model"
+          value={activeModelDisplay}
+          note={
+            llmUnavailable && !healthData
+              ? "Unavailable"
+              : runtimeAvailable
+              ? "Online & serving"
+              : "Offline"
+          }
+          accent="indigo"
+          loading={isLlmLoading && !llmStatus && !llmError}
+        />
+        <KpiTile
+          label="Client API Key"
+          value={apiKeyInput ? "Configured" : "Not Set"}
+          note="Stored locally in browser"
+          accent="magenta"
+        />
       </div>
 
-      {/* Tabs */}
-      <div style={{ display: "flex", gap: 10, borderBottom: "1px solid var(--border-subtle)", paddingBottom: 10 }}>
-        <button
-          onClick={() => setActiveSection("general")}
-          style={{
-            background: activeSection === "general" ? "rgba(139, 92, 246, 0.2)" : "transparent",
-            color: activeSection === "general" ? "#ffffff" : "var(--text-dim)",
-            border: activeSection === "general" ? "1px solid rgba(139, 92, 246, 0.4)" : "1px solid transparent",
-            padding: "6px 16px",
-            borderRadius: 8,
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
-          Scheduler & Connectivity
-        </button>
-        <button
-          onClick={() => setActiveSection("manual")}
-          style={{
-            background: activeSection === "manual" ? "rgba(139, 92, 246, 0.2)" : "transparent",
-            color: activeSection === "manual" ? "#ffffff" : "var(--text-dim)",
-            border: activeSection === "manual" ? "1px solid rgba(139, 92, 246, 0.4)" : "1px solid transparent",
-            padding: "6px 16px",
-            borderRadius: 8,
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
-          Manual Agent Executions & Testing
-        </button>
-      </div>
+      <Tabs
+        idPrefix="settings-tabs"
+        ariaLabel="Settings workspace sections"
+        tabs={[
+          { id: "general", label: "Scheduler & Connectivity" },
+          { id: "manual", label: "Manual Agent Executions & Testing" },
+        ]}
+        value={activeSection}
+        onChange={setActiveSection}
+      />
 
       {activeSection === "general" ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+        <div
+          id="settings-tabs-panel-general"
+          role="tabpanel"
+          aria-labelledby="settings-tabs-tab-general"
+          className="page-stack"
+        >
           {/* Autonomous Scheduler Card */}
-          <div className="glass-panel" style={{ padding: "24px" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-              <div>
-                <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-bright)" }}>
-                  Autonomous Scheduler (APScheduler)
-                </h3>
-                <p style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>
+          <Card variant="glass" className="settings-card">
+            <div className="settings-card__header">
+              <div className="settings-card__heading">
+                <h3 className="settings-card__title">Autonomous Scheduler (APScheduler)</h3>
+                <p className="settings-card__sub">
                   Operates background research collection cycles every 5 minutes (300 seconds)
                 </p>
               </div>
 
-              <button
+              <Button
+                variant={isRunning ? "danger" : "warning"}
+                size="sm"
+                pill
                 onClick={isRunning ? onStopScheduler : onStartScheduler}
-                className={isRunning ? "btn-secondary" : "btn-primary"}
-                style={{
-                  background: isRunning ? "rgba(244, 63, 94, 0.15)" : undefined,
-                  borderColor: isRunning ? "rgba(244, 63, 94, 0.4)" : undefined,
-                  color: isRunning ? "var(--accent-rose)" : undefined,
-                }}
               >
-                {isRunning ? <SquareIcon size={14} color="var(--accent-rose)" /> : <PlayIcon size={14} />}
+                {isRunning ? <SquareIcon size={12} /> : <PlayIcon size={12} />}
                 <span>{isRunning ? "Stop Scheduler" : "Start Scheduler"}</span>
-              </button>
+              </Button>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
-              <div style={{ background: "rgba(255, 255, 255, 0.02)", padding: "12px 16px", borderRadius: 10, border: "1px solid var(--border-subtle)" }}>
-                <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Current State</div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: isRunning ? "var(--accent-emerald)" : "var(--accent-rose)", marginTop: 2 }}>
-                  {isRunning ? "Active & Monitoring" : "Stopped"}
+            <div className="settings-stat-grid">
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Current State</div>
+                <div
+                  className={`settings-stat-box__value ${
+                    isRunning ? "is-success" : "is-warning"
+                  }`}
+                >
+                  {isRunning ? "Active & Monitoring" : "Paused"}
                 </div>
               </div>
 
-              <div style={{ background: "rgba(255, 255, 255, 0.02)", padding: "12px 16px", borderRadius: 10, border: "1px solid var(--border-subtle)" }}>
-                <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Cycle Cadence</div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: "var(--text-bright)", marginTop: 2 }}>
-                  5 Minutes (300s)
-                </div>
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Cycle Cadence</div>
+                <div className="settings-stat-box__value">5 Minutes (300s)</div>
               </div>
 
-              <div style={{ background: "rgba(255, 255, 255, 0.02)", padding: "12px 16px", borderRadius: 10, border: "1px solid var(--border-subtle)" }}>
-                <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Execution Model</div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: "var(--accent-cyan)", marginTop: 2 }}>
-                  Async SQLite Queue
-                </div>
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Execution Model</div>
+                <div className="settings-stat-box__value is-cyan">Async SQLite Queue</div>
               </div>
             </div>
-          </div>
+          </Card>
 
           {/* AI LLM Runtime & Dual Provider Configuration */}
-          <div className="glass-panel" style={{ padding: "24px" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
-              <div>
-                <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-bright)", display: "flex", alignItems: "center", gap: 8 }}>
-                  <BrainIcon size={18} color="#a855f7" />
-                  <span>AI Model & Runtime Setup</span>
+          <Card variant="glass" className="settings-card">
+            <div className="settings-card__header">
+              <div className="settings-card__heading">
+                <h3 className="settings-card__title">
+                  <BrainIcon size={18} color="var(--violet)" />
+                  <span>AI Model &amp; Runtime Setup</span>
                 </h3>
-                <p style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>
-                  Switch between Infospica Cloud AI and your local system's Ollama runtime anytime.
+                <p className="settings-card__sub">
+                  Switch between Infospica Cloud AI and your local system&apos;s Ollama runtime anytime.
                 </p>
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div className="settings-header-actions">
                 {llmMsg && (
-                  <span style={{ fontSize: 12, color: "#10b981", fontWeight: 600 }}>
+                  <Pill tone={llmMsg.toLowerCase().includes("fail") || llmMsg.toLowerCase().includes("restart") ? "danger" : "success"}>
                     {llmMsg}
-                  </span>
+                  </Pill>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    refreshLLMInfo()
-                    if (onRefreshHealth) onRefreshHealth()
-                  }}
-                  className="btn-secondary"
-                  style={{ padding: "6px 12px", fontSize: 12 }}
-                >
-                  <RefreshIcon size={13} />
-                  <span>Probe Endpoints</span>
-                </button>
               </div>
             </div>
 
-            {/* Active Provider Banner */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "12px 16px",
-                borderRadius: 10,
-                background: "rgba(124, 58, 237, 0.12)",
-                border: "1px solid rgba(124, 58, 237, 0.3)",
-                marginBottom: 20,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ fontSize: 18 }}>
-                  {llmStatus?.active_provider === "hosted" ? "☁️" : llmStatus?.active_provider === "local" ? "💻" : "⚙️"}
-                </span>
-                <div>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.5px" }}>
-                    Currently Active AI Runtime
-                  </div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: "#f8fafc", marginTop: 1 }}>
-                    {llmStatus?.active_provider === "hosted"
-                      ? "Infospica Cloud AI (Remote Endpoint)"
-                      : llmStatus?.active_provider === "local"
-                      ? "Local System Ollama (localhost:11434)"
-                      : "Custom AI Endpoint"}
-                    {" — "}
-                    <span style={{ color: "#38bdf8" }}>
-                      {llmStatus?.active_model || healthData?.ollama_model || (llmStatus?.active_provider === "local" ? "llama3.1:8b" : "qwen2.5:14b")}
-                    </span>
-                  </div>
+            {isLlmLoading ? (
+              <div className="settings-loading-stack" aria-busy="true" aria-label="Loading runtime status">
+                <Skeleton variant="line" lines={2} />
+                <div className="settings-provider-grid">
+                  <Skeleton variant="card" lines={4} />
+                  <Skeleton variant="card" lines={4} />
                 </div>
               </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: "50%",
-                    background: (llmStatus?.is_available ?? healthData?.ollama_available) ? "#10b981" : "#ef4444",
-                    boxShadow: (llmStatus?.is_available ?? healthData?.ollama_available) ? "0 0 8px #10b981" : "0 0 8px #ef4444",
-                  }}
-                />
-                <span style={{ fontSize: 12, fontWeight: 600, color: (llmStatus?.is_available ?? healthData?.ollama_available) ? "#10b981" : "#ef4444" }}>
-                  {(llmStatus?.is_available ?? healthData?.ollama_available) ? "Online & Serving" : "Offline"}
-                </span>
-              </div>
-            </div>
-
-            {/* Dual Provider Setup Cards */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16 }}>
-              {/* Option 1: Infospica Cloud AI */}
-              {(() => {
-                const profile = llmStatus?.profiles?.hosted
-                const isCurrent = llmStatus?.active_provider === "hosted"
-                const activeModel = llmStatus?.active_model || profile?.model || "qwen2.5:14b"
-                const isOnline = profile?.available ?? false
-                const rawModels = profile?.models && profile.models.length > 0 ? profile.models : [profile?.model || "qwen2.5:14b"]
-                const models = rawModels.filter((m) => !m.toLowerCase().includes("embed"))
-                const isSameModel = isCurrent && (selectedHostedModel === activeModel)
-                const canSwitch = !isCurrent || !isSameModel
-
-                return (
-                  <div
-                    style={{
-                      background: isCurrent ? "rgba(30, 41, 59, 0.7)" : "rgba(15, 23, 42, 0.6)",
-                      border: isCurrent ? "2px solid #7c3aed" : "1px solid var(--border-subtle)",
-                      borderRadius: 12,
-                      padding: "18px",
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between",
-                      gap: 14,
-                      position: "relative",
-                      transition: "all 0.2s ease",
-                    }}
-                  >
+            ) : llmError ? (
+              <ErrorState
+                title="Could not load LLM runtime status"
+                message={llmError}
+                onRetry={refreshLLMInfo}
+              />
+            ) : (
+              <>
+                {/* Active Provider Banner */}
+                <div className="settings-runtime-banner">
+                  <div className="settings-runtime-banner__left">
+                    <div className="settings-runtime-banner__icon" aria-hidden="true">
+                      <BrainIcon size={18} color="var(--cyan)" />
+                    </div>
                     <div>
-                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 8 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <span style={{ fontSize: 20 }}>☁️</span>
-                          <div>
-                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                              <span style={{ fontSize: 14.5, fontWeight: 700, color: "var(--text-bright)" }}>
-                                Infospica Cloud AI
-                              </span>
-                              <span
-                                style={{
-                                  fontSize: 10,
-                                  fontWeight: 600,
-                                  padding: "1px 6px",
-                                  borderRadius: 4,
-                                  background: "rgba(56, 189, 248, 0.15)",
-                                  color: "#38bdf8",
-                                  border: "1px solid rgba(56, 189, 248, 0.3)",
-                                }}
-                              >
-                                OpenAI API (v1)
-                              </span>
-                            </div>
-                            <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
-                              {profile?.base_url || "https://chatbot.infospica.in"}
-                            </div>
-                          </div>
-                        </div>
-
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 600,
-                            padding: "3px 8px",
-                            borderRadius: 6,
-                            background: isOnline ? "rgba(16, 185, 129, 0.15)" : "rgba(239, 68, 68, 0.15)",
-                            color: isOnline ? "#10b981" : "#ef4444",
-                            border: `1px solid ${isOnline ? "rgba(16, 185, 129, 0.3)" : "rgba(239, 68, 68, 0.3)"}`,
-                          }}
-                        >
-                          {isOnline ? "● Reachable" : "● Unreachable"}
+                      <div className="settings-runtime-banner__kicker">
+                        Currently Active AI Runtime
+                      </div>
+                      <div className="settings-runtime-banner__title">
+                        {llmStatus?.active_provider === "hosted"
+                          ? "Infospica Cloud AI (Remote Endpoint)"
+                          : llmStatus?.active_provider === "local"
+                          ? "Local System Ollama (localhost:11434)"
+                          : "Custom AI Endpoint"}
+                        {" — "}
+                        <span className="settings-runtime-banner__model">
+                          {activeModelDisplay}
                         </span>
                       </div>
-
-                      <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12, lineHeight: 1.4 }}>
-                        Hosted remote AI with OpenAI-compatible API and high-throughput inference models preloaded.
-                      </p>
-
-                      <div style={{ marginBottom: 10 }}>
-                        <label style={{ fontSize: 11, color: "var(--text-dim)", fontWeight: 600, display: "block", marginBottom: 4 }}>
-                          Select Cloud Model:
-                        </label>
-                        <select
-                          value={selectedHostedModel}
-                          onChange={(e) => setSelectedHostedModel(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "8px 10px",
-                            background: "var(--bg-secondary)",
-                            border: "1px solid var(--border-subtle)",
-                            borderRadius: 6,
-                            color: "var(--text-primary)",
-                            fontSize: 12.5,
-                          }}
-                        >
-                          {models.map((m) => (
-                            <option key={m} value={m}>
-                              {m}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
                     </div>
-
-                    <button
-                      type="button"
-                      disabled={isSwitchingLlm || !canSwitch}
-                      onClick={() => handleSwitchProvider("hosted", selectedHostedModel, profile?.base_url)}
-                      style={{
-                        padding: "8px 16px",
-                        borderRadius: 8,
-                        background: isSameModel ? "rgba(124, 58, 237, 0.25)" : "linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)",
-                        border: isSameModel ? "1px solid #7c3aed" : "none",
-                        color: isSameModel ? "#a78bfa" : "#ffffff",
-                        fontSize: 12.5,
-                        fontWeight: 600,
-                        cursor: isSameModel ? "default" : "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 6,
-                        boxShadow: !isSameModel ? "0 2px 10px rgba(124, 58, 237, 0.35)" : "none",
-                      }}
-                    >
-                      {isSameModel ? (
-                        <>
-                          <CheckCircleIcon size={14} color="#a78bfa" />
-                          <span>Active Provider & Model</span>
-                        </>
-                      ) : (
-                        <span>{isCurrent ? `Switch to ${selectedHostedModel}` : "Use Infospica Cloud"}</span>
-                      )}
-                    </button>
                   </div>
-                )
-              })()}
 
-              {/* Option 2: Local System Ollama */}
-              {(() => {
-                const profile = llmStatus?.profiles?.local
-                const isCurrent = llmStatus?.active_provider === "local"
-                const activeModel = llmStatus?.active_model || profile?.model || "llama3.1:8b"
-                const isOnline = profile?.available ?? false
-                const rawModels = profile?.models && profile.models.length > 0 ? profile.models : [profile?.model || "llama3.1:8b"]
-                const models = rawModels.filter((m) => !m.toLowerCase().includes("embed"))
-                const isSameModel = isCurrent && (selectedLocalModel === activeModel)
-                const canSwitch = !isCurrent || !isSameModel
+                  <StatusDot
+                    status={runtimeAvailable ? "active" : "error"}
+                    pulse={Boolean(runtimeAvailable)}
+                    label={runtimeAvailable ? "Online & Serving" : "Offline"}
+                  />
+                </div>
 
-                return (
-                  <div
-                    style={{
-                      background: isCurrent ? "rgba(30, 41, 59, 0.7)" : "rgba(15, 23, 42, 0.6)",
-                      border: isCurrent ? "2px solid #10b981" : "1px solid var(--border-subtle)",
-                      borderRadius: 12,
-                      padding: "18px",
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between",
-                      gap: 14,
-                      position: "relative",
-                      transition: "all 0.2s ease",
-                    }}
-                  >
-                    <div>
-                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 8 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <span style={{ fontSize: 20 }}>💻</span>
-                          <div>
-                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                              <span style={{ fontSize: 14.5, fontWeight: 700, color: "var(--text-bright)" }}>
-                                Local System Ollama
-                              </span>
-                              <span
-                                style={{
-                                  fontSize: 10,
-                                  fontWeight: 600,
-                                  padding: "1px 6px",
-                                  borderRadius: 4,
-                                  background: "rgba(16, 185, 129, 0.15)",
-                                  color: "#10b981",
-                                  border: "1px solid rgba(16, 185, 129, 0.3)",
-                                }}
-                              >
-                                Ollama API
-                              </span>
+                {!hasAnyProfiles ? (
+                  <EmptyState
+                    icon={<BrainIcon size={24} />}
+                    title="No LLM provider profiles configured"
+                    description="Probe endpoints or check backend environment variables to register hosted or local models."
+                    action={
+                      <Button variant="secondary" size="sm" onClick={refreshLLMInfo}>
+                        Probe Endpoints
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <div className="settings-provider-grid">
+                    {/* Option 1: Infospica Cloud AI */}
+                    {hasHostedProfile && (() => {
+                      const profile = llmStatus.profiles.hosted
+                      const isCurrent = llmStatus?.active_provider === "hosted"
+                      const activeModel = llmStatus?.active_model || profile?.model || "qwen2.5:14b"
+                      const isOnline = profile?.available ?? false
+                      const rawModels =
+                        profile?.models && profile.models.length > 0
+                          ? profile.models
+                          : [profile?.model || "qwen2.5:14b"]
+                      const models = rawModels.filter((m) => !m.toLowerCase().includes("embed"))
+                      const isSameModel = isCurrent && selectedHostedModel === activeModel
+                      const canSwitch = !isCurrent || !isSameModel
+
+                      return (
+                        <div className={`settings-provider-card ${isCurrent ? "is-active-violet" : ""}`.trim()}>
+                          <div className="settings-provider-card__body">
+                            <div className="settings-provider-card__top">
+                              <div>
+                                <div className="settings-provider-card__name-row">
+                                  <span className="settings-provider-card__name">Infospica Cloud AI</span>
+                                  <Pill tone="cyan">OpenAI API (v1)</Pill>
+                                </div>
+                                <div className="settings-provider-card__url">
+                                  {profile?.base_url || "https://chatbot.infospica.in"}
+                                </div>
+                              </div>
+
+                              <Pill tone={isOnline ? "success" : "danger"}>
+                                {isOnline ? "● Reachable" : "● Unreachable"}
+                              </Pill>
                             </div>
-                            <div style={{ fontSize: 11, color: "var(--text-dim)" }}>
-                              {profile?.base_url || "http://127.0.0.1:11434"}
+
+                            <p className="settings-provider-card__desc">
+                              Hosted remote AI with OpenAI-compatible API and high-throughput inference models preloaded.
+                            </p>
+
+                            <div className="settings-field-group">
+                              <label htmlFor="settings-hosted-model" className="settings-field-label">
+                                Select Cloud Model
+                              </label>
+                              <select
+                                id="settings-hosted-model"
+                                className="studio-select settings-select"
+                                value={selectedHostedModel}
+                                onChange={(e) => setSelectedHostedModel(e.target.value)}
+                              >
+                                {models.map((m) => (
+                                  <option key={m} value={m}>
+                                    {m}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
                           </div>
+
+                          <Button
+                            variant={isSameModel ? "secondary" : "primary"}
+                            disabled={isSwitchingLlm || !canSwitch}
+                            onClick={() => handleSwitchProvider("hosted", selectedHostedModel, profile?.base_url)}
+                          >
+                            {isSameModel ? (
+                              <>
+                                <CheckCircleIcon size={14} color="var(--violet-soft)" />
+                                <span>Active Provider &amp; Model</span>
+                              </>
+                            ) : (
+                              <span>{isCurrent ? `Switch to ${selectedHostedModel}` : "Use Infospica Cloud"}</span>
+                            )}
+                          </Button>
                         </div>
+                      )
+                    })()}
 
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 600,
-                            padding: "3px 8px",
-                            borderRadius: 6,
-                            background: isOnline ? "rgba(16, 185, 129, 0.15)" : "rgba(239, 68, 68, 0.15)",
-                            color: isOnline ? "#10b981" : "#ef4444",
-                            border: `1px solid ${isOnline ? "rgba(16, 185, 129, 0.3)" : "rgba(239, 68, 68, 0.3)"}`,
-                          }}
-                        >
-                          {isOnline ? "● Running Locally" : "● Not Detected"}
-                        </span>
-                      </div>
+                    {/* Option 2: Local System Ollama */}
+                    {hasLocalProfile && (() => {
+                      const profile = llmStatus.profiles.local
+                      const isCurrent = llmStatus?.active_provider === "local"
+                      const activeModel = llmStatus?.active_model || profile?.model || "llama3.1:8b"
+                      const isOnline = profile?.available ?? false
+                      const rawModels =
+                        profile?.models && profile.models.length > 0
+                          ? profile.models
+                          : [profile?.model || "llama3.1:8b"]
+                      const models = rawModels.filter((m) => !m.toLowerCase().includes("embed"))
+                      const isSameModel = isCurrent && selectedLocalModel === activeModel
+                      const canSwitch = !isCurrent || !isSameModel
 
-                      <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12, lineHeight: 1.4 }}>
-                        Runs private inference locally on your machine with zero internet data transfer.
-                      </p>
+                      return (
+                        <div className={`settings-provider-card ${isCurrent ? "is-active-success" : ""}`.trim()}>
+                          <div className="settings-provider-card__body">
+                            <div className="settings-provider-card__top">
+                              <div>
+                                <div className="settings-provider-card__name-row">
+                                  <span className="settings-provider-card__name">Local System Ollama</span>
+                                  <Pill tone="success">Ollama API</Pill>
+                                </div>
+                                <div className="settings-provider-card__url">
+                                  {profile?.base_url || "http://127.0.0.1:11434"}
+                                </div>
+                              </div>
 
-                      {!isOnline && (
-                        <div
-                          style={{
-                            padding: "8px 10px",
-                            borderRadius: 6,
-                            background: "rgba(245, 158, 11, 0.1)",
-                            border: "1px solid rgba(245, 158, 11, 0.25)",
-                            fontSize: 11.5,
-                            color: "#fbbf24",
-                            marginBottom: 10,
-                          }}
-                        >
-                          Tip: Run <code style={{ color: "#ffffff", background: "rgba(0,0,0,0.3)", padding: "1px 4px", borderRadius: 4 }}>ollama serve</code> in terminal to start your local Ollama.
+                              <Pill tone={isOnline ? "success" : "danger"}>
+                                {isOnline ? "● Running Locally" : "● Not Detected"}
+                              </Pill>
+                            </div>
+
+                            <p className="settings-provider-card__desc">
+                              Runs private inference locally on your machine with zero internet data transfer.
+                            </p>
+
+                            {!isOnline && (
+                              <div className="settings-hint-box">
+                                Tip: Run <code>ollama serve</code> in terminal to start your local Ollama.
+                              </div>
+                            )}
+
+                            <div className="settings-field-group">
+                              <label htmlFor="settings-local-model" className="settings-field-label">
+                                Select Local Model
+                              </label>
+                              <select
+                                id="settings-local-model"
+                                className="studio-select settings-select"
+                                value={selectedLocalModel}
+                                onChange={(e) => setSelectedLocalModel(e.target.value)}
+                              >
+                                {models.map((m) => (
+                                  <option key={m} value={m}>
+                                    {m}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+
+                          <Button
+                            variant={isSameModel ? "secondary" : "primary"}
+                            disabled={isSwitchingLlm || !canSwitch}
+                            onClick={() => handleSwitchProvider("local", selectedLocalModel, profile?.base_url)}
+                          >
+                            {isSameModel ? (
+                              <>
+                                <CheckCircleIcon size={14} color="var(--success-text)" />
+                                <span>Active Provider &amp; Model</span>
+                              </>
+                            ) : (
+                              <span>{isCurrent ? `Switch to ${selectedLocalModel}` : "Use Local Ollama"}</span>
+                            )}
+                          </Button>
                         </div>
-                      )}
-
-                      <div style={{ marginBottom: 10 }}>
-                        <label style={{ fontSize: 11, color: "var(--text-dim)", fontWeight: 600, display: "block", marginBottom: 4 }}>
-                          Select Local Model:
-                        </label>
-                        <select
-                          value={selectedLocalModel}
-                          onChange={(e) => setSelectedLocalModel(e.target.value)}
-                          style={{
-                            width: "100%",
-                            padding: "8px 10px",
-                            background: "var(--bg-secondary)",
-                            border: "1px solid var(--border-subtle)",
-                            borderRadius: 6,
-                            color: "var(--text-primary)",
-                            fontSize: 12.5,
-                          }}
-                        >
-                          {models.map((m) => (
-                            <option key={m} value={m}>
-                              {m}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={isSwitchingLlm || !canSwitch}
-                      onClick={() => handleSwitchProvider("local", selectedLocalModel, profile?.base_url)}
-                      style={{
-                        padding: "8px 16px",
-                        borderRadius: 8,
-                        background: isSameModel ? "rgba(16, 185, 129, 0.2)" : "linear-gradient(135deg, #10b981 0%, #059669 100%)",
-                        border: isSameModel ? "1px solid #10b981" : "none",
-                        color: isSameModel ? "#34d399" : "#ffffff",
-                        fontSize: 12.5,
-                        fontWeight: 600,
-                        cursor: isSameModel ? "default" : "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 6,
-                        boxShadow: !isSameModel ? "0 2px 10px rgba(16, 185, 129, 0.35)" : "none",
-                      }}
-                    >
-                      {isSameModel ? (
-                        <>
-                          <CheckCircleIcon size={14} color="#34d399" />
-                          <span>Active Provider & Model</span>
-                        </>
-                      ) : (
-                        <span>{isCurrent ? `Switch to ${selectedLocalModel}` : "Use Local Ollama"}</span>
-                      )}
-                    </button>
+                      )
+                    })()}
                   </div>
-                )
-              })()}
-            </div>
-          </div>
+                )}
+              </>
+            )}
+          </Card>
 
           {/* Security & API Key Authentication Card */}
-          <div className="glass-panel" style={{ padding: "24px" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-              <div>
-                <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-bright)", display: "flex", alignItems: "center", gap: 8 }}>
-                  <ShieldCheckIcon size={18} color="#38bdf8" />
-                  API Authentication & Security
+          <Card variant="glass" className="settings-card">
+            <div className="settings-card__header">
+              <div className="settings-card__heading">
+                <h3 className="settings-card__title">
+                  <ShieldCheckIcon size={18} color="var(--cyan)" />
+                  <span>API Authentication &amp; Security</span>
                 </h3>
-                <p style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>
+                <p className="settings-card__sub">
                   Configure client API key for protected FastAPI endpoints and remote deployments.
                 </p>
               </div>
             </div>
 
-            <form onSubmit={handleSaveApiKey} style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+            <form onSubmit={handleSaveApiKey} className="settings-auth-form">
+              <label htmlFor="settings-api-key" className="sr-only">
+                Client API Key
+              </label>
               <input
+                id="settings-api-key"
                 type="password"
+                className="studio-input settings-auth-input"
                 placeholder="Enter API_KEY (optional for local development)"
                 value={apiKeyInput}
                 onChange={(e) => setApiKeyInput(e.target.value)}
-                style={{
-                  flex: "1 1 280px",
-                  padding: "8px 12px",
-                  background: "var(--bg-secondary)",
-                  border: "1px solid var(--border-subtle)",
-                  borderRadius: 6,
-                  color: "var(--text-primary)",
-                  fontSize: 13,
-                }}
               />
-              <button type="submit" className="btn btn-primary" style={{ padding: "8px 16px", fontSize: 13 }}>
+              <Button type="submit" variant="primary" size="sm">
                 Save API Key
-              </button>
+              </Button>
               {apiKeyInput && (
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="sm"
                   onClick={() => {
                     setApiKeyInput("")
                     setStoredApiKey("")
                     setAuthMsg("API key cleared.")
+                    toast.info("API key cleared.")
                     setTimeout(() => setAuthMsg(""), 3000)
                   }}
-                  className="btn btn-secondary"
-                  style={{ padding: "8px 12px", fontSize: 13 }}
                 >
                   Clear Key
-                </button>
+                </Button>
               )}
             </form>
 
-            {authMsg && (
-              <div style={{ marginTop: 10, fontSize: 12, color: "#4ade80" }}>
-                ✓ {authMsg}
-              </div>
-            )}
-          </div>
+            {authMsg && <div className="settings-auth-msg">✓ {authMsg}</div>}
+          </Card>
         </div>
       ) : (
-        /* Manual Execution Suite (Preserving all previous functionality) */
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 18 }}>
+        <div
+          id="settings-tabs-panel-manual"
+          role="tabpanel"
+          aria-labelledby="settings-tabs-tab-manual"
+          className="page-stack"
+        >
+          <div className="settings-manual-grid">
             {/* Run Agent Form */}
-            <div className="glass-panel" style={{ padding: "20px" }}>
-              <h3 style={{ fontSize: 15, fontWeight: 700, color: "var(--text-bright)", marginBottom: 8 }}>
-                Run Single Autonomous Agent
-              </h3>
-              <form onSubmit={handleRunSingleAgent} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <Card variant="glass" className="settings-card">
+              <h3 className="settings-card__title">Run Single Autonomous Agent</h3>
+              <form onSubmit={handleRunSingleAgent} className="settings-form-stack">
+                <label htmlFor="settings-agent-objective" className="sr-only">
+                  Agent objective
+                </label>
                 <textarea
+                  id="settings-agent-objective"
                   name="objective"
-                  className="input-field"
+                  className="studio-input"
                   placeholder="e.g. Find latest multi-agent research items and summarize key discoveries"
                   rows={3}
                   required
                 />
-                <button type="submit" disabled={isManualRunning} className="btn-primary" style={{ alignSelf: "flex-start" }}>
-                  <span>Run Agent</span>
-                </button>
+                <div className="settings-form-actions">
+                  <Button type="submit" variant="primary" size="sm" loading={isManualRunning}>
+                    <span>Run Agent</span>
+                  </Button>
+                </div>
               </form>
-            </div>
+            </Card>
 
             {/* Run Workflow Form */}
-            <div className="glass-panel" style={{ padding: "20px" }}>
-              <h3 style={{ fontSize: 15, fontWeight: 700, color: "var(--text-bright)", marginBottom: 8 }}>
-                Run Research Workflow
-              </h3>
-              <form onSubmit={handleRunWorkflow} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <select name="workflow_type" className="input-field" defaultValue="technology_discovery">
+            <Card variant="glass" className="settings-card">
+              <h3 className="settings-card__title">Run Research Workflow</h3>
+              <form onSubmit={handleRunWorkflow} className="settings-form-stack">
+                <label htmlFor="settings-workflow-type" className="sr-only">
+                  Workflow type
+                </label>
+                <select
+                  id="settings-workflow-type"
+                  name="workflow_type"
+                  className="studio-select settings-select"
+                  defaultValue="technology_discovery"
+                >
                   <option value="technology_discovery">Technology Discovery</option>
                   <option value="framework_comparison">Framework Comparison</option>
                 </select>
+                <label htmlFor="settings-workflow-objective" className="sr-only">
+                  Workflow objective
+                </label>
                 <input
+                  id="settings-workflow-objective"
                   name="objective"
-                  className="input-field"
+                  className="studio-input"
                   placeholder="e.g. Compare local AI agent frameworks for Ollama"
                   required
                 />
+                <label htmlFor="settings-workflow-criteria" className="sr-only">
+                  Workflow criteria
+                </label>
                 <input
+                  id="settings-workflow-criteria"
                   name="criteria"
-                  className="input-field"
+                  className="studio-input"
                   placeholder="Optional criteria (e.g. tool-calling, memory)"
                 />
-                <button type="submit" disabled={isManualRunning} className="btn-primary" style={{ alignSelf: "flex-start" }}>
-                  <span>Run Workflow</span>
-                </button>
+                <div className="settings-form-actions">
+                  <Button type="submit" variant="primary" size="sm" loading={isManualRunning}>
+                    <span>Run Workflow</span>
+                  </Button>
+                </div>
               </form>
-            </div>
+            </Card>
           </div>
 
           {/* Run Evaluation Suite */}
-          <div className="glass-panel" style={{ padding: "20px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <div>
-              <h3 style={{ fontSize: 15, fontWeight: 700, color: "var(--text-bright)" }}>
-                Run Benchmark Evaluation Suite
-              </h3>
-              <p style={{ fontSize: 12.5, color: "var(--text-dim)", marginTop: 2 }}>
+          <Card variant="glass" className="settings-eval-card">
+            <div className="settings-card__heading">
+              <h3 className="settings-card__title">Run Benchmark Evaluation Suite</h3>
+              <p className="settings-card__sub">
                 Executes formal test cases and validates scoring, source attribution, and synthesis
               </p>
             </div>
-            <button onClick={handleRunSuite} disabled={isManualRunning} className="btn-secondary">
+            <Button variant="secondary" size="sm" loading={isManualRunning} onClick={handleRunSuite}>
               <span>Run Suite</span>
-            </button>
-          </div>
+            </Button>
+          </Card>
 
           {/* Results Output */}
           {manualOutput && (
-            <div className="glass-panel" style={{ padding: "20px" }}>
-              <h4 style={{ fontSize: 14, fontWeight: 700, color: "var(--accent-cyan)", marginBottom: 8 }}>
-                {manualOutput.title}
-              </h4>
-              <pre
-                style={{
-                  background: "rgba(0, 0, 0, 0.5)",
-                  padding: 14,
-                  borderRadius: 10,
-                  fontSize: 12,
-                  fontFamily: "var(--font-mono)",
-                  color: "var(--text-main)",
-                  overflowX: "auto",
-                  maxHeight: 300,
-                }}
-              >
+            <Card variant="glass" className="settings-card">
+              <h4 className="settings-output-title">{manualOutput.title}</h4>
+              <pre className="settings-output-pre">
                 {JSON.stringify(manualOutput.data, null, 2)}
               </pre>
-            </div>
+            </Card>
           )}
         </div>
       )}
