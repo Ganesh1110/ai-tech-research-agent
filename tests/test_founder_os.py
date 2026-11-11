@@ -7,6 +7,7 @@ verifying that all functionality works cleanly on a fresh environment.
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -37,6 +38,30 @@ class TestFounderOS(unittest.TestCase):
         pass
 
     def setUp(self):
+        llm_patcher = patch(
+            "app.llm.ollama_client.OllamaClient.generate_json",
+            return_value={
+                "title": "Mocked Autonomous AI Opportunity",
+                "tagline": "Offline deterministic startup opportunity",
+                "problem_statement": "Teams struggle with latency and fragmented AI tooling.",
+                "proposed_solution": "Unified low-latency local inference pipeline.",
+                "target_audience": "AI Engineers and SMB Startups",
+                "business_model": "B2B SaaS / Usage-based",
+                "technical_feasibility": 85,
+                "market_opportunity": 84,
+                "cost_feasibility": 80,
+                "differentiation": 78,
+            },
+        )
+        llm_patcher.start()
+        avail_patcher = patch("app.llm.ollama_client.OllamaClient.is_available", return_value=False)
+        models_patcher = patch("app.llm.ollama_client.OllamaClient.list_models", return_value=[])
+        avail_patcher.start()
+        models_patcher.start()
+        self.addCleanup(llm_patcher.stop)
+        self.addCleanup(avail_patcher.stop)
+        self.addCleanup(models_patcher.stop)
+
         # Reset and seed predictable test fixtures for each test method
         with SessionLocal() as db:
             db.query(WeeklyBriefing).delete()

@@ -126,7 +126,13 @@ class TestLLMProviderSetup(unittest.TestCase):
         # Standard OpenAI still present
         self.assertIn("choices", data)
 
-    def test_api_llm_status(self):
+    @patch("app.llm.ollama_client.OllamaClient.list_models", return_value=["gemma-4-12b-it"])
+    @patch("app.llm.ollama_client.OllamaClient.is_available", return_value=True)
+    @patch(
+        "app.llm.ollama_client.OllamaClient.probe_endpoint",
+        return_value={"available": True, "protocol": "openai", "models": ["gemma-4-12b-it"], "error": None},
+    )
+    def test_api_llm_status(self, _mock_probe, _mock_avail, _mock_models):
         response = self.client.get("/api/llm/status")
         self.assertEqual(response.status_code, 200)
         data = response.json()
@@ -137,7 +143,13 @@ class TestLLMProviderSetup(unittest.TestCase):
         self.assertIn("hosted", data["profiles"])
         self.assertIn("local", data["profiles"])
 
-    def test_api_llm_switch_endpoint(self):
+    @patch("app.llm.ollama_client.OllamaClient.list_models", return_value=["llama3.1:8b"])
+    @patch("app.llm.ollama_client.OllamaClient.is_available", return_value=True)
+    @patch(
+        "app.llm.ollama_client.OllamaClient.probe_endpoint",
+        return_value={"available": True, "protocol": "openai", "models": ["llama3.1:8b"], "error": None},
+    )
+    def test_api_llm_switch_endpoint(self, _mock_probe, _mock_avail, _mock_models):
         # Switch to local via API
         response = self.client.post("/api/llm/switch", json={
             "provider": "local",

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -29,6 +30,117 @@ class TestIdeaValidationAndProblemRadar(unittest.TestCase):
         pass
 
     def setUp(self):
+        import httpx
+
+        orig_get = httpx.Client.get
+
+        def _mock_http_get(_client_self, url, *args, **kwargs):
+            url_str = str(url)
+            base_str = str(getattr(_client_self, "base_url", ""))
+            if url_str.startswith("/") or "testserver" in url_str or "testserver" in base_str:
+                return orig_get(_client_self, url, *args, **kwargs)
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.raise_for_status = MagicMock()
+            if "hn.algolia.com" in str(url):
+                resp.json.return_value = {
+                    "hits": [
+                        {
+                            "objectID": "99001",
+                            "title": "Ask HN: Broken dental billing and invoice nightmare",
+                            "story_text": "We struggle with manual insurance claims",
+                            "points": 85,
+                            "num_comments": 42,
+                            "url": "https://news.ycombinator.com/item?id=99001",
+                        },
+                        {
+                            "objectID": "99002",
+                            "title": "Ask HN: Slow LLM context observability in agent loops",
+                            "story_text": "Token bills spike during long loops",
+                            "points": 72,
+                            "num_comments": 30,
+                            "url": "https://news.ycombinator.com/item?id=99002",
+                        },
+                    ]
+                }
+                resp.content = b"{}"
+            elif "reddit.com" in str(url):
+                resp.content = (
+                    b"<rss version='2.0'><channel>"
+                    b"<item><title>Freelance unpaid invoice frustration</title>"
+                    b"<link>https://reddit.com/r/freelance/1</link>"
+                    b"<description>Manual invoice billing pain</description></item>"
+                    b"</channel></rss>"
+                )
+            elif "api.github.com" in str(url):
+                resp.json.return_value = {
+                    "items": [
+                        {
+                            "id": 1,
+                            "title": "Agent loop token billing alert missing",
+                            "body": "Hard to catch infinite agent loops",
+                            "html_url": "https://github.com/org/repo/issues/1",
+                            "comments": 15,
+                            "reactions": {"total_count": 20},
+                        }
+                    ]
+                }
+            elif "itunes.apple.com" in str(url):
+                resp.json.return_value = {
+                    "feed": {
+                        "entry": [
+                            {
+                                "title": {"label": "Crashes every billing cycle"},
+                                "content": {"label": "Broken invoicing workflow"},
+                                "id": {"label": "101"},
+                                "im:rating": {"label": "1"},
+                            }
+                        ]
+                    }
+                }
+            elif "api.stackexchange.com" in str(url):
+                resp.json.return_value = {
+                    "items": [
+                        {
+                            "question_id": 501,
+                            "title": "Token loop logging broken in async FastAPI",
+                            "link": "https://stackoverflow.com/q/501",
+                            "score": 30,
+                            "answer_count": 4,
+                            "view_count": 5000,
+                        }
+                    ]
+                }
+            else:
+                resp.json.return_value = [
+                    {
+                        "id": 701,
+                        "title": "Why AI observability pipelines are broken",
+                        "description": "Pain tracking token usage",
+                        "url": "https://dev.to/a/b",
+                        "positive_reactions_count": 45,
+                        "comments_count": 12,
+                    }
+                ]
+            return resp
+
+        http_patcher = patch("httpx.Client.get", side_effect=_mock_http_get, autospec=True)
+        llm_patcher = patch(
+            "app.llm.ollama_client.OllamaClient.generate_json",
+            return_value={
+                "demand_score": 82,
+                "technical_feasibility": 85,
+                "market_competition": 74,
+                "founder_fit": 86,
+                "verdict": "Strong Fit",
+                "mvp_action_plan": ["Build FastAPI token logger", "Ship open-source watcher"],
+            },
+        )
+        http_patcher.start()
+        llm_patcher.start()
+        self.addCleanup(http_patcher.stop)
+        self.addCleanup(llm_patcher.stop)
+
         with SessionLocal() as db:
             db.query(IdeaVaultItem).delete()
             db.query(GlobalProblem).delete()
