@@ -102,47 +102,6 @@
   --duration-fast: 150ms;
   --duration-base: 200ms;
   --duration-slow: 280ms;
-
-  /* ========================================================================
-     TODO(Phase 4): Temporary legacy aliases for unmigrated pages & components.
-     Delete each alias once all listed consumers migrate to the new tokens.
-     Removed in Batch 1: --color-background (0 remaining consumers)
-     Updated after Batch 2 (KnowledgeGraph, GrowthCenter, ActivityMetrics migrated)
-     ======================================================================== */
-  /* Used by: TechFrameworksDirectory */
-  --color-foreground: var(--text);
-  /* Used by: TechFrameworksDirectory */
-  --color-border: var(--border-subtle);
-  /* Used by: MvpMilestoneTracker, ReportExportButtons */
-  --text-primary: var(--text);
-  /* Used by: MvpMilestoneTracker, ErrorBoundary */
-  --text-secondary: var(--text-dim);
-  /* Used by: SkillsMCP, Feasibility, Trending, ResearchPapers, Pagination, FormattedMessage */
-  --text-main: var(--text);
-  /* Used by: SkillsMCP, Feasibility, ModelsDatasets, Trending, ResearchPapers */
-  --text-bright: var(--text);
-  /* Used by: SkillsMCP, MvpMilestoneTracker, Feasibility, ModelsDatasets, Trending, ResearchPapers, Pagination, FeedbackButtons, TechFrameworksDirectory, FormattedMessage */
-  --text-muted: var(--text-faint);
-  /* Used by: Feasibility, ModelsDatasets, Trending */
-  --bg-card: var(--surface-1);
-  /* Used by: MvpMilestoneTracker, ReportExportButtons */
-  --bg-secondary: var(--surface-2);
-  /* Used by: ResearchPapers */
-  --bg-input: var(--bg);
-  /* Used by: TechFrameworksDirectory */
-  --radius-md: var(--radius-control);
-  /* Used by: TechFrameworksDirectory */
-  --radius-full: var(--radius-pill);
-  /* Used by: SkillsMCP, MvpMilestoneTracker, Feasibility, ModelsDatasets, Trending, ResearchPapers, TechFrameworksDirectory */
-  --accent-cyan: var(--cyan);
-  /* Used by: SkillsMCP, ModelsDatasets, Trending, ResearchPapers, TechFrameworksDirectory */
-  --accent-purple-light: var(--violet-soft);
-  /* Used by: Feasibility, ModelsDatasets, Trending, ResearchPapers */
-  --accent-emerald: var(--success-text);
-  /* Used by: Feasibility, Trending */
-  --accent-amber: var(--warning-text);
-  /* Used by: Feasibility */
-  --accent-rose: var(--danger-text);
 }
 
 /* ---- Reset & Base ---- */
@@ -2785,7 +2744,7 @@ textarea:focus-visible,
 }
 
 .stalled-queue-banner__desc {
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -7348,7 +7307,7 @@ textarea:focus-visible,
 .settings-worker-alert__msg {
   font-size: 12.5px;
   line-height: 1.5;
-  color: var(--text-muted);
+  color: var(--text-faint);
   word-break: break-word;
 }
 
@@ -8535,4 +8494,262 @@ textarea:focus-visible,
   font-size: 13px;
   color: var(--text-dim);
   line-height: 1.55;
+}
+
+/* ==========================================================================
+   BATCH 3: SKILLS MATRIX (.skills-*, .skill-item*) & FEASIBILITY (.feasibility-*)
+   ========================================================================== */
+
+.skills-cat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.skills-cat-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.skills-cat-card__count {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.skill-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.skill-item:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.skill-item__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.skill-item__title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.skill-item__name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.skill-item__assessed {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.skill-item__ratio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+
+.skill-item__current {
+  color: var(--cyan);
+}
+
+.skill-item__sep {
+  color: var(--text-faint);
+}
+
+.skill-item__target {
+  color: var(--text-dim);
+}
+
+.skill-item__bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.skill-item__track {
+  flex: 1;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+
+.skill-item__fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--violet-soft), var(--cyan));
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.skill-item__pct {
+  font-size: 11px;
+  color: var(--text-faint);
+  min-width: 70px;
+  text-align: right;
+}
+
+.skill-item__inputs {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.skill-item__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.skill-item__input {
+  width: 76px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.skill-item__saving {
+  font-size: 11px;
+  color: var(--cyan);
+}
+
+.skill-item__notes {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.skill-item__next {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  margin-top: 2px;
+}
+
+.skill-item__next strong {
+  color: var(--cyan);
+}
+
+.skills-footnote {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.feasibility-shell {
+  max-width: 900px;
+}
+
+.feasibility-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.feasibility-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.feasibility-field__label {
+  font-size: 12px;
+  color: var(--text-faint);
+  font-weight: 600;
+}
+
+.feasibility-field__hint {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.feasibility-form__actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.feasibility-report-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.feasibility-report__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.feasibility-report__title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.feasibility-report__sub {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin-top: 2px;
+}
+
+.feasibility-report__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.feasibility-report__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.feasibility-report__label {
+  font-size: 12.5px;
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.feasibility-report__body {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  padding: 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feasibility-report__foot {
+  display: flex;
+  justify-content: flex-end;
 }
