@@ -21,6 +21,7 @@ from app.agent.deep_approvals import (
     consume_and_execute_approval,
     create_approval_request,
 )
+from app.agent.deep_memory import MemoryManager
 from app.agent.deep_permissions import PermissionPolicy
 from app.agent.deep_scheduler import ParallelTaskScheduler
 from app.agent.deep_self_correction import SelfCorrectionEngine
@@ -121,6 +122,7 @@ class DeepAgent:
         approval_policy: Optional[ApprovalPolicy] = None,
         max_tokens: Optional[int] = None,
         max_cost_usd: Optional[float] = None,
+        memory_manager: Optional[MemoryManager] = None,
     ):
         self.model = model or settings.OLLAMA_MODEL
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
@@ -135,6 +137,7 @@ class DeepAgent:
         self.approval_policy = approval_policy or ApprovalPolicy()
         self.max_tokens = max_tokens
         self.max_cost_usd = max_cost_usd
+        self.memory_manager = memory_manager or MemoryManager()
         self._last_response_data: Optional[Dict[str, Any]] = None
         self.metrics = metrics_collector or MetricsCollector()
         self.client = OllamaClient(
@@ -242,9 +245,17 @@ class DeepAgent:
         approval_id: Optional[str] = None,
         auto_schedule_parallel: bool = False,
         max_parallel_tasks: int = 3,
+        project_id: str = "default",
     ) -> DeepAgentResult:
         """Execute an objective using the 16-tool Deep Agent loop."""
         effective_deadline = deadline if deadline is not None else new_deadline(budget_seconds)
+        try:
+            working_mem = self.memory_manager.build_working_context(
+                objective=objective,
+                project_id=project_id,
+            )
+        except Exception:
+            working_mem = ""
         session = DeepAgentSession(
             workspace_root=self.workspace_root,
             max_subagents=self.max_subagents,
@@ -255,6 +266,8 @@ class DeepAgent:
             deadline=effective_deadline,
             permission_policy=self.permission_policy,
             approval_policy=self.approval_policy,
+            project_id=project_id,
+            memory_context=working_mem,
         )
         if resume_run_id:
             restore_session_from_run(session, resume_run_id)
@@ -610,7 +623,7 @@ class DeepAgent:
                 for f in session.shared_memory.all_findings()
             ]
 
-            return DeepAgentResult(
+            result_obj = DeepAgentResult(
                 run_id=session.run_id,
                 objective=objective,
                 status=final_status,
@@ -626,6 +639,16 @@ class DeepAgent:
                 completed_at=datetime.now().isoformat(),
                 metrics=metrics_dict,
             )
+            if final_status == AgentStatus.COMPLETED:
+                try:
+                    mem_stats = self.memory_manager.extract_and_store_from_run(
+                        result_obj,
+                        project_id=project_id,
+                    )
+                    metrics_dict["memory"] = mem_stats
+                except Exception:
+                    pass
+            return result_obj
         finally:
             session.close()
 

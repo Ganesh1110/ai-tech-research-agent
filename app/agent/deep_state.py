@@ -104,6 +104,8 @@ class DeepAgentSession:
         deadline: Optional[float] = None,
         permission_policy: Optional[PermissionPolicy] = None,
         approval_policy: Optional[ApprovalPolicy] = None,
+        project_id: str = "default",
+        memory_context: str = "",
     ):
         self.run_id: str = f"deep-{uuid.uuid4().hex[:10]}"
         root = Path(workspace_root or settings.AGENT_WORKSPACE_DIR).expanduser().resolve()
@@ -118,6 +120,8 @@ class DeepAgentSession:
         self.deadline = deadline
         self.permission_policy = permission_policy or PermissionPolicy(profile="full")
         self.approval_policy = approval_policy or ApprovalPolicy()
+        self.project_id = project_id or "default"
+        self.memory_context = memory_context
         self.usage_tracker: Optional[Any] = None
 
         self.lock = threading.RLock()
@@ -175,6 +179,9 @@ class DeepAgentSession:
                     "READY TODOS (unblocked, can run in parallel): "
                     + ", ".join(t.id for t in ready)
                 )
+
+            if self.memory_context:
+                lines.append(self.memory_context)
 
             return "\n".join(lines)
 

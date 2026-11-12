@@ -1441,6 +1441,63 @@ class DeepAgentUsageEvent(Base):
     )
 
 
+class DeepProjectMemory(Base):
+
+    """Long-term project-scoped memory (episodic, semantic, procedural) for Deep Agent."""
+
+    __tablename__ = "deep_project_memories"
+
+    __table_args__ = (
+        Index("idx_deep_mem_project_type", "project_id", "memory_type"),
+        Index("idx_deep_mem_hash", "project_id", "content_hash"),
+    )
+
+    memory_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    project_id: Mapped[str] = mapped_column(String(128), nullable=False, default="default")
+
+    memory_type: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    embedding_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+
+    trust_level: Mapped[str] = mapped_column(String(32), default="agent_assumption")
+
+    confidence: Mapped[float] = mapped_column(Float, default=0.7)
+
+    source_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    source_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    source_agent_id: Mapped[str] = mapped_column(String(64), default="coordinator")
+
+    evidence_urls_json: Mapped[list] = mapped_column(JSON, default=list)
+
+    tags_json: Mapped[list] = mapped_column(JSON, default=list)
+
+    access_count: Mapped[int] = mapped_column(Integer, default=0)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
 __all__ = [
 
     "TechFramework",
@@ -1496,5 +1553,7 @@ __all__ = [
     "DeepAgentApproval",
 
     "DeepAgentUsageEvent",
+
+    "DeepProjectMemory",
 
 ]

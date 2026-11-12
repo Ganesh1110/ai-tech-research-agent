@@ -1682,6 +1682,7 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         objective=request.objective,
         resume_run_id=request.resume_run_id,
         approval_id=request.approval_id,
+        project_id=request.project_id,
     )
     persist_deep_agent_result(result)
     return DeepAgentRunResponse(
@@ -1756,6 +1757,60 @@ def get_deep_agent_usage(
         "estimated_cost_usd": round(sum(e["estimated_cost_usd"] for e in events), 8),
         "events": events,
     }
+
+
+@router.get("/deep-agent/memory")
+def search_deep_agent_memory(
+    query: str = "",
+    project_id: str = "default",
+    memory_type: Optional[str] = None,
+    limit: int = 10,
+) -> Dict[str, Any]:
+    from app.agent.deep_memory import MemoryManager, MemoryQuery, MemoryType
+
+    types = None
+    if memory_type:
+        try:
+            types = [MemoryType(memory_type)]
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid memory_type")
+    mgr = MemoryManager()
+    records = mgr.retrieve(
+        MemoryQuery(
+            query=query,
+            project_id=project_id,
+            memory_types=types,
+            limit=limit,
+        )
+    )
+    return {"count": len(records), "memories": [r.model_dump() for r in records]}
+
+
+@router.post("/deep-agent/memory")
+def store_deep_agent_memory(payload: Dict[str, Any]) -> Dict[str, Any]:
+    from app.agent.deep_memory import MemoryManager, MemoryType
+
+    title = str(payload.get("title") or "").strip()
+    content = str(payload.get("content") or "").strip()
+    if not title or not content:
+        raise HTTPException(status_code=400, detail="title and content are required")
+    project_id = str(payload.get("project_id") or "default")
+    raw_type = str(payload.get("memory_type") or "semantic")
+    try:
+        m_type = MemoryType(raw_type)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid memory_type")
+
+    mgr = MemoryManager()
+    res = mgr.store_user_approved_fact(
+        project_id=project_id,
+        title=title,
+        content=content,
+        memory_type=m_type,
+        evidence_urls=payload.get("evidence_urls") or [],
+        tags=payload.get("tags") or [],
+    )
+    return {"ok": True, **res}
 
 
 # ---- Knowledge Base --------------------------------------------------

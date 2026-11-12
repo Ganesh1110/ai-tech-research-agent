@@ -94,6 +94,7 @@ class DeepAgentRunRequest(BaseModel):
     objective: str
     max_steps: Optional[int] = Field(None, ge=1, le=50)
     resume_run_id: Optional[str] = Field(None, description="Optional run_id to resume a prior plan & todos")
+    project_id: str = Field("default", description="Project scope for long-term memory isolation")
     approval_id: Optional[str] = Field(None, description="Approved approval_id to execute on resume")
     require_approval_for: Optional[List[str]] = Field(None, description="Optional list of tool names requiring human approval")
     permission_profile: str = Field("full", description="Tool permission profile: full, research_only, read_only, planner_only")
