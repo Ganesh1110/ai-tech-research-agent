@@ -1463,6 +1463,8 @@ class DeepAgentUsageEvent(Base):
 
     actual_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
 
+    actual_billed_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+
     estimated_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     local_estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
@@ -1474,6 +1476,67 @@ class DeepAgentUsageEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
+    )
+
+
+class DeepAgentRunBudget(Base):
+
+    """Row-level lockable per-run budget state for cross-process atomic reservations."""
+
+    __tablename__ = "deep_agent_run_budgets"
+
+    run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    max_tokens: Mapped[int] = mapped_column(Integer, default=0)
+
+    max_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+class DeepAgentBudgetReservation(Base):
+
+    """Database-backed atomic budget reservation with lease expiration & reconciliation."""
+
+    __tablename__ = "deep_agent_budget_reservations"
+
+    __table_args__ = (
+        Index("idx_deep_budget_res_run_status", "run_id", "status"),
+    )
+
+    reservation_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    worker_id: Mapped[str] = mapped_column(String(64), default="default")
+
+    reserved_tokens: Mapped[int] = mapped_column(Integer, default=0)
+
+    reserved_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+
+    actual_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    actual_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    status: Mapped[str] = mapped_column(String(24), default="active")
+
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
     )
 
 
@@ -1675,6 +1738,10 @@ __all__ = [
     "DeepAgentApproval",
 
     "DeepAgentUsageEvent",
+
+    "DeepAgentRunBudget",
+
+    "DeepAgentBudgetReservation",
 
     "DeepProjectMemory",
 

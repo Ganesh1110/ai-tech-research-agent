@@ -1809,8 +1809,9 @@ def get_deep_agent_usage(
         "total_input_tokens": summary["total_input_tokens"],
         "total_output_tokens": summary["total_output_tokens"],
         "total_tokens": summary["total_tokens"],
-        "actual_cost_usd": summary["actual_api_cost_usd"],
-        "actual_api_cost_usd": summary["actual_api_cost_usd"],
+        "provider_reported_tokens": summary["provider_reported_tokens"],
+        "actual_billed_cost_usd": summary["actual_billed_cost_usd"],
+        "actual_cost_usd": summary["actual_billed_cost_usd"],
         "estimated_cost_usd": round(
             summary["estimated_api_cost_usd"] + summary["local_inference_cost_usd"], 8
         ),

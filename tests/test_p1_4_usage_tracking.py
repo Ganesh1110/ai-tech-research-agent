@@ -30,10 +30,12 @@ from app.agent.deep_usage_tracker import (
     get_usage_history,
     get_usage_summary,
     normalize_token_usage,
+    recover_stale_reservations,
 )
+from app.agent.planner import Planner
 from app.api.server import app
 from app.database.db import apply_schema_migrations
-from app.database.models import Base, DeepAgentUsageEvent
+from app.database.models import Base, DeepAgentBudgetReservation, DeepAgentUsageEvent
 from app.llm.ollama_client import OllamaClient
 
 
@@ -90,7 +92,7 @@ class TestUsageNormalizationAndStreaming(unittest.TestCase):
         client = OllamaClient(base_url="http://localhost:11434", model="llama3.1:8b")
         assembled = client.collect_stream_response(sse_chunks)
         self.assertEqual(assembled["message"]["content"], "Hello world")
-        self.assertEqual(client.last_usage["total_tokens"], 60)
+        self.assertEqual(assembled["usage_metadata"]["total_tokens"], 60)
 
 
 class TestUsageTrackingIntegration(unittest.TestCase):
@@ -233,7 +235,7 @@ class TestUsageTrackingIntegration(unittest.TestCase):
         summary = tracker.summary()
         self.assertEqual(summary["llm_calls"], 2)
         self.assertEqual(summary["total_tokens"], 200)
-        self.assertEqual(summary["actual_api_cost_usd"], 0.0)
+        self.assertIsNone(summary["actual_billed_cost_usd"])
         self.assertGreater(summary["local_inference_cost_usd"], 0.0)
 
     def test_7_and_8_evaluator_verification_and_retry_usage(self):
@@ -381,7 +383,7 @@ class TestUsageTrackingIntegration(unittest.TestCase):
     def test_12_actual_vs_estimated_cost_separation(self):
         pricing = {"gpt-4o-mini": ModelPricing(input_per_1m=1.0, output_per_1m=2.0)}
         tracker = DeepUsageTracker(run_id="run-cost-1", pricing_table=pricing, persist_events=False)
-        # 1. Hosted provider-reported -> actual_cost_usd populated
+        # 1. Hosted provider-reported tokens WITHOUT billing charge -> actual_billed_cost_usd MUST be None!
         hosted_rep = tracker.record_llm_call(
             step_number=1,
             agent_id="coordinator",
@@ -391,12 +393,25 @@ class TestUsageTrackingIntegration(unittest.TestCase):
             latency_ms=10.0,
             response_data={"usage": {"prompt_tokens": 1_000_000, "completion_tokens": 0}},
         )
-        self.assertEqual(hosted_rep["actual_cost_usd"], 1.0)
-        self.assertEqual(hosted_rep["estimated_cost_usd"], 0.0)
+        self.assertIsNone(hosted_rep["actual_billed_cost_usd"])
+        self.assertEqual(hosted_rep["provider_reported_tokens"], 1_000_000)
+        self.assertEqual(hosted_rep["estimated_api_cost_usd"], 1.0)
 
-        # 2. Hosted estimated -> actual_cost_usd MUST be None (never labeled as actual charge)
-        hosted_est = tracker.record_llm_call(
+        # 2. Hosted with authoritative provider billing -> actual_billed_cost_usd populated
+        hosted_billed = tracker.record_llm_call(
             step_number=2,
+            agent_id="coordinator",
+            provider="hosted",
+            model="gpt-4o-mini",
+            operation="coordinator_step",
+            latency_ms=10.0,
+            response_data={"usage": {"prompt_tokens": 500_000, "completion_tokens": 0, "cost_usd": 0.42}},
+        )
+        self.assertEqual(hosted_billed["actual_billed_cost_usd"], 0.42)
+
+        # 3. Hosted estimated -> actual_billed_cost_usd MUST be None, provider_reported_tokens MUST be None
+        hosted_est = tracker.record_llm_call(
+            step_number=3,
             agent_id="coordinator",
             provider="hosted",
             model="gpt-4o-mini",
@@ -406,12 +421,13 @@ class TestUsageTrackingIntegration(unittest.TestCase):
             prompt_text="a" * 400,
             reply_text="b" * 400,
         )
-        self.assertIsNone(hosted_est["actual_cost_usd"])
-        self.assertGreater(hosted_est["estimated_cost_usd"], 0.0)
+        self.assertIsNone(hosted_est["actual_billed_cost_usd"])
+        self.assertIsNone(hosted_est["provider_reported_tokens"])
+        self.assertGreater(hosted_est["estimated_api_cost_usd"], 0.0)
 
-        # 3. Local -> actual_cost_usd == 0.0, local_estimated_cost_usd > 0
+        # 4. Local -> actual_billed_cost_usd is None (not free), local_inference_cost_usd > 0
         local_call = tracker.record_llm_call(
-            step_number=3,
+            step_number=4,
             agent_id="worker-1",
             provider="local",
             model="gpt-4o-mini",
@@ -419,8 +435,8 @@ class TestUsageTrackingIntegration(unittest.TestCase):
             latency_ms=10.0,
             response_data={"prompt_eval_count": 500_000, "eval_count": 0},
         )
-        self.assertEqual(local_call["actual_cost_usd"], 0.0)
-        self.assertEqual(local_call["local_estimated_cost_usd"], 0.5)
+        self.assertIsNone(local_call["actual_billed_cost_usd"])
+        self.assertEqual(local_call["local_inference_cost_usd"], 0.5)
 
     def test_13_per_provider_model_and_api_reporting(self):
         tracker = DeepUsageTracker(run_id="run-api-1")
@@ -457,6 +473,131 @@ class TestUsageTrackingIntegration(unittest.TestCase):
         self.assertIn("by_role", body)
         self.assertIn("actual_vs_estimated", body)
         self.assertIn("local_inference_cost_usd", body)
+        self.assertIn("actual_billed_cost_usd", body)
+        self.assertIn("provider_reported_tokens", body)
+
+    def test_14_cross_tracker_atomic_budget_reservation_and_stale_recovery(self):
+        # Two separate tracker instances sharing run_id & DB must not exceed max_tokens=100
+        def _reserve(idx: int):
+            tr = DeepUsageTracker(run_id="run-shared-bud", max_tokens=100, persist_events=True)
+            err = tr.reserve_budget(
+                estimated_tokens=60,
+                worker_id=f"proc-{idx}",
+                reservation_id=f"res-shared-{idx}",
+            )
+            return err is None
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            outcomes = list(pool.map(_reserve, range(4)))
+        self.assertEqual(sum(1 for ok in outcomes if ok), 1)
+
+        # Idempotent reconciliation on already-reconciled reservation
+        tr_rec = DeepUsageTracker(run_id="run-shared-bud", max_tokens=100, persist_events=True)
+        winner_idx = outcomes.index(True)
+        r1 = tr_rec.reconcile_reservation(
+            reserved_tokens=60,
+            actual_tokens=40,
+            reservation_id=f"res-shared-{winner_idx}",
+        )
+        r2 = tr_rec.reconcile_reservation(
+            reserved_tokens=60,
+            actual_tokens=40,
+            reservation_id=f"res-shared-{winner_idx}",
+        )
+        self.assertTrue(r1["reconciled"])
+        self.assertFalse(r2["reconciled"])
+
+        # Simulate crashed worker leaving expired active reservation -> recover_stale_reservations frees budget
+        tr_crash = DeepUsageTracker(run_id="run-crash-bud", max_tokens=100, persist_events=True)
+        self.assertIsNone(
+            tr_crash.reserve_budget(
+                estimated_tokens=90,
+                ttl_seconds=1,
+                reservation_id="res-stale-1",
+            )
+        )
+        from datetime import datetime, timedelta, timezone
+
+        with self._Session() as db:
+            db.query(DeepAgentBudgetReservation).filter(
+                DeepAgentBudgetReservation.reservation_id == "res-stale-1"
+            ).update({"expires_at": datetime.now(timezone.utc) - timedelta(seconds=10)})
+            db.commit()
+
+        recovered = recover_stale_reservations(run_id="run-crash-bud")
+        self.assertEqual(recovered, 1)
+        self.assertIsNone(tr_crash.reserve_budget(estimated_tokens=80, reservation_id="res-fresh-1"))
+
+    def test_15_planner_usage_tracking(self):
+        tracker = DeepUsageTracker(run_id="run-plan-1")
+        planner = Planner(
+            model="gpt-4o-mini",
+            base_url="https://api.example.com/v1",
+            usage_tracker=tracker,
+            agent_id="planner",
+            task_id="plan-task-1",
+        )
+        planner.client._post = lambda path, payload, timeout=None: SimpleNamespace(
+            json=lambda: {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "objective": "Test plan",
+                            "subtasks": ["S1", "S2"],
+                            "tools_needed": ["search_web"],
+                            "success_criteria": "Done",
+                        }
+                    )
+                },
+                "usage": {"prompt_tokens": 85, "completion_tokens": 25, "total_tokens": 110},
+            }
+        )
+        plan = planner.plan("Test plan", "- search_web")
+        self.assertEqual(plan.subtasks, ["S1", "S2"])
+        summary = tracker.summary()
+        self.assertEqual(summary["total_tokens"], 110)
+        self.assertIn("planner", summary["by_role"])
+        history = get_usage_history(run_id="run-plan-1")
+        self.assertEqual(history[0]["operation_type"], "planner_plan")
+        self.assertEqual(history[0]["task_id"], "plan-task-1")
+
+    def test_16_concurrent_ollama_calls_isolated_usage_metadata(self):
+        import threading
+        import time as _time
+
+        client = OllamaClient(base_url="https://api.example.com/v1", model="gpt-4o-mini")
+
+        def _mock_post(path, payload, timeout=None):
+            tag = payload["messages"][0]["content"]
+            tok = 111 if tag == "req-A" else 222
+            if tag == "req-A":
+                _time.sleep(0.03)
+            return SimpleNamespace(
+                json=lambda: {
+                    "message": {"content": tag},
+                    "usage": {"prompt_tokens": tok, "completion_tokens": 10, "total_tokens": tok + 10},
+                }
+            )
+
+        client._post = _mock_post
+
+        results = {}
+
+        def _invoke(tag: str):
+            res = client.chat_with_metadata(
+                {"model": "gpt-4o-mini", "messages": [{"role": "user", "content": tag}]}
+            )
+            results[tag] = res["usage"]["total_tokens"]
+
+        t1 = threading.Thread(target=_invoke, args=("req-A",))
+        t2 = threading.Thread(target=_invoke, args=("req-B",))
+        t1.start()
+        t2.start()
+        t1.join()
+        t2.join()
+
+        self.assertEqual(results["req-A"], 121)
+        self.assertEqual(results["req-B"], 232)
 
 
 if __name__ == "__main__":

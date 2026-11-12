@@ -337,23 +337,26 @@ class ParallelTaskScheduler:
 
         sources = _normalize_sources(res.sources)
         with self.session.lock:
+            # P1.1 fencing: do not mutate shared sub-agent state or shared memory if lease was reclaimed
+            if todo.assigned_agent_id != worker_id:
+                raise RuntimeError(f"Stale worker '{worker_id}' fenced for task '{todo.id}'")
             sub_rec.status = SubAgentStatus.COMPLETED
             sub_rec.answer = res.final_answer or ""
             sub_rec.sources = [s.model_dump() for s in sources]
             sub_rec.completed_at = datetime.now().isoformat()
 
-        for idx, src in enumerate(sources, start=1):
-            self.session.shared_memory.add_finding(
-                SharedFinding(
-                    finding_id=f"{worker_id}-f{idx}",
-                    specialist_type=SpecialistType.GENERAL,
-                    source_url=src.url,
-                    title=src.title,
-                    summary=src.snippet or "",
-                    relevance_score=src.relevance_score,
-                    contributed_by=worker_id,
+            for idx, src in enumerate(sources, start=1):
+                self.session.shared_memory.add_finding(
+                    SharedFinding(
+                        finding_id=f"{worker_id}-f{idx}",
+                        specialist_type=SpecialistType.GENERAL,
+                        source_url=src.url,
+                        title=src.title,
+                        summary=src.snippet or "",
+                        relevance_score=src.relevance_score,
+                        contributed_by=worker_id,
+                    )
                 )
-            )
 
         if (
             self.session.usage_tracker is not None
@@ -396,9 +399,12 @@ class ParallelTaskScheduler:
 
                 # Fill concurrency slots with ready tasks
                 while len(in_flight) < self.max_concurrency and not self._cancelled:
+                    res_id: Optional[str] = None
                     if self.session.usage_tracker is not None:
+                        res_id = f"sched-{uuid.uuid4().hex[:12]}"
                         budget_err = self.session.usage_tracker.reserve_budget(
-                            estimated_tokens=self.reserved_tokens_per_task
+                            estimated_tokens=self.reserved_tokens_per_task,
+                            reservation_id=res_id,
                         )
                         if budget_err:
                             result.budget_stopped = True
@@ -407,7 +413,8 @@ class ParallelTaskScheduler:
                     if todo is None:
                         if self.session.usage_tracker is not None:
                             self.session.usage_tracker.release_reservation(
-                                estimated_tokens=self.reserved_tokens_per_task
+                                estimated_tokens=self.reserved_tokens_per_task,
+                                reservation_id=res_id,
                             )
                         break
 
@@ -415,13 +422,19 @@ class ParallelTaskScheduler:
                     fence_token = todo.fencing_token
                     reserved = self.reserved_tokens_per_task if self.session.usage_tracker is not None else 0
 
-                    def _exec(t: TodoItem = todo, w_id: str = worker_id, res_tok: int = reserved) -> str:
+                    def _exec(
+                        t: TodoItem = todo,
+                        w_id: str = worker_id,
+                        res_tok: int = reserved,
+                        rid: Optional[str] = res_id,
+                    ) -> str:
                         try:
                             return runner(t, w_id)
                         finally:
                             if self.session.usage_tracker is not None and res_tok > 0:
-                                self.session.usage_tracker.release_reservation(
-                                    estimated_tokens=res_tok
+                                self.session.usage_tracker.reconcile_reservation(
+                                    reserved_tokens=res_tok,
+                                    reservation_id=rid,
                                 )
 
                     fut = pool.submit(_exec)

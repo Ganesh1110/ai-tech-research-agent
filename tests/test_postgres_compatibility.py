@@ -123,3 +123,21 @@ class TestPostgresCompatibility(unittest.TestCase):
 
             self.assertEqual(outcomes.count(True), 1)
             self.assertEqual(outcomes.count(False), 3)
+
+    def test_concurrent_budget_reservations_on_postgres(self):
+        run_id = "pg-race-budget-1"
+
+        def _try_reserve(idx: int) -> bool:
+            tr = DeepUsageTracker(run_id=run_id, max_tokens=100, persist_events=True)
+            err = tr.reserve_budget(
+                estimated_tokens=60,
+                worker_id=f"pg-proc-{idx}",
+                reservation_id=f"pg-res-{idx}",
+            )
+            return err is None
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            outcomes = [pool.submit(_try_reserve, i).result() for i in range(4)]
+
+        self.assertEqual(outcomes.count(True), 1)
+        self.assertEqual(outcomes.count(False), 3)

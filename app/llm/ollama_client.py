@@ -49,8 +49,6 @@ class OllamaClient:
             self.protocol = settings.LLM_PROTOCOL
         else:
             self.protocol = "ollama"
-        self.last_response_data: Optional[Dict[str, Any]] = None
-        self.last_usage: Optional[Dict[str, Any]] = None
 
     def is_available(self) -> bool:
         probe = self.probe_endpoint(self.base_url, timeout=4)
@@ -166,7 +164,6 @@ class OllamaClient:
                                 data["message"] = normalized_message
                                 if "created" in data and "created_at" not in data:
                                     data["created_at"] = str(data["created"])
-                                self.last_response_data = data
                                 new_bytes = json.dumps(data).encode("utf-8")
                                 resp = httpx.Response(
                                     status_code=resp.status_code,
@@ -177,16 +174,6 @@ class OllamaClient:
                         except Exception:
                             pass
 
-                    if not is_openai:
-                        try:
-                            self.last_response_data = resp.json()
-                        except Exception:
-                            self.last_response_data = None
-                    if self.last_response_data is not None:
-                        from app.agent.deep_usage_tracker import extract_provider_usage
-
-                        self.last_usage = extract_provider_usage(self.last_response_data)
-
                     return resp
             except Exception as e:
                 last_error = e
@@ -194,8 +181,27 @@ class OllamaClient:
         if last_error:
             raise last_error
 
+    def chat_with_metadata(
+        self,
+        json_payload: Dict[str, Any],
+        timeout: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Thread-safe chat invocation returning both response payload and normalized usage metadata."""
+        from app.agent.deep_usage_tracker import extract_provider_usage
+
+        t0 = time.monotonic()
+        resp = self._post("/api/chat", json_payload, timeout=timeout)
+        latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
+        data = resp.json()
+        usage = extract_provider_usage(data) if isinstance(data, dict) else None
+        return {
+            "data": data,
+            "usage": usage,
+            "latency_ms": latency_ms,
+        }
+
     def collect_stream_response(self, chunks: Any) -> Dict[str, Any]:
-        """Assemble streamed OpenAI SSE or Ollama NDJSON chunks and capture final usage metadata."""
+        """Assemble streamed OpenAI SSE or Ollama NDJSON chunks and return final usage metadata."""
         from app.agent.deep_usage_tracker import aggregate_streaming_usage
 
         collected_chunks: List[Any] = []
@@ -227,9 +233,9 @@ class OllamaClient:
                     parts.append(str(msg["content"]))
 
         usage = aggregate_streaming_usage(collected_chunks)
-        self.last_usage = usage
         payload: Dict[str, Any] = {
             "message": {"role": "assistant", "content": "".join(parts)},
+            "usage_metadata": usage,
         }
         if usage and usage.get("raw_usage"):
             raw_u = usage["raw_usage"]
@@ -237,7 +243,6 @@ class OllamaClient:
                 payload.update(raw_u)
             else:
                 payload["usage"] = raw_u
-        self.last_response_data = payload
         return payload
 
     @classmethod

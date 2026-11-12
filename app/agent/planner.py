@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 
 from typing import Any, Dict, List, Optional
 
@@ -38,6 +39,9 @@ class Planner:
         model: Optional[str] = None,
         base_url: Optional[str] = None,
         protocol: Optional[str] = None,
+        usage_tracker: Optional[Any] = None,
+        agent_id: str = "planner",
+        task_id: Optional[str] = None,
     ):
         self.model = model or settings.OLLAMA_MODEL
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
@@ -46,6 +50,9 @@ class Planner:
             base_url=self.base_url,
             protocol=protocol or settings.LLM_PROTOCOL,
         )
+        self.usage_tracker = usage_tracker
+        self.agent_id = agent_id
+        self.task_id = task_id
 
     def plan(
         self,
@@ -71,10 +78,29 @@ class Planner:
             "format": "json",
         }
 
+        t0 = time.monotonic()
         response = self.client._post("/api/chat", payload, timeout=timeout)
         data = response.json()
 
         content = data.get("message", {}).get("content", "")
+        if self.usage_tracker is not None:
+            provider_label = (
+                "local"
+                if ("127.0.0.1" in self.base_url or "localhost" in self.base_url)
+                else "hosted"
+            )
+            self.usage_tracker.record_llm_call(
+                step_number=0,
+                agent_id=self.agent_id,
+                provider=provider_label,
+                model=self.model,
+                operation="planner_plan",
+                latency_ms=(time.monotonic() - t0) * 1000.0,
+                response_data=data if isinstance(data, dict) else None,
+                prompt_text=prompt,
+                reply_text=content or "",
+                task_id=self.task_id,
+            )
 
         if not content:
 

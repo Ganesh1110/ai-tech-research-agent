@@ -101,6 +101,9 @@ class AutonomousAgent:
             model=self.model,
             base_url=self.base_url,
             protocol=settings.LLM_PROTOCOL,
+            usage_tracker=usage_tracker,
+            agent_id=agent_id,
+            task_id=task_id,
         )
         self.tool_registry = TOOL_REGISTRY
         self.metrics = metrics_collector or MetricsCollector()

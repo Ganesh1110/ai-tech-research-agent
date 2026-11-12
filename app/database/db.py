@@ -242,6 +242,10 @@ def migrate_database():
 
         DeepAgentUsageEvent,
 
+        DeepAgentRunBudget,
+
+        DeepAgentBudgetReservation,
+
         DeepProjectMemory,
 
         DeepAgentEvaluation,
@@ -400,6 +404,13 @@ def apply_schema_migrations(target_engine=None) -> list[str]:
                     ("deep_agent_usage_events", "task_id", "VARCHAR(64)"),
                     ("deep_agent_usage_events", "raw_usage_json", "JSON"),
                     ("deep_agent_usage_events", "local_estimated_cost_usd", "FLOAT DEFAULT 0.0"),
+                ),
+            ),
+            (
+                "v6_deep_agent_usage_billed_cost_and_budget_reservations",
+                "Add actual_billed_cost_usd column to deep_agent_usage_events",
+                (
+                    ("deep_agent_usage_events", "actual_billed_cost_usd", "FLOAT"),
                 ),
             ),
         ]

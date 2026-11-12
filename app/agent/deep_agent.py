@@ -159,12 +159,12 @@ class DeepAgent:
             protocol=settings.LLM_PROTOCOL,
         )
 
-    def _call_llm(
+    def _call_llm_with_metadata(
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
         timeout: Optional[float] = None,
-    ) -> str:
+    ) -> tuple[str, Optional[Dict[str, Any]]]:
         payload = {
             "model": self.model,
             "messages": [
@@ -176,8 +176,8 @@ class DeepAgent:
         }
         response = self.client._post("/api/chat", payload, timeout=timeout)
         data = response.json()
-        self._last_response_data = data if isinstance(data, dict) else None
-        message = data.get("message") or {}
+        resp_data = data if isinstance(data, dict) else None
+        message = (resp_data or {}).get("message") or {}
         content = message.get("content", "")
 
         if isinstance(content, list):
@@ -190,6 +190,19 @@ class DeepAgent:
 
         if not content and message.get("tool_calls"):
             content = json.dumps({"tool_calls": message["tool_calls"]})
+        return content, resp_data
+
+    def _call_llm(
+        self,
+        prompt: str,
+        system_prompt: Optional[str] = None,
+        timeout: Optional[float] = None,
+    ) -> str:
+        content, _ = self._call_llm_with_metadata(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            timeout=timeout,
+        )
         return content
 
     @staticmethod
@@ -381,13 +394,23 @@ class DeepAgent:
                     recent_history=self._format_recent_history(steps),
                 )
 
-                self._last_response_data = None
                 llm_t0 = time.monotonic()
-                raw_reply = call_with_deadline(
-                    self._call_llm,
-                    prompt=prompt,
-                    deadline=effective_deadline,
-                )
+                if (
+                    "_call_llm" in self.__dict__
+                    or type(self)._call_llm is not _ORIG_DEEP_AGENT_CALL_LLM
+                ):
+                    raw_reply = call_with_deadline(
+                        self._call_llm,
+                        prompt=prompt,
+                        deadline=effective_deadline,
+                    )
+                    resp_data = None
+                else:
+                    raw_reply, resp_data = call_with_deadline(
+                        self._call_llm_with_metadata,
+                        prompt=prompt,
+                        deadline=effective_deadline,
+                    )
                 usage_tracker.record_llm_call(
                     step_number=step_idx,
                     agent_id="coordinator",
@@ -399,7 +422,7 @@ class DeepAgent:
                         else "coordinator_step"
                     ),
                     latency_ms=(time.monotonic() - llm_t0) * 1000.0,
-                    response_data=self._last_response_data,
+                    response_data=resp_data,
                     prompt_text=prompt,
                     reply_text=raw_reply or "",
                 )
@@ -739,5 +762,7 @@ class DeepAgent:
         finally:
             session.close()
 
+
+_ORIG_DEEP_AGENT_CALL_LLM = DeepAgent._call_llm
 
 __all__ = ["DeepAgent"]
