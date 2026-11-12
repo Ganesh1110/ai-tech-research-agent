@@ -1,4 +1,5 @@
 import React from "react"
+import { Button } from "./ui"
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -105,32 +106,24 @@ export function printMarkdownPdf(title, markdown) {
 }
 
 export function ReportExportButtons({ title, filename, markdown, compact = false }) {
-  const buttonStyle = {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 6,
-    padding: compact ? "6px 9px" : "7px 11px",
-    borderRadius: 7,
-    border: "1px solid var(--border-subtle, rgba(148,163,184,.25))",
-    background: "var(--bg-secondary, rgba(255,255,255,.04))",
-    color: "var(--text-primary, #e2e8f0)",
-    fontSize: 11,
-    fontWeight: 600,
-    cursor: "pointer",
-  }
   const handlePdf = () => {
     if (!printMarkdownPdf(title, markdown)) {
       window.alert("Allow pop-ups for this site to open the PDF print view.")
     }
   }
   return (
-    <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-      <button type="button" style={buttonStyle} onClick={() => downloadMarkdown(filename, markdown)}>
+    <div className={`ui-export-group ${compact ? "is-compact" : ""}`.trim()}>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        onClick={() => downloadMarkdown(filename, markdown)}
+      >
         Markdown
-      </button>
-      <button type="button" style={buttonStyle} onClick={handlePdf}>
+      </Button>
+      <Button type="button" variant="secondary" size="sm" onClick={handlePdf}>
         PDF
-      </button>
+      </Button>
     </div>
   )
 }

@@ -60,89 +60,27 @@ export function Pagination({
 
   const pages = getPageNumbers()
 
-  const buttonBaseStyle = {
-    padding: "6px 10px",
-    borderRadius: 6,
-    border: "1px solid var(--border-subtle, #334155)",
-    background: "var(--surface-card, #1e293b)",
-    color: "var(--text-main, #f8fafc)",
-    fontSize: 12,
-    fontWeight: 600,
-    cursor: "pointer",
-    transition: "all 0.15s ease",
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    minWidth: 32,
-    height: 32,
-    boxSizing: "border-box",
-  }
-
-  const disabledButtonStyle = {
-    ...buttonBaseStyle,
-    color: "var(--text-muted, #64748b)",
-    cursor: "not-allowed",
-    opacity: 0.5,
-  }
-
-  const activeButtonStyle = {
-    ...buttonBaseStyle,
-    background: "linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)",
-    color: "#ffffff",
-    borderColor: "transparent",
-    boxShadow: "0 2px 8px rgba(99, 102, 241, 0.35)",
-  }
-
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        flexWrap: "wrap",
-        gap: 12,
-        marginTop: 20,
-        paddingTop: 16,
-        borderTop: "1px solid var(--border-subtle, #334155)",
-      }}
-    >
+    <div className="ui-pagination">
       {/* Item Range Summary */}
       {showSummary && (
-        <div
-          style={{
-            fontSize: 12,
-            color: "var(--text-muted, #94a3b8)",
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-          }}
-        >
+        <div className="ui-pagination__summary">
           <span>Showing</span>
-          <span style={{ fontWeight: 600, color: "var(--text-main, #f8fafc)" }}>
-            {startItem}–{endItem}
-          </span>
+          <span className="ui-pagination__num">{startItem}–{endItem}</span>
           <span>of</span>
-          <span style={{ fontWeight: 600, color: "var(--text-main, #f8fafc)" }}>
-            {total}
-          </span>
+          <span className="ui-pagination__num">{total}</span>
           <span>items</span>
         </div>
       )}
 
       {/* Navigation Controls */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          flexWrap: "wrap",
-        }}
-      >
+      <div className="ui-pagination__controls">
         {/* First Button */}
         <button
+          type="button"
           onClick={() => paginate(1)}
           disabled={currentPage === 1}
-          style={currentPage === 1 ? disabledButtonStyle : buttonBaseStyle}
+          className="ui-pagination__btn"
           title="First Page"
           aria-label="First Page"
         >
@@ -151,9 +89,10 @@ export function Pagination({
 
         {/* Prev Button */}
         <button
+          type="button"
           onClick={() => paginate(currentPage - 1)}
           disabled={currentPage === 1}
-          style={currentPage === 1 ? disabledButtonStyle : buttonBaseStyle}
+          className="ui-pagination__btn"
           title="Previous Page"
           aria-label="Previous Page"
         >
@@ -165,15 +104,7 @@ export function Pagination({
           pages.map((p, idx) => {
             if (p === "...") {
               return (
-                <span
-                  key={`ellipsis-${idx}`}
-                  style={{
-                    padding: "0 4px",
-                    color: "var(--text-muted, #64748b)",
-                    fontSize: 12,
-                    fontWeight: 700,
-                  }}
-                >
+                <span key={`ellipsis-${idx}`} className="ui-pagination__ellipsis">
                   …
                 </span>
               )
@@ -182,8 +113,9 @@ export function Pagination({
             return (
               <button
                 key={p}
+                type="button"
                 onClick={() => paginate(p)}
-                style={isCurrent ? activeButtonStyle : buttonBaseStyle}
+                className={`ui-pagination__btn ${isCurrent ? "is-active" : ""}`.trim()}
                 aria-current={isCurrent ? "page" : undefined}
               >
                 {p}
@@ -193,9 +125,10 @@ export function Pagination({
 
         {/* Next Button */}
         <button
+          type="button"
           onClick={() => paginate(currentPage + 1)}
           disabled={currentPage === totalPages}
-          style={currentPage === totalPages ? disabledButtonStyle : buttonBaseStyle}
+          className="ui-pagination__btn"
           title="Next Page"
           aria-label="Next Page"
         >
@@ -204,9 +137,10 @@ export function Pagination({
 
         {/* Last Button */}
         <button
+          type="button"
           onClick={() => paginate(totalPages)}
           disabled={currentPage === totalPages}
-          style={currentPage === totalPages ? disabledButtonStyle : buttonBaseStyle}
+          className="ui-pagination__btn"
           title="Last Page"
           aria-label="Last Page"
         >

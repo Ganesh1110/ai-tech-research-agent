@@ -31,7 +31,7 @@ export function FormattedMessage({
   const [expandedSources, setExpandedSources] = useState(false)
 
   if (isUser) {
-    return <div style={{ whiteSpace: "pre-wrap" }}>{content}</div>
+    return <div className="ui-fmt-user">{content}</div>
   }
 
   const handleCopy = () => {
@@ -134,23 +134,13 @@ export function FormattedMessage({
 
       if (matchText.startsWith("**") && matchText.endsWith("**")) {
         parts.push(
-          <strong key={match.index} style={{ color: "#ffffff", fontWeight: 700 }}>
+          <strong key={match.index} className="ui-fmt-strong">
             {renderInlineElements(matchText.slice(2, -2))}
           </strong>
         )
       } else if (matchText.startsWith("`") && matchText.endsWith("`")) {
         parts.push(
-          <code
-            key={match.index}
-            style={{
-              background: "rgba(255, 255, 255, 0.08)",
-              padding: "1px 5px",
-              borderRadius: 4,
-              fontFamily: "monospace",
-              color: "#38bdf8",
-              fontSize: 12,
-            }}
-          >
+          <code key={match.index} className="ui-fmt-inline-code">
             {matchText.slice(1, -1)}
           </code>
         )
@@ -171,6 +161,7 @@ export function FormattedMessage({
           <button
             key={match.index}
             type="button"
+            className={`ui-fmt-citation ${matchedSrc || targetUrl ? "is-clickable" : ""}`.trim()}
             onClick={(e) => {
               e.stopPropagation()
               if (onSelectSource && matchedSrc) {
@@ -182,43 +173,16 @@ export function FormattedMessage({
               }
             }}
             title={`${targetTitle}${matchedSrc?.domain ? ` (${matchedSrc.domain})` : ""}\nClick to inspect source data`}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              fontSize: "11px",
-              fontWeight: 600,
-              color: "#cbd5e1",
-              background: "rgba(148, 163, 184, 0.14)",
-              border: "1px solid rgba(148, 163, 184, 0.25)",
-              borderRadius: 999,
-              padding: "1px 7px",
-              margin: "0 3px",
-              cursor: matchedSrc || targetUrl ? "pointer" : "default",
-              verticalAlign: "middle",
-              lineHeight: "16px",
-              transition: "all 0.15s ease",
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = "rgba(56, 189, 248, 0.22)"
-              e.currentTarget.style.borderColor = "rgba(56, 189, 248, 0.5)"
-              e.currentTarget.style.color = "#ffffff"
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = "rgba(148, 163, 184, 0.14)"
-              e.currentTarget.style.borderColor = "rgba(148, 163, 184, 0.25)"
-              e.currentTarget.style.color = "#cbd5e1"
-            }}
           >
             {matchedSrc?.favicon ? (
               <img
                 src={matchedSrc.favicon}
                 alt=""
-                style={{ width: 11, height: 11, borderRadius: 2 }}
-                onError={(e) => { e.target.style.display = "none" }}
+                className="ui-fmt-citation__favicon"
+                onError={(e) => { e.currentTarget.hidden = true }}
               />
             ) : (
-              <ShieldCheckIcon size={11} color="#38bdf8" />
+              <ShieldCheckIcon size={11} color="var(--cyan)" />
             )}
             <span>{pillLabel}</span>
           </button>
@@ -231,14 +195,7 @@ export function FormattedMessage({
             href={cleanUrl}
             target="_blank"
             rel="noopener noreferrer"
-            style={{
-              color: "#38bdf8",
-              textDecoration: "underline",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 3,
-              fontSize: 12,
-            }}
+            className="ui-fmt-link"
           >
             {cleanUrl.length > 42 ? cleanUrl.substring(0, 39) + "..." : cleanUrl}
             <ExternalLinkIcon size={11} />
@@ -276,25 +233,8 @@ export function FormattedMessage({
           i++
         }
         blocks.push(
-          <pre
-            key={`code-${i}`}
-            style={{
-              background: "rgba(9, 13, 24, 0.9)",
-              border: "1px solid rgba(255, 255, 255, 0.1)",
-              borderRadius: 8,
-              padding: "12px 14px",
-              overflowX: "auto",
-              fontSize: 12,
-              fontFamily: "monospace",
-              color: "#e2e8f0",
-              margin: "8px 0",
-            }}
-          >
-            {lang && (
-              <div style={{ fontSize: 10, color: "#64748b", marginBottom: 6, textTransform: "uppercase", fontWeight: 700 }}>
-                {lang}
-              </div>
-            )}
+          <pre key={`code-${i}`} className="ui-fmt-codeblock">
+            {lang && <div className="ui-fmt-codeblock__lang">{lang}</div>}
             <code>{codeLines.join("\n")}</code>
           </pre>
         )
@@ -325,54 +265,20 @@ export function FormattedMessage({
         }
 
         blocks.push(
-          <div
-            key={`table-${i}`}
-            style={{
-              overflowX: "auto",
-              margin: "10px 0",
-              borderRadius: 10,
-              border: "1px solid rgba(255, 255, 255, 0.1)",
-              background: "rgba(15, 23, 42, 0.65)",
-            }}
-          >
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+          <div key={`table-${i}`} className="ui-fmt-table-wrap">
+            <table className="ui-fmt-table">
               <thead>
-                <tr style={{ background: "rgba(30, 41, 59, 0.7)", borderBottom: "1px solid rgba(255, 255, 255, 0.12)" }}>
+                <tr>
                   {headers.map((h, hIdx) => (
-                    <th
-                      key={hIdx}
-                      style={{
-                        padding: "10px 12px",
-                        textAlign: "left",
-                        fontWeight: 700,
-                        color: "#f8fafc",
-                        fontSize: 12.5,
-                      }}
-                    >
-                      {renderInlineElements(h)}
-                    </th>
+                    <th key={hIdx}>{renderInlineElements(h)}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row, rIdx) => (
-                  <tr
-                    key={rIdx}
-                    style={{
-                      borderBottom: rIdx < rows.length - 1 ? "1px solid rgba(255, 255, 255, 0.06)" : "none",
-                    }}
-                  >
+                  <tr key={rIdx}>
                     {row.map((cell, cIdx) => (
-                      <td
-                        key={cIdx}
-                        style={{
-                          padding: "10px 12px",
-                          color: cIdx === 0 ? "#e2e8f0" : "#cbd5e1",
-                          fontWeight: cIdx === 0 ? 600 : 400,
-                          verticalAlign: "top",
-                          lineHeight: 1.5,
-                        }}
-                      >
+                      <td key={cIdx} className={cIdx === 0 ? "is-lead" : undefined}>
                         {renderInlineElements(cell)}
                       </td>
                     ))}
@@ -396,25 +302,12 @@ export function FormattedMessage({
     const trimmed = line.trim()
 
     if (!trimmed) {
-      return <div key={idx} style={{ height: 7 }} />
+      return <div key={idx} className="ui-fmt-spacer" />
     }
 
     if (trimmed.startsWith("# ")) {
       return (
-        <h1
-          key={idx}
-          style={{
-            fontSize: 19,
-            fontWeight: 800,
-            margin: "12px 0 8px 0",
-            color: "#ffffff",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            borderBottom: "1px solid rgba(255, 255, 255, 0.1)",
-            paddingBottom: 6,
-          }}
-        >
+        <h1 key={idx} className="ui-fmt-h1">
           {renderInlineElements(trimmed.replace("# ", ""))}
         </h1>
       )
@@ -422,18 +315,7 @@ export function FormattedMessage({
 
     if (trimmed.startsWith("## ")) {
       return (
-        <h2
-          key={idx}
-          style={{
-            fontSize: 15.5,
-            fontWeight: 700,
-            margin: "14px 0 6px 0",
-            color: "#38bdf8",
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-          }}
-        >
+        <h2 key={idx} className="ui-fmt-h2">
           {renderInlineElements(trimmed.replace("## ", ""))}
         </h2>
       )
@@ -441,15 +323,7 @@ export function FormattedMessage({
 
     if (trimmed.startsWith("### ")) {
       return (
-        <h3
-          key={idx}
-          style={{
-            fontSize: 14,
-            fontWeight: 700,
-            margin: "10px 0 4px 0",
-            color: "#a78bfa",
-          }}
-        >
+        <h3 key={idx} className="ui-fmt-h3">
           {renderInlineElements(trimmed.replace("### ", ""))}
         </h3>
       )
@@ -457,18 +331,7 @@ export function FormattedMessage({
 
     if (trimmed.startsWith("> ")) {
       return (
-        <div
-          key={idx}
-          style={{
-            background: "rgba(56, 189, 248, 0.08)",
-            borderLeft: "3px solid #38bdf8",
-            padding: "8px 12px",
-            borderRadius: "0 6px 6px 0",
-            fontSize: 13,
-            color: "var(--text-main, #f8fafc)",
-            margin: "6px 0",
-          }}
-        >
+        <div key={idx} className="ui-fmt-quote">
           {renderInlineElements(trimmed.replace("> ", ""))}
         </div>
       )
@@ -477,20 +340,9 @@ export function FormattedMessage({
     if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
       const text = trimmed.substring(2)
       return (
-        <div
-          key={idx}
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 8,
-            margin: "3px 0",
-            paddingLeft: 4,
-          }}
-        >
-          <span style={{ color: "#38bdf8", fontSize: 15, lineHeight: "20px" }}>•</span>
-          <span style={{ flex: 1, fontSize: 13.5, lineHeight: 1.55 }}>
-            {renderInlineElements(text)}
-          </span>
+        <div key={idx} className="ui-fmt-list-item">
+          <span className="ui-fmt-bullet">•</span>
+          <span className="ui-fmt-list-text">{renderInlineElements(text)}</span>
         </div>
       )
     }
@@ -498,84 +350,41 @@ export function FormattedMessage({
     if (/^\d+\.\s/.test(trimmed)) {
       const match = trimmed.match(/^(\d+\.)\s(.*)/)
       return (
-        <div
-          key={idx}
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            gap: 8,
-            margin: "4px 0",
-            paddingLeft: 4,
-          }}
-        >
-          <span
-            style={{
-              color: "#a78bfa",
-              fontWeight: 700,
-              fontSize: 12,
-              minWidth: 20,
-              lineHeight: "21px",
-            }}
-          >
-            {match[1]}
-          </span>
-          <span style={{ flex: 1, fontSize: 13.5, lineHeight: 1.55 }}>
-            {renderInlineElements(match[2])}
-          </span>
+        <div key={idx} className="ui-fmt-list-item ui-fmt-list-item--ordered">
+          <span className="ui-fmt-num">{match[1]}</span>
+          <span className="ui-fmt-list-text">{renderInlineElements(match[2])}</span>
         </div>
       )
     }
 
     return (
-      <div key={idx} style={{ margin: "2px 0", fontSize: 13.5, lineHeight: 1.6 }}>
+      <div key={idx} className="ui-fmt-para">
         {renderInlineElements(line)}
       </div>
     )
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}>
+    <div className="ui-fmt-root">
       {/* Main Formatted Answer Content */}
       <div>{renderContentBlocks()}</div>
 
       {/* Perplexity Bottom Action Bar & Sources Pill */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: 10,
-          marginTop: 6,
-          paddingTop: 10,
-          borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div className="ui-fmt-actions">
+        <div className="ui-fmt-actions__group">
           <button
             type="button"
             onClick={handleCopy}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              padding: "5px 10px",
-              background: "rgba(255, 255, 255, 0.04)",
-              border: "1px solid rgba(255, 255, 255, 0.1)",
-              borderRadius: 999,
-              fontSize: 11.5,
-              color: copied ? "#10b981" : "var(--text-muted, #94a3b8)",
-              cursor: "pointer",
-              transition: "all 0.15s ease",
-            }}
+            className={`ui-fmt-copy-btn ${copied ? "is-copied" : ""}`.trim()}
           >
-            {copied ? <CheckCircleIcon size={13} color="#10b981" /> : <CopyIcon size={13} />}
+            {copied ? <CheckCircleIcon size={13} color="var(--success-text)" /> : <CopyIcon size={13} />}
             <span>{copied ? "Copied" : "Copy"}</span>
           </button>
 
           {activeSources.length > 0 && (
             <button
               type="button"
+              className="ui-fmt-sources-btn"
               onClick={() => {
                 if (onOpenSourcesDrawer) {
                   onOpenSourcesDrawer(activeSources, null)
@@ -583,55 +392,19 @@ export function FormattedMessage({
                   setExpandedSources(!expandedSources)
                 }
               }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 7,
-                padding: "4px 12px 4px 8px",
-                background: "rgba(30, 41, 59, 0.7)",
-                border: "1px solid rgba(56, 189, 248, 0.25)",
-                borderRadius: 999,
-                fontSize: 12,
-                fontWeight: 600,
-                color: "#e2e8f0",
-                cursor: "pointer",
-                transition: "all 0.15s ease",
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = "rgba(56, 189, 248, 0.15)"
-                e.currentTarget.style.borderColor = "rgba(56, 189, 248, 0.5)"
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = "rgba(30, 41, 59, 0.7)"
-                e.currentTarget.style.borderColor = "rgba(56, 189, 248, 0.25)"
-              }}
             >
-              <div style={{ display: "flex", alignItems: "center" }}>
+              <div className="ui-fmt-sources-avatars">
                 {activeSources.slice(0, 3).map((s, sIdx) => (
-                  <span
-                    key={sIdx}
-                    style={{
-                      width: 16,
-                      height: 16,
-                      borderRadius: "50%",
-                      background: "#0f172a",
-                      border: "1px solid rgba(255,255,255,0.2)",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      marginLeft: sIdx > 0 ? -5 : 0,
-                      overflow: "hidden",
-                    }}
-                  >
+                  <span key={sIdx} className="ui-fmt-sources-avatar">
                     {s.favicon ? (
                       <img
                         src={s.favicon}
                         alt=""
-                        style={{ width: 12, height: 12, borderRadius: "50%" }}
-                        onError={(e) => { e.target.style.display = "none" }}
+                        className="ui-fmt-sources-avatar__img"
+                        onError={(e) => { e.currentTarget.hidden = true }}
                       />
                     ) : (
-                      <GlobeIcon size={10} color="#38bdf8" />
+                      <GlobeIcon size={10} color="var(--cyan)" />
                     )}
                   </span>
                 ))}
@@ -644,35 +417,14 @@ export function FormattedMessage({
 
       {/* Inline fallback collapsible sources (if no side drawer callback) */}
       {!onOpenSourcesDrawer && expandedSources && activeSources.length > 0 && (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr",
-            gap: 6,
-            marginTop: 4,
-            maxHeight: 280,
-            overflowY: "auto",
-            padding: 4,
-          }}
-        >
+        <div className="ui-fmt-sources-drawer">
           {activeSources.map((src, i) => (
             <div
               key={i}
               onClick={() => onSelectSource && onSelectSource(src, i)}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 10,
-                padding: "8px 12px",
-                background: "#0f172a",
-                border: "1px solid rgba(255, 255, 255, 0.08)",
-                borderRadius: 8,
-                fontSize: 12,
-                cursor: "pointer",
-              }}
+              className="ui-fmt-source-row"
             >
-              <span style={{ color: "#f8fafc", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span className="ui-fmt-source-row__title">
                 [{i + 1}] {src.title}
               </span>
               {src.url && (
@@ -681,7 +433,7 @@ export function FormattedMessage({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  style={{ color: "#38bdf8", fontSize: 11, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
+                  className="ui-fmt-source-row__link"
                 >
                   Open <ExternalLinkIcon size={11} />
                 </a>
@@ -693,40 +445,21 @@ export function FormattedMessage({
 
       {/* Perplexity Style Related Questions with ↳ arrow */}
       {followUpLines.length > 0 && onFollowUp && (
-        <div style={{ marginTop: 8, paddingTop: 10, borderTop: "1px solid rgba(255, 255, 255, 0.08)" }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-muted, #94a3b8)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 6 }}>
-            Related
-          </div>
-          <div style={{ display: "flex", flexDirection: "column" }}>
+        <div className="ui-fmt-related">
+          <div className="ui-fmt-related__title">Related</div>
+          <div className="ui-fmt-related__list">
             {followUpLines.slice(0, 3).map((item, idx) => (
               <button
                 key={idx}
                 type="button"
                 onClick={() => onFollowUp(item)}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                  padding: "9px 6px",
-                  background: "transparent",
-                  border: "none",
-                  borderBottom: idx < Math.min(followUpLines.length, 3) - 1 ? "1px solid rgba(255, 255, 255, 0.06)" : "none",
-                  color: "#cbd5e1",
-                  fontSize: 13,
-                  fontWeight: 500,
-                  cursor: "pointer",
-                  textAlign: "left",
-                  transition: "color 0.15s ease",
-                }}
-                onMouseEnter={(e) => { e.currentTarget.style.color = "#38bdf8" }}
-                onMouseLeave={(e) => { e.currentTarget.style.color = "#cbd5e1" }}
+                className="ui-fmt-followup-btn"
               >
-                <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ color: "#38bdf8", fontWeight: 700 }}>↳</span>
+                <span className="ui-fmt-followup-btn__copy">
+                  <span className="ui-fmt-followup-btn__arrow">↳</span>
                   <span>{item}</span>
                 </span>
-                <span style={{ color: "#64748b", fontSize: 14 }}>+</span>
+                <span className="ui-fmt-followup-btn__plus">+</span>
               </button>
             ))}
           </div>
