@@ -1258,6 +1258,73 @@ class GlobalProblem(Base):
     )
 
 
+class DeepAgentRun(Base):
+
+    """Persisted Deep Agent execution run, plan, sub-agents, and workspace artifacts."""
+
+    __tablename__ = "deep_agent_runs"
+
+    run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    objective: Mapped[str] = mapped_column(Text, nullable=False)
+
+    status: Mapped[str] = mapped_column(String(50), default="completed")
+
+    total_steps: Mapped[int] = mapped_column(Integer, default=0)
+
+    final_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    plan_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+    sub_agents_json: Mapped[list] = mapped_column(JSON, default=list)
+
+    sources_json: Mapped[list] = mapped_column(JSON, default=list)
+
+    workspace_artifacts_json: Mapped[list] = mapped_column(JSON, default=list)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    completed_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class DeepAgentTodo(Base):
+
+    """Persisted todo item belonging to a DeepAgentRun."""
+
+    __tablename__ = "deep_agent_todos"
+
+    __table_args__ = (
+        Index("idx_deep_agent_todos_run_id", "run_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+
+    run_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("deep_agent_runs.run_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    todo_id: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+
+    description: Mapped[str] = mapped_column(Text, default="")
+
+    status: Mapped[str] = mapped_column(String(32), default="pending")
+
+    priority: Mapped[int] = mapped_column(Integer, default=1)
+
+    assigned_agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    notes: Mapped[str] = mapped_column(Text, default="")
+
+    updated_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
 __all__ = [
 
     "TechFramework",
@@ -1305,5 +1372,9 @@ __all__ = [
     "IdeaVaultItem",
 
     "GlobalProblem",
+
+    "DeepAgentRun",
+
+    "DeepAgentTodo",
 
 ]

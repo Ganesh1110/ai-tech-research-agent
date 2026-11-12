@@ -93,3 +93,37 @@ class TestDeepAgentLoop(unittest.TestCase):
             self.assertEqual(result.todos[0].status.value, "completed")
             self.assertIn("report.md", result.workspace_artifacts)
             self.assertTrue((Path(tmpdir) / "report.md").exists())
+
+    def test_deep_agent_persistence_roundtrip(self):
+        from app.agent.deep_state import (
+            DeepAgentResult,
+            ExecutionPlan,
+            TodoItem,
+            TodoStatus,
+            load_deep_agent_result,
+            persist_deep_agent_result,
+        )
+        from app.database.db import create_tables
+
+        create_tables()
+        result = DeepAgentResult(
+            run_id="deep-persist-test-1",
+            objective="Test DB persistence",
+            status=AgentStatus.COMPLETED,
+            final_answer="Persisted successfully.",
+            plan=ExecutionPlan(objective="Test DB persistence", strategy="Direct"),
+            todos=[
+                TodoItem(id="t1", title="Persist run", status=TodoStatus.COMPLETED),
+            ],
+            workspace_artifacts=["report.md"],
+            total_steps=2,
+        )
+        self.assertTrue(persist_deep_agent_result(result))
+
+        loaded = load_deep_agent_result("deep-persist-test-1")
+        self.assertIsNotNone(loaded)
+        self.assertEqual(loaded["objective"], "Test DB persistence")
+        self.assertEqual(loaded["status"], "completed")
+        self.assertEqual(len(loaded["todos"]), 1)
+        self.assertEqual(loaded["todos"][0]["id"], "t1")
+        self.assertEqual(loaded["workspace_artifacts"], ["report.md"])

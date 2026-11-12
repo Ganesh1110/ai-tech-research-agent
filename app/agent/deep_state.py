@@ -169,3 +169,92 @@ class DeepAgentSession:
                 if not fut.done():
                     fut.cancel()
         self.executor.shutdown(wait=False, cancel_futures=True)
+
+
+def persist_deep_agent_result(result: DeepAgentResult) -> bool:
+    """Persist a DeepAgentResult and its todos to the database. Returns True on success."""
+    try:
+        import app.database.db as db_module
+        from app.database.models import DeepAgentRun, DeepAgentTodo
+
+        with db_module.SessionLocal() as db:
+            run_row = db.get(DeepAgentRun, result.run_id)
+            if run_row is None:
+                run_row = DeepAgentRun(
+                    run_id=result.run_id,
+                    objective=result.objective,
+                )
+                db.add(run_row)
+
+            run_row.status = result.status.value
+            run_row.total_steps = result.total_steps
+            run_row.final_answer = result.final_answer
+            run_row.plan_json = result.plan.model_dump() if result.plan else None
+            run_row.sub_agents_json = [sa.model_dump() for sa in result.sub_agents]
+            run_row.sources_json = list(result.sources or [])
+            run_row.workspace_artifacts_json = list(result.workspace_artifacts or [])
+            run_row.completed_at = result.completed_at
+
+            db.query(DeepAgentTodo).filter(
+                DeepAgentTodo.run_id == result.run_id
+            ).delete()
+            for todo in result.todos:
+                db.add(
+                    DeepAgentTodo(
+                        run_id=result.run_id,
+                        todo_id=todo.id,
+                        title=todo.title,
+                        description=todo.description,
+                        status=todo.status.value,
+                        priority=todo.priority,
+                        assigned_agent_id=todo.assigned_agent_id,
+                        notes=todo.notes,
+                        updated_at=todo.updated_at,
+                    )
+                )
+            db.commit()
+        return True
+    except Exception:
+        return False
+
+
+def load_deep_agent_result(run_id: str) -> Optional[Dict[str, Any]]:
+    """Load a persisted Deep Agent run and its todos by run_id."""
+    import app.database.db as db_module
+    from app.database.models import DeepAgentRun, DeepAgentTodo
+
+    with db_module.SessionLocal() as db:
+        run_row = db.get(DeepAgentRun, run_id)
+        if run_row is None:
+            return None
+        todo_rows = (
+            db.query(DeepAgentTodo)
+            .filter(DeepAgentTodo.run_id == run_id)
+            .order_by(DeepAgentTodo.id.asc())
+            .all()
+        )
+        return {
+            "run_id": run_row.run_id,
+            "objective": run_row.objective,
+            "status": run_row.status,
+            "total_steps": run_row.total_steps,
+            "final_answer": run_row.final_answer,
+            "plan": run_row.plan_json,
+            "todos": [
+                {
+                    "id": t.todo_id,
+                    "title": t.title,
+                    "description": t.description,
+                    "status": t.status,
+                    "priority": t.priority,
+                    "assigned_agent_id": t.assigned_agent_id,
+                    "notes": t.notes,
+                    "updated_at": t.updated_at,
+                }
+                for t in todo_rows
+            ],
+            "sub_agents": list(run_row.sub_agents_json or []),
+            "sources": list(run_row.sources_json or []),
+            "workspace_artifacts": list(run_row.workspace_artifacts_json or []),
+            "completed_at": run_row.completed_at,
+        }

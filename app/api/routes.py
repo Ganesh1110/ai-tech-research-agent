@@ -19,6 +19,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.agent.agent import AutonomousAgent
 from app.agent.deep_agent import DeepAgent
+from app.agent.deep_state import load_deep_agent_result, persist_deep_agent_result
 from app.agent.orchestration import Orchestrator
 from app.agent.workflows import (
     FrameworkComparisonWorkflow,
@@ -1662,6 +1663,7 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         search_engines=engines,
     )
     result = deep_agent.run(objective=request.objective)
+    persist_deep_agent_result(result)
     return DeepAgentRunResponse(
         run_id=result.run_id,
         objective=result.objective,
@@ -1675,6 +1677,14 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         workspace_artifacts=list(result.workspace_artifacts or []),
         completed_at=result.completed_at,
     )
+
+
+@router.get("/deep-agent/runs/{run_id}", response_model=DeepAgentRunResponse)
+def get_deep_agent_run(run_id: str) -> DeepAgentRunResponse:
+    data = load_deep_agent_result(run_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail=f"Deep Agent run '{run_id}' not found")
+    return DeepAgentRunResponse(**data)
 
 
 # ---- Knowledge Base --------------------------------------------------
