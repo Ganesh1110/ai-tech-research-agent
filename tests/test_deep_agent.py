@@ -160,3 +160,79 @@ class TestDeepAgentLoop(unittest.TestCase):
 
         missing_resp = client.get("/api/deep-agent/runs/nonexistent-run-id")
         self.assertEqual(missing_resp.status_code, 404)
+
+    def test_deep_agent_metrics_and_tool_output_feedback(self):
+        captured_prompts = []
+        replies = [
+            json.dumps(
+                {
+                    "thought": "Write a workspace note using OpenAI-style tool_calls",
+                    "status": "executing",
+                    "tool_calls": [
+                        {
+                            "function": {
+                                "name": "write_file",
+                                "arguments": json.dumps(
+                                    {"path": "memo.md", "content": "alpha-signal-42"}
+                                ),
+                            }
+                        }
+                    ],
+                    "is_final": False,
+                    "final_answer": "",
+                }
+            ),
+            json.dumps(
+                {
+                    "thought": "Read memo back",
+                    "status": "executing",
+                    "tool_calls": [
+                        {
+                            "tool": "read_file",
+                            "arguments": {"path": "memo.md"},
+                            "reason": "Verify content",
+                        }
+                    ],
+                    "is_final": False,
+                    "final_answer": "",
+                }
+            ),
+            json.dumps(
+                {
+                    "thought": "Synthesize",
+                    "status": "completed",
+                    "tool_calls": [],
+                    "is_final": True,
+                    "final_answer": "Verified alpha-signal-42.",
+                }
+            ),
+        ]
+
+        def fake_call_llm(prompt, system_prompt=None, timeout=None):
+            captured_prompts.append(prompt)
+            return replies[len(captured_prompts) - 1]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            agent = DeepAgent(workspace_root=tmpdir, max_steps=5)
+            with patch.object(agent, "_call_llm", side_effect=fake_call_llm):
+                result = agent.run("Verify tool feedback and metrics")
+
+        self.assertEqual(result.status, AgentStatus.COMPLETED)
+        self.assertIsNotNone(result.metrics)
+        self.assertEqual(result.metrics["total_steps"], 3)
+        self.assertEqual(result.metrics["tool_usage"]["write_file"]["calls"], 1)
+        self.assertEqual(result.metrics["tool_usage"]["read_file"]["calls"], 1)
+        # Step 3 prompt must contain the bounded tool output from Step 2's read_file
+        self.assertIn("alpha-signal-42", captured_prompts[2])
+        self.assertIn("<untrusted_content>", captured_prompts[2])
+
+    def test_loads_system_prompt_txt(self):
+        from app.llm.deep_prompts import DEFAULT_SYSTEM_PROMPT_PATH, load_system_prompt
+
+        self.assertTrue(DEFAULT_SYSTEM_PROMPT_PATH.exists())
+        loaded = load_system_prompt()
+        self.assertIn("AI TECH RESEARCH AGENT & FOUNDER OS", loaded)
+        self.assertIn("<deep_agent_execution_protocol>", loaded)
+
+        agent = DeepAgent()
+        self.assertIn("AI TECH RESEARCH AGENT & FOUNDER OS", agent.system_prompt)

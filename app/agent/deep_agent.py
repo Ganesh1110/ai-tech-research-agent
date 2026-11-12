@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -19,7 +20,10 @@ from app.agent.deep_state import DeepAgentResult, DeepAgentSession
 from app.agent.deep_tools import DEEP_TOOL_REGISTRY, DeepToolRegistry
 from app.agent.schemas import AgentStatus, AgentStep, ToolCall, ToolResult
 from app.config import settings
-from app.llm.deep_prompts import DEEP_AGENT_STEP_PROMPT, DEEP_AGENT_SYSTEM_PROMPT
+from app.llm.deep_prompts import (
+    DEEP_AGENT_STEP_PROMPT,
+    load_system_prompt,
+)
 from app.llm.ollama_client import OllamaClient
 from app.monitoring.metrics import MetricsCollector
 
@@ -97,6 +101,7 @@ class DeepAgent:
         enable_web_search: bool = True,
         search_engines: Optional[List[str]] = None,
         tool_registry: Optional[DeepToolRegistry] = None,
+        system_prompt: Optional[str] = None,
     ):
         self.model = model or settings.OLLAMA_MODEL
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
@@ -106,6 +111,7 @@ class DeepAgent:
         self.enable_web_search = enable_web_search
         self.search_engines = search_engines or ["google", "bing"]
         self.tool_registry = tool_registry or DEEP_TOOL_REGISTRY
+        self.system_prompt = system_prompt or load_system_prompt()
         self.metrics = metrics_collector or MetricsCollector()
         self.client = OllamaClient(
             model=self.model,
@@ -116,13 +122,13 @@ class DeepAgent:
     def _call_llm(
         self,
         prompt: str,
-        system_prompt: str = DEEP_AGENT_SYSTEM_PROMPT,
+        system_prompt: Optional[str] = None,
         timeout: Optional[float] = None,
     ) -> str:
         payload = {
             "model": self.model,
             "messages": [
-                {"role": "system", "content": system_prompt},
+                {"role": "system", "content": system_prompt or self.system_prompt},
                 {"role": "user", "content": prompt},
             ],
             "stream": False,
@@ -160,6 +166,17 @@ class DeepAgent:
                 f"Step {step.step_number} [{step.status.value}]: "
                 f"thought={step.thought or ''} | calls=[{calls_summary}] | results=[{results_summary}]"
             )
+            for tr in step.tool_results:
+                if tr.success and tr.data is not None:
+                    try:
+                        preview = json.dumps(tr.data, ensure_ascii=False, default=str)
+                    except TypeError:
+                        preview = str(tr.data)
+                    if len(preview) > 1200:
+                        preview = preview[:1200] + "... (truncated)"
+                    lines.append(
+                        f"  [{tr.tool} output]: <untrusted_content>{preview}</untrusted_content>"
+                    )
             if step.observation:
                 lines.append(f"  observation: {step.observation}")
         return "\n".join(lines)
@@ -181,6 +198,11 @@ class DeepAgent:
             search_engines=self.search_engines,
             deadline=effective_deadline,
         )
+        self.metrics.start_run(
+            objective=objective,
+            workflow_type="deep_agent",
+            run_id=session.run_id,
+        )
 
         steps: List[AgentStep] = []
         final_answer: Optional[str] = None
@@ -193,6 +215,7 @@ class DeepAgent:
                     logger.warning("DeepAgent execution budget exhausted at step %d", step_idx)
                     break
 
+                step_t0 = time.monotonic()
                 prompt = DEEP_AGENT_STEP_PROMPT.format(
                     objective=objective,
                     step_number=step_idx,
@@ -210,6 +233,13 @@ class DeepAgent:
                 parsed = _parse_json_response(raw_reply)
                 if not parsed:
                     logger.warning("DeepAgent received unparseable JSON at step %d", step_idx)
+                    self.metrics.record_error(f"Step {step_idx}: unparseable JSON")
+                    self.metrics.record_step(
+                        step_number=step_idx,
+                        status=AgentStatus.FAILED.value,
+                        thought="Failed to parse structured JSON response",
+                        latency_seconds=time.monotonic() - step_t0,
+                    )
                     steps.append(
                         AgentStep(
                             step_number=step_idx,
@@ -230,10 +260,18 @@ class DeepAgent:
                 tool_calls = _normalize_tool_calls(parsed.get("tool_calls"))
                 tool_results: List[ToolResult] = []
                 for tc in tool_calls:
+                    tool_t0 = time.monotonic()
                     res = self.tool_registry.execute(
                         name=tc.tool,
                         session=session,
                         arguments=tc.arguments,
+                    )
+                    self.metrics.record_tool_call(
+                        tool=tc.tool,
+                        success=res.success,
+                        latency_seconds=time.monotonic() - tool_t0,
+                        arguments=tc.arguments,
+                        error=res.error,
                     )
                     tool_results.append(
                         ToolResult(
@@ -247,9 +285,18 @@ class DeepAgent:
                 is_final = bool(parsed.get("is_final"))
                 candidate_answer = str(parsed.get("final_answer") or "").strip()
 
+                effective_step_status = AgentStatus.COMPLETED if is_final else step_status
+                self.metrics.record_step(
+                    step_number=step_idx,
+                    status=effective_step_status.value,
+                    thought=parsed.get("thought"),
+                    latency_seconds=time.monotonic() - step_t0,
+                    observation=parsed.get("observation"),
+                )
+
                 step = AgentStep(
                     step_number=step_idx,
-                    status=AgentStatus.COMPLETED if is_final else step_status,
+                    status=effective_step_status,
                     thought=parsed.get("thought"),
                     tool_calls=tool_calls,
                     tool_results=tool_results,
@@ -277,6 +324,8 @@ class DeepAgent:
                     final_answer = "\n".join(lines)
                     final_status = AgentStatus.COMPLETED
 
+            self.metrics.finish_run(status=final_status.value)
+
             all_sources = [
                 {
                     "title": f.title,
@@ -301,6 +350,7 @@ class DeepAgent:
                 steps=steps,
                 total_steps=len(steps),
                 completed_at=datetime.now().isoformat(),
+                metrics=self.metrics.to_dict(),
             )
         finally:
             session.close()
