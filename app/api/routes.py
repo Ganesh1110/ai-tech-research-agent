@@ -1662,7 +1662,10 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         enable_web_search=request.enable_web_search,
         search_engines=engines,
     )
-    result = deep_agent.run(objective=request.objective)
+    result = deep_agent.run(
+        objective=request.objective,
+        resume_run_id=request.resume_run_id,
+    )
     persist_deep_agent_result(result)
     return DeepAgentRunResponse(
         run_id=result.run_id,

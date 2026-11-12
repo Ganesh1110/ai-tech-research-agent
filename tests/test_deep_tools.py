@@ -236,3 +236,45 @@ class TestFilesystemTools(unittest.TestCase):
         self.assertTrue(spawn.success)
         collect_idle = SubAgentTools.collect_agent_result(self.session, spawn.data["agent_id"])
         self.assertFalse(collect_idle.success)
+
+    def test_subagent_timeout_and_failure_handling(self):
+        import time
+
+        slow_spawn = SubAgentTools.spawn_agent(self.session, role="Slow Worker")
+        slow_id = slow_spawn.data["agent_id"]
+
+        def make_slow():
+            w = MagicMock()
+            w.run.side_effect = lambda **kwargs: (
+                time.sleep(0.4),
+                AgentResult(objective="slow", status=AgentStatus.COMPLETED, final_answer="done"),
+            )[1]
+            return w
+
+        SubAgentTools.delegate_task(
+            self.session, agent_id=slow_id, objective="Slow task", agent_factory=make_slow
+        )
+        wait_short = SubAgentTools.wait_for_agent(
+            self.session, agent_id=slow_id, timeout_seconds=0.05
+        )
+        self.assertTrue(wait_short.success)
+        self.assertIn(slow_id, wait_short.data["pending"])
+
+        # Let slow worker finish cleanly before tearDown
+        SubAgentTools.wait_for_agent(self.session, agent_id=slow_id, timeout_seconds=2.0)
+
+        fail_spawn = SubAgentTools.spawn_agent(self.session, role="Failing Worker")
+        fail_id = fail_spawn.data["agent_id"]
+
+        def make_failing():
+            w = MagicMock()
+            w.run.side_effect = RuntimeError("simulated network failure")
+            return w
+
+        SubAgentTools.delegate_task(
+            self.session, agent_id=fail_id, objective="Fail task", agent_factory=make_failing
+        )
+        SubAgentTools.wait_for_agent(self.session, agent_id=fail_id, timeout_seconds=2.0)
+        collect_fail = SubAgentTools.collect_agent_result(self.session, agent_id=fail_id)
+        self.assertFalse(collect_fail.success)
+        self.assertIn("simulated network failure", collect_fail.error)

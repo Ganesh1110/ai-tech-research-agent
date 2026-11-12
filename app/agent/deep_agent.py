@@ -16,7 +16,12 @@ from app.agent.deadline import (
     new_deadline,
     remaining_seconds,
 )
-from app.agent.deep_state import DeepAgentResult, DeepAgentSession
+from app.agent.deep_state import (
+    DeepAgentResult,
+    DeepAgentSession,
+    TodoStatus,
+    restore_session_from_run,
+)
 from app.agent.deep_tools import DEEP_TOOL_REGISTRY, DeepToolRegistry
 from app.agent.schemas import AgentStatus, AgentStep, ToolCall, ToolResult
 from app.config import settings
@@ -181,11 +186,39 @@ class DeepAgent:
                 lines.append(f"  observation: {step.observation}")
         return "\n".join(lines)
 
+    @staticmethod
+    def _verify_completion(session: DeepAgentSession) -> Dict[str, Any]:
+        """Independently verify deliverables on disk and todo completion status."""
+        with session.lock:
+            todos = session.plan.todos if session.plan else []
+            incomplete_todos = [
+                t.id
+                for t in todos
+                if t.status in (TodoStatus.PENDING, TodoStatus.IN_PROGRESS, TodoStatus.BLOCKED)
+            ]
+            missing_artifacts = [
+                rel
+                for rel in session.artifacts_written
+                if not (session.workspace_root / rel).is_file()
+            ]
+            failed_subagents = [
+                rec.agent_id
+                for rec in session.sub_agents.values()
+                if rec.status.value == "failed"
+            ]
+            return {
+                "verified": not incomplete_todos and not missing_artifacts and not failed_subagents,
+                "incomplete_todos": incomplete_todos,
+                "missing_artifacts": missing_artifacts,
+                "failed_subagents": failed_subagents,
+            }
+
     def run(
         self,
         objective: str,
         deadline: Optional[float] = None,
         budget_seconds: float = DEFAULT_EXECUTION_BUDGET_SECONDS,
+        resume_run_id: Optional[str] = None,
     ) -> DeepAgentResult:
         """Execute an objective using the 16-tool Deep Agent loop."""
         effective_deadline = deadline if deadline is not None else new_deadline(budget_seconds)
@@ -198,6 +231,8 @@ class DeepAgent:
             search_engines=self.search_engines,
             deadline=effective_deadline,
         )
+        if resume_run_id:
+            restore_session_from_run(session, resume_run_id)
         self.metrics.start_run(
             objective=objective,
             workflow_type="deep_agent",
@@ -325,6 +360,8 @@ class DeepAgent:
                     final_status = AgentStatus.COMPLETED
 
             self.metrics.finish_run(status=final_status.value)
+            metrics_dict = self.metrics.to_dict()
+            metrics_dict["completion_verification"] = self._verify_completion(session)
 
             all_sources = [
                 {
@@ -350,7 +387,7 @@ class DeepAgent:
                 steps=steps,
                 total_steps=len(steps),
                 completed_at=datetime.now().isoformat(),
-                metrics=self.metrics.to_dict(),
+                metrics=metrics_dict,
             )
         finally:
             session.close()

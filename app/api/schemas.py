@@ -93,6 +93,7 @@ class OrchestrateRunResponse(BaseModel):
 class DeepAgentRunRequest(BaseModel):
     objective: str
     max_steps: Optional[int] = Field(None, ge=1, le=50)
+    resume_run_id: Optional[str] = Field(None, description="Optional run_id to resume a prior plan & todos")
     enable_web_search: bool = Field(True, description="Enable live web research in sub-agents")
     search_engine: Optional[str] = Field("all", description="Search engine: all, google, or bing")
     provider: Optional[str] = Field(None, description="'local', 'hosted', or 'custom'")

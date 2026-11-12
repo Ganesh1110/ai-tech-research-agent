@@ -258,3 +258,69 @@ def load_deep_agent_result(run_id: str) -> Optional[Dict[str, Any]]:
             "workspace_artifacts": list(run_row.workspace_artifacts_json or []),
             "completed_at": run_row.completed_at,
         }
+
+
+def restore_session_from_run(session: DeepAgentSession, run_id: str) -> bool:
+    """Restore plan, todos, and workspace artifacts from a persisted run into session."""
+    saved = load_deep_agent_result(run_id)
+    if saved is None:
+        return False
+
+    with session.lock:
+        session.run_id = run_id
+        plan_data = saved.get("plan")
+        todos_data = saved.get("todos") or []
+        restored_todos = [
+            TodoItem(
+                id=t["id"],
+                title=t["title"],
+                description=t.get("description") or "",
+                status=TodoStatus(t.get("status") or TodoStatus.PENDING.value),
+                priority=int(t.get("priority") or 1),
+                assigned_agent_id=t.get("assigned_agent_id"),
+                notes=t.get("notes") or "",
+                updated_at=t.get("updated_at") or datetime.now().isoformat(),
+            )
+            for t in todos_data
+        ]
+        if isinstance(plan_data, dict):
+            plan_data_copy = dict(plan_data)
+            plan_data_copy["todos"] = restored_todos
+            session.plan = ExecutionPlan(**plan_data_copy)
+        elif restored_todos:
+            session.plan = ExecutionPlan(
+                objective=saved.get("objective") or "",
+                todos=restored_todos,
+            )
+
+        for rel in saved.get("workspace_artifacts") or []:
+            session.record_artifact(rel)
+
+    return True
+
+
+def recover_stale_deep_agent_runs(max_age_seconds: int = 1800) -> int:
+    """Mark stale 'running' DeepAgentRun rows as 'interrupted' after server restarts."""
+    from datetime import timedelta, timezone
+    import app.database.db as db_module
+    from app.database.models import DeepAgentRun
+
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=max(1, int(max_age_seconds)))
+    recovered = 0
+    with db_module.SessionLocal() as db:
+        stale_rows = (
+            db.query(DeepAgentRun)
+            .filter(DeepAgentRun.status == "running")
+            .all()
+        )
+        for row in stale_rows:
+            created = row.created_at
+            if created is not None:
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=timezone.utc)
+                if created <= cutoff:
+                    row.status = "interrupted"
+                    recovered += 1
+        if recovered:
+            db.commit()
+    return recovered

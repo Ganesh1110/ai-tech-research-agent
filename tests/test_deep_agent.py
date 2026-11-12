@@ -400,3 +400,93 @@ class TestDeepAgentLoop(unittest.TestCase):
             self.assertIn("deep_report.md", result.workspace_artifacts)
             report_text = (Path(tmpdir) / "deep_report.md").read_text(encoding="utf-8")
             self.assertIn("Evidence from https://example.com/deep-agents [1]", report_text)
+            self.assertTrue(result.metrics["completion_verification"]["verified"])
+
+    def test_resume_interrupted_run_and_stale_recovery(self):
+        from datetime import datetime, timedelta, timezone
+        import app.database.db as db_module
+        from app.agent.deep_state import (
+            DeepAgentResult,
+            ExecutionPlan,
+            TodoItem,
+            TodoStatus,
+            persist_deep_agent_result,
+            recover_stale_deep_agent_runs,
+        )
+        from app.database.db import create_tables
+        from app.database.models import DeepAgentRun
+
+        create_tables()
+
+        # 1. Stale 'running' row should be marked 'interrupted'
+        with db_module.SessionLocal() as db:
+            stale = DeepAgentRun(
+                run_id="deep-stale-1",
+                objective="Interrupted research",
+                status="running",
+                created_at=datetime.now(timezone.utc) - timedelta(hours=2),
+            )
+            db.add(stale)
+            db.commit()
+
+        recovered = recover_stale_deep_agent_runs(max_age_seconds=1800)
+        self.assertGreaterEqual(recovered, 1)
+
+        with db_module.SessionLocal() as db:
+            row = db.get(DeepAgentRun, "deep-stale-1")
+            self.assertEqual(row.status, "interrupted")
+
+        # 2. Resume a persisted plan & pending todo without rebuilding the plan
+        prior = DeepAgentResult(
+            run_id="deep-resume-1",
+            objective="Resume objective",
+            status=AgentStatus.FAILED,
+            plan=ExecutionPlan(
+                objective="Resume objective",
+                strategy="Keep existing strategy",
+                revision=2,
+            ),
+            todos=[
+                TodoItem(id="t1", title="Finish deliverable", status=TodoStatus.PENDING),
+            ],
+        )
+        persist_deep_agent_result(prior)
+
+        replies = [
+            json.dumps(
+                {
+                    "thought": "Complete pending todo from restored plan",
+                    "status": "executing",
+                    "tool_calls": [
+                        {
+                            "tool": "update_todo",
+                            "arguments": {"todo_id": "t1", "status": "completed"},
+                            "reason": "Complete resumed task",
+                        }
+                    ],
+                    "is_final": False,
+                    "final_answer": "",
+                }
+            ),
+            json.dumps(
+                {
+                    "thought": "All done",
+                    "status": "completed",
+                    "tool_calls": [],
+                    "is_final": True,
+                    "final_answer": "Resumed and completed.",
+                }
+            ),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            agent = DeepAgent(workspace_root=tmpdir, max_steps=4)
+            with patch.object(agent, "_call_llm", side_effect=replies):
+                resumed = agent.run("Resume objective", resume_run_id="deep-resume-1")
+
+        self.assertEqual(resumed.run_id, "deep-resume-1")
+        self.assertEqual(resumed.status, AgentStatus.COMPLETED)
+        self.assertEqual(resumed.plan.revision, 2)
+        self.assertEqual(resumed.plan.strategy, "Keep existing strategy")
+        self.assertEqual(resumed.todos[0].status, TodoStatus.COMPLETED)
+        self.assertTrue(resumed.metrics["completion_verification"]["verified"])

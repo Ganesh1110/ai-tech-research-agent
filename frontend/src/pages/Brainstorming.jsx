@@ -49,7 +49,7 @@ export function Brainstorming({
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState("")
   const [isSending, setIsSending] = useState(false)
-  const [mode, setMode] = useState("agent")
+  const [mode, setMode] = useState("deep_agent")
   const [searchMode, setSearchMode] = useState("standard") // "standard" | "pro" | "deep" | "internal"
   const [sourceFocus, setSourceFocus] = useState("all") // "all" | "academic" | "code" | "government" | "internal"
   const [runtimeProvider, setRuntimeProvider] = useState(initialRuntimeProvider)
@@ -484,6 +484,14 @@ export function Brainstorming({
             <div className="brain-toolbar-group" role="group" aria-label="Agent orchestration mode">
               <button
                 type="button"
+                aria-pressed={mode === "deep_agent"}
+                onClick={() => setMode("deep_agent")}
+                className={`brain-mode-btn ${mode === "deep_agent" ? "is-active" : ""}`.trim()}
+              >
+                Deep Agent
+              </button>
+              <button
+                type="button"
                 aria-pressed={mode === "agent"}
                 onClick={() => setMode("agent")}
                 className={`brain-mode-btn ${mode === "agent" ? "is-active" : ""}`.trim()}
@@ -497,14 +505,6 @@ export function Brainstorming({
                 className={`brain-mode-btn ${mode === "orchestrate" ? "is-active" : ""}`.trim()}
               >
                 Multi-Specialist
-              </button>
-              <button
-                type="button"
-                aria-pressed={mode === "deep_agent"}
-                onClick={() => setMode("deep_agent")}
-                className={`brain-mode-btn ${mode === "deep_agent" ? "is-active" : ""}`.trim()}
-              >
-                Deep Agent
               </button>
             </div>
 
