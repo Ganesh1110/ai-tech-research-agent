@@ -214,22 +214,35 @@ export function Settings({
   const workerData = schedulerStatus?.worker || null
 
   async function handleCopyCommand(command) {
-    try {
-      if (navigator.clipboard?.writeText) {
+    let copied = false
+    if (navigator.clipboard?.writeText) {
+      try {
         await navigator.clipboard.writeText(command)
-      } else {
+        copied = true
+      } catch {
+        copied = false
+      }
+    }
+    if (!copied) {
+      try {
         const ta = document.createElement("textarea")
         ta.value = command
+        ta.className = "sr-only"
         ta.setAttribute("readonly", "")
         document.body.appendChild(ta)
+        ta.focus({ preventScroll: true })
         ta.select()
-        document.execCommand("copy")
+        copied = document.execCommand("copy")
         document.body.removeChild(ta)
+      } catch {
+        copied = false
       }
+    }
+    if (copied) {
       setCopiedCmd(true)
       toast.success("Copied cleanup command to clipboard")
       setTimeout(() => setCopiedCmd(false), 2200)
-    } catch {
+    } else {
       toast.error("Could not copy command automatically. Select and copy it manually.")
     }
   }
