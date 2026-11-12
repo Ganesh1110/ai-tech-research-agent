@@ -3159,8 +3159,24 @@ textarea:focus-visible,
   }
   .shell-brand__text,
   .ui-btn.header-settings-btn,
-  .header-scheduler-action span {
+  .header-scheduler-action span,
+  .runtime-chip > svg,
+  .runtime-chip .ui-pill {
     display: none;
+  }
+  .runtime-chip {
+    min-width: 0;
+    max-width: 148px;
+    padding: 4px 8px;
+    gap: 5px;
+  }
+  .runtime-chip .ui-status-dot {
+    min-width: 0;
+  }
+  .runtime-chip .ui-status-dot > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .shell-header__left {
     gap: 6px;

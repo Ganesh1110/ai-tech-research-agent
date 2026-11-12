@@ -560,7 +560,7 @@ export function Overview({
               <div>
                 <div className="cycle-sparkline-label">Items collected per cycle</div>
                 <div className="style-guide-meta">
-                  Recent {cycleItemsSeries.length} cycles · Queue: {pendingCountLabel} pending
+                  Recent {cycleItemsSeries.length} cycles · Queue: {queuedInfo.label}
                 </div>
               </div>
               <Sparkline
@@ -572,7 +572,7 @@ export function Overview({
               />
             </div>
           ) : (
-            <p className="panel-subcopy">Queue depth: {pendingCountLabel} pending</p>
+            <p className="panel-subcopy">Queue depth: {queuedInfo.label}</p>
           )}
         </Card>
       </div>
