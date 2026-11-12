@@ -1320,6 +1320,19 @@ class DeepAgentTodo(Base):
 
     assigned_agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
+    dependencies_json: Mapped[list] = mapped_column(JSON, default=list)
+
+    claimed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
+
+    max_attempts: Mapped[int] = mapped_column(Integer, default=2)
+
     notes: Mapped[str] = mapped_column(Text, default="")
 
     updated_at: Mapped[str | None] = mapped_column(String(64), nullable=True)

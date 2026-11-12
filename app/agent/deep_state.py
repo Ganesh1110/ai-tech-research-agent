@@ -223,6 +223,7 @@ def persist_deep_agent_result(result: DeepAgentResult) -> bool:
                         status=todo.status.value,
                         priority=todo.priority,
                         assigned_agent_id=todo.assigned_agent_id,
+                        dependencies_json=list(todo.dependencies or []),
                         notes=todo.notes,
                         updated_at=todo.updated_at,
                     )
@@ -263,6 +264,7 @@ def load_deep_agent_result(run_id: str) -> Optional[Dict[str, Any]]:
                     "status": t.status,
                     "priority": t.priority,
                     "assigned_agent_id": t.assigned_agent_id,
+                    "dependencies": list(t.dependencies_json or []),
                     "notes": t.notes,
                     "updated_at": t.updated_at,
                 }

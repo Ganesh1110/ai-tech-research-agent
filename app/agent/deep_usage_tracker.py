@@ -126,21 +126,51 @@ class DeepUsageTracker:
         self.total_latency_ms = 0.0
         self.llm_calls = 0
         self.has_estimated_tokens = False
+        self.reserved_tokens = 0
+        self.reserved_cost_usd = 0.0
         self.by_agent: Dict[str, Dict[str, Any]] = {}
 
     def check_budget(self) -> Optional[str]:
         """Return a reason string if per-run token or cost budget has been reached."""
         with self._lock:
-            if self.max_tokens > 0 and self.total_tokens >= self.max_tokens:
+            projected_tokens = self.total_tokens + self.reserved_tokens
+            if self.max_tokens > 0 and projected_tokens >= self.max_tokens:
                 return (
-                    f"Token budget exceeded ({self.total_tokens}/{self.max_tokens} tokens)"
+                    f"Token budget exceeded ({projected_tokens}/{self.max_tokens} tokens)"
                 )
-            total_cost = max(self.actual_cost_usd, self.estimated_cost_usd)
+            total_cost = max(self.actual_cost_usd, self.estimated_cost_usd) + self.reserved_cost_usd
             if self.max_cost_usd > 0.0 and total_cost >= self.max_cost_usd:
                 return (
                     f"Cost budget exceeded (${total_cost:.6f}/${self.max_cost_usd:.6f})"
                 )
             return None
+
+    def reserve_budget(
+        self,
+        estimated_tokens: int = 0,
+        estimated_cost_usd: float = 0.0,
+    ) -> Optional[str]:
+        """Atomically reserve budget before concurrent LLM calls. Returns error string or None."""
+        with self._lock:
+            err = self.check_budget()
+            if err:
+                return err
+            if self.max_tokens > 0 and (self.total_tokens + self.reserved_tokens + estimated_tokens) > self.max_tokens:
+                return (
+                    f"Token budget reservation rejected ({self.total_tokens + self.reserved_tokens + estimated_tokens}/{self.max_tokens})"
+                )
+            self.reserved_tokens += max(0, int(estimated_tokens))
+            self.reserved_cost_usd += max(0.0, float(estimated_cost_usd))
+            return None
+
+    def release_reservation(
+        self,
+        estimated_tokens: int = 0,
+        estimated_cost_usd: float = 0.0,
+    ) -> None:
+        with self._lock:
+            self.reserved_tokens = max(0, self.reserved_tokens - max(0, int(estimated_tokens)))
+            self.reserved_cost_usd = max(0.0, round(self.reserved_cost_usd - max(0.0, float(estimated_cost_usd)), 8))
 
     def record_llm_call(
         self,

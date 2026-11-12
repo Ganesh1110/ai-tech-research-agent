@@ -22,6 +22,7 @@ from app.agent.deep_approvals import (
     create_approval_request,
 )
 from app.agent.deep_permissions import PermissionPolicy
+from app.agent.deep_scheduler import ParallelTaskScheduler
 from app.agent.deep_self_correction import SelfCorrectionEngine
 from app.agent.deep_usage_tracker import DeepUsageTracker
 from app.agent.deep_state import (
@@ -239,6 +240,8 @@ class DeepAgent:
         budget_seconds: float = DEFAULT_EXECUTION_BUDGET_SECONDS,
         resume_run_id: Optional[str] = None,
         approval_id: Optional[str] = None,
+        auto_schedule_parallel: bool = False,
+        max_parallel_tasks: int = 3,
     ) -> DeepAgentResult:
         """Execute an objective using the 16-tool Deep Agent loop."""
         effective_deadline = deadline if deadline is not None else new_deadline(budget_seconds)
@@ -282,6 +285,7 @@ class DeepAgent:
         verification_retries = 0
         max_verification_retries = 2
         self_correction = SelfCorrectionEngine()
+        scheduler_runs: List[Dict[str, Any]] = []
 
         try:
             # If resuming with an explicit approved action, validate & execute it first
@@ -556,6 +560,16 @@ class DeepAgent:
                     timestamp=datetime.now().isoformat(),
                 )
                 steps.append(step)
+                if auto_schedule_parallel and any(
+                    tc.tool == "write_todos" and tr.success
+                    for tc, tr in zip(tool_calls, tool_results)
+                ):
+                    sched = ParallelTaskScheduler(
+                        session=session,
+                        max_concurrency=max_parallel_tasks,
+                    )
+                    sched_res = sched.run()
+                    scheduler_runs.append(sched_res.to_dict())
                 persist_checkpoint(session, objective=objective, total_steps=step_idx)
 
                 if is_final and candidate_answer and not needs_recovery:
@@ -582,6 +596,8 @@ class DeepAgent:
             metrics_dict["completion_verification"] = self._verify_completion(session)
             metrics_dict["self_correction"] = self_correction.summary()
             metrics_dict["usage"] = usage_tracker.summary()
+            if scheduler_runs:
+                metrics_dict["parallel_scheduler"] = scheduler_runs
 
             all_sources = [
                 {
