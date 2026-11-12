@@ -466,7 +466,7 @@ export function Discoveries({
               <span className="disc-select-field__label">Source</span>
               <select
                 aria-label="Filter by source"
-                className="studio-select disc-select"
+                className="ui-select ui-select--compact disc-select"
                 value={filterSource}
                 onChange={(e) => setFilterSource(e.target.value)}
               >
@@ -485,7 +485,7 @@ export function Discoveries({
               <span className="disc-select-field__label">Quality</span>
               <select
                 aria-label="Filter by score tier"
-                className="studio-select disc-select"
+                className="ui-select ui-select--compact disc-select"
                 value={scoreTier}
                 onChange={(e) => setScoreTier(e.target.value)}
               >
@@ -500,7 +500,7 @@ export function Discoveries({
               <span className="disc-select-field__label">Sort</span>
               <select
                 aria-label="Sort discoveries"
-                className="studio-select disc-select"
+                className="ui-select ui-select--compact disc-select"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
               >
@@ -513,7 +513,7 @@ export function Discoveries({
 
             <select
               aria-label="Discoveries per page"
-              className="studio-select disc-select"
+              className="ui-select ui-select--compact disc-select"
               value={pageSize}
               onChange={(e) => setPageSize(Number(e.target.value))}
             >

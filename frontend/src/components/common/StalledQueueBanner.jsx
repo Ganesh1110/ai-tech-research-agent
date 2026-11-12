@@ -2,7 +2,7 @@ import React from "react"
 import { AlertCircleIcon } from "./Icons"
 import { Button } from "./ui"
 import { parseUtcDate } from "../../utils/date"
-import { getWorkerStateMeta } from "../../utils/worker"
+import { getQueuedJobCount, getWorkerStateMeta } from "../../utils/worker"
 
 export { parseUtcDate }
 
@@ -18,12 +18,9 @@ export function getStalledQueueInfo({
 }) {
   if (backendReachable === false || !schedulerStatus) return null
 
-  const jobCounts = schedulerStatus?.job_counts
-  const queuedTotal = jobCounts
-    ? Number(jobCounts.pending ?? 0) + Number(jobCounts.running ?? 0)
-    : (jobs || []).filter(
-        (j) => j.status === "pending" || j.status === "running"
-      ).length
+  const queuedInfo = getQueuedJobCount(schedulerStatus, jobs)
+  const queuedTotal = queuedInfo.count
+  const hasExactTotal = queuedInfo.exact
 
   const workerMeta = getWorkerStateMeta(schedulerStatus?.worker)
   if (workerMeta.state === "blocked") {
@@ -32,7 +29,7 @@ export function getStalledQueueInfo({
       reason: workerMeta.reason,
       cleanupCommand: workerMeta.cleanupCommand,
       queuedTotal,
-      hasExactTotal: Boolean(jobCounts),
+      hasExactTotal,
     }
   }
   if (workerMeta.state === "disabled") {
@@ -40,13 +37,14 @@ export function getStalledQueueInfo({
       kind: "disabled",
       reason: workerMeta.reason,
       queuedTotal,
-      hasExactTotal: Boolean(jobCounts),
+      hasExactTotal,
     }
   }
 
   if (!schedulerStatus?.running) return null
 
   const recent12 = Array.isArray(cycles) ? cycles.slice(0, 12) : []
+  const jobCounts = schedulerStatus?.job_counts
   const completedFromCounts = jobCounts ? Number(jobCounts.completed ?? 0) : null
   const oldestInWindow =
     recent12.length > 0 ? parseUtcDate(recent12[recent12.length - 1]?.started_at) : null
@@ -69,7 +67,7 @@ export function getStalledQueueInfo({
     kind: "stalled",
     cycleCount: recent12.length,
     queuedTotal,
-    hasExactTotal: Boolean(jobCounts),
+    hasExactTotal,
   }
 }
 

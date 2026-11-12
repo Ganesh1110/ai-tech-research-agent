@@ -51,7 +51,7 @@ export function KpiTile({
         <span className="ui-kpi__label">{label}</span>
         {badge}
       </div>
-      <div className="ui-kpi__value">
+      <div className="ui-kpi__value" title={typeof value === "string" ? value : undefined}>
         {isNumeric ? displayValue.toLocaleString() : value}
       </div>
       {sparkline ? <div>{sparkline}</div> : null}

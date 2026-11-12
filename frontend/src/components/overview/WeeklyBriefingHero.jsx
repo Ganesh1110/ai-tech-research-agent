@@ -80,19 +80,28 @@ export function WeeklyBriefingHero({
             <span className="briefing-pillar__num" aria-hidden="true">01</span>
             <span className="briefing-pillar__title">3 Tech to Explore</span>
           </div>
-          {(briefing.top_technologies || []).slice(0, 3).map((tech, idx) => (
-            <div key={idx} className="briefing-item">
-              <div className="briefing-item__row">
-                <span className="briefing-item__name" title={tech.name || ""}>
-                  {tech.name}
-                </span>
-                <span className="briefing-item__score">{tech.score}/100</span>
-              </div>
-              <div className="briefing-item__sub" title={tech.category || ""}>
-                {tech.category}
-              </div>
+          {(briefing.top_technologies || []).length === 0 ? (
+            <div className="briefing-empty-slot">
+              <span>Briefing not generated yet.</span>
+              <Button variant="secondary" size="sm" onClick={onRegenerate} disabled={loading}>
+                Generate it
+              </Button>
             </div>
-          ))}
+          ) : (
+            (briefing.top_technologies || []).slice(0, 3).map((tech, idx) => (
+              <div key={idx} className="briefing-item">
+                <div className="briefing-item__row">
+                  <span className="briefing-item__name" title={tech.name || ""}>
+                    {tech.name}
+                  </span>
+                  <span className="briefing-item__score">{tech.score}/100</span>
+                </div>
+                <div className="briefing-item__sub" title={tech.category || ""}>
+                  {tech.category}
+                </div>
+              </div>
+            ))
+          )}
         </div>
 
         <div className="briefing-pillar">
@@ -100,22 +109,31 @@ export function WeeklyBriefingHero({
             <span className="briefing-pillar__num" aria-hidden="true">02</span>
             <span className="briefing-pillar__title">3 Startup Ideas</span>
           </div>
-          {(briefing.top_opportunities || []).slice(0, 3).map((opp, idx) => {
-            const subText = [opp.business_model, opp.target_audience].filter(Boolean).join(" · ")
-            return (
-              <div key={idx} className="briefing-item">
-                <div className="briefing-item__row">
-                  <span className="briefing-item__name" title={opp.title || ""}>
-                    {opp.title}
-                  </span>
-                  <span className="briefing-item__score">{opp.overall_score}/100</span>
+          {(briefing.top_opportunities || []).length === 0 ? (
+            <div className="briefing-empty-slot">
+              <span>Briefing not generated yet.</span>
+              <Button variant="secondary" size="sm" onClick={onRegenerate} disabled={loading}>
+                Generate it
+              </Button>
+            </div>
+          ) : (
+            (briefing.top_opportunities || []).slice(0, 3).map((opp, idx) => {
+              const subText = [opp.business_model, opp.target_audience].filter(Boolean).join(" · ")
+              return (
+                <div key={idx} className="briefing-item">
+                  <div className="briefing-item__row">
+                    <span className="briefing-item__name" title={opp.title || ""}>
+                      {opp.title}
+                    </span>
+                    <span className="briefing-item__score">{opp.overall_score}/100</span>
+                  </div>
+                  <div className="briefing-item__sub" title={subText}>
+                    {subText}
+                  </div>
                 </div>
-                <div className="briefing-item__sub" title={subText}>
-                  {subText}
-                </div>
-              </div>
-            )
-          })}
+              )
+            })
+          )}
         </div>
 
         <div className="briefing-pillar">
@@ -123,24 +141,33 @@ export function WeeklyBriefingHero({
             <span className="briefing-pillar__num" aria-hidden="true">03</span>
             <span className="briefing-pillar__title">1 Recommended MVP</span>
           </div>
-          <div className="briefing-item">
-            <div className="briefing-item__name">{briefing.recommended_mvp?.name}</div>
-            <div className="briefing-item__sub">"{briefing.recommended_mvp?.tagline}"</div>
-            <div className="briefing-item__stack">
-              Stack: {briefing.recommended_mvp?.tech_stack?.backend || "FastAPI"} +{" "}
-              {briefing.recommended_mvp?.tech_stack?.frontend || "React"}
-            </div>
-            <div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => onNavigate && onNavigate("product_lab")}
-                aria-label="Inspect MVP blueprint in Product Lab"
-              >
-                View Blueprint Epics →
+          {!briefing.recommended_mvp?.name ? (
+            <div className="briefing-empty-slot">
+              <span>Briefing not generated yet.</span>
+              <Button variant="secondary" size="sm" onClick={onRegenerate} disabled={loading}>
+                Generate it
               </Button>
             </div>
-          </div>
+          ) : (
+            <div className="briefing-item">
+              <div className="briefing-item__name">{briefing.recommended_mvp?.name}</div>
+              <div className="briefing-item__sub">"{briefing.recommended_mvp?.tagline}"</div>
+              <div className="briefing-item__stack">
+                Stack: {briefing.recommended_mvp?.tech_stack?.backend || "FastAPI"} +{" "}
+                {briefing.recommended_mvp?.tech_stack?.frontend || "React"}
+              </div>
+              <div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onNavigate && onNavigate("product_lab")}
+                  aria-label="Inspect MVP blueprint in Product Lab"
+                >
+                  View Blueprint Epics →
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="briefing-pillar">
@@ -148,24 +175,33 @@ export function WeeklyBriefingHero({
             <span className="briefing-pillar__num" aria-hidden="true">04</span>
             <span className="briefing-pillar__title">1 Skill to Develop</span>
           </div>
-          <div className="briefing-item">
-            <div className="briefing-item__name">{briefing.skill_focus?.skill_name}</div>
-            <div className="briefing-item__sub">{briefing.skill_focus?.category}</div>
-            <div className="briefing-item__score">
-              Target: {briefing.skill_focus?.target_proficiency || 90}% · ~
-              {briefing.skill_focus?.estimated_hours || 4} hrs
-            </div>
-            <div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => onNavigate && onNavigate("growth_center")}
-                aria-label="Navigate to Growth Center for skill practice"
-              >
-                Practice Micro-Tasks →
+          {!briefing.skill_focus?.skill_name ? (
+            <div className="briefing-empty-slot">
+              <span>Briefing not generated yet.</span>
+              <Button variant="secondary" size="sm" onClick={onRegenerate} disabled={loading}>
+                Generate it
               </Button>
             </div>
-          </div>
+          ) : (
+            <div className="briefing-item">
+              <div className="briefing-item__name">{briefing.skill_focus?.skill_name}</div>
+              <div className="briefing-item__sub">{briefing.skill_focus?.category}</div>
+              <div className="briefing-item__score">
+                Target: {briefing.skill_focus?.target_proficiency || 90}% · ~
+                {briefing.skill_focus?.estimated_hours || 4} hrs
+              </div>
+              <div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onNavigate && onNavigate("growth_center")}
+                  aria-label="Navigate to Growth Center for skill practice"
+                >
+                  Practice Micro-Tasks →
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </Card>

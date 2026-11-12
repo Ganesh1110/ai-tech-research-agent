@@ -383,30 +383,6 @@ export function Settings({
                 <div className="settings-stat-box__value is-cyan">Async SQLite Queue</div>
               </div>
             </div>
-
-            {schedulerStartError?.message && (
-              <div
-                className={`settings-worker-alert ${
-                  workerMeta.state === "disabled" ? "is-neutral" : "is-warning"
-                }`}
-                role="alert"
-              >
-                <AlertCircleIcon size={16} aria-hidden="true" />
-                <div className="settings-worker-alert__body">
-                  <div className="settings-worker-alert__title">
-                    {workerMeta.state === "disabled"
-                      ? "Scheduler Start Rejected (Worker Disabled)"
-                      : "Scheduler Start Blocked (409)"}
-                  </div>
-                  <div className="settings-worker-alert__msg">{schedulerStartError.message}</div>
-                </div>
-                {onClearSchedulerError && (
-                  <Button variant="secondary" size="sm" onClick={onClearSchedulerError}>
-                    Dismiss
-                  </Button>
-                )}
-              </div>
-            )}
           </Card>
 
           {/* Autonomous Worker Card */}
@@ -642,7 +618,9 @@ export function Settings({
                             <p className="settings-provider-card__desc">
                               {profile?.protocol === "ollama"
                                 ? "Hosted remote AI endpoint using Ollama-compatible API with high-throughput inference models."
-                                : "Hosted remote AI endpoint (OpenAI v1 or Ollama protocol) with high-throughput inference models."}
+                                : profile?.protocol === "openai"
+                                ? "Hosted remote AI endpoint using OpenAI-compatible v1 API with high-throughput inference models."
+                                : "Hosted remote AI endpoint supporting OpenAI-compatible v1 and Ollama protocols."}
                             </p>
 
                             <div className="settings-field-group">
@@ -651,7 +629,7 @@ export function Settings({
                               </label>
                               <select
                                 id="settings-hosted-model"
-                                className="studio-select settings-select"
+                                className="ui-select settings-select"
                                 value={selectedHostedModel}
                                 onChange={(e) => setSelectedHostedModel(e.target.value)}
                               >
@@ -731,7 +709,7 @@ export function Settings({
                               </label>
                               <select
                                 id="settings-local-model"
-                                className="studio-select settings-select"
+                                className="ui-select settings-select"
                                 value={selectedLocalModel}
                                 onChange={(e) => setSelectedLocalModel(e.target.value)}
                               >
@@ -788,7 +766,7 @@ export function Settings({
               <input
                 id="settings-api-key"
                 type="password"
-                className="studio-input settings-auth-input"
+                className="ui-input settings-auth-input"
                 placeholder="Enter API_KEY (optional for local development)"
                 value={apiKeyInput}
                 onChange={(e) => setApiKeyInput(e.target.value)}
@@ -835,7 +813,7 @@ export function Settings({
                 <textarea
                   id="settings-agent-objective"
                   name="objective"
-                  className="studio-input"
+                  className="ui-textarea"
                   placeholder="e.g. Find latest multi-agent research items and summarize key discoveries"
                   rows={3}
                   required
@@ -858,7 +836,7 @@ export function Settings({
                 <select
                   id="settings-workflow-type"
                   name="workflow_type"
-                  className="studio-select settings-select"
+                  className="ui-select settings-select"
                   defaultValue="technology_discovery"
                 >
                   <option value="technology_discovery">Technology Discovery</option>
@@ -870,7 +848,7 @@ export function Settings({
                 <input
                   id="settings-workflow-objective"
                   name="objective"
-                  className="studio-input"
+                  className="ui-input"
                   placeholder="e.g. Compare local AI agent frameworks for Ollama"
                   required
                 />
@@ -880,7 +858,7 @@ export function Settings({
                 <input
                   id="settings-workflow-criteria"
                   name="criteria"
-                  className="studio-input"
+                  className="ui-input"
                   placeholder="Optional criteria (e.g. tool-calling, memory)"
                 />
                 <div className="settings-form-actions">

@@ -8,6 +8,7 @@ import { BottomTicker } from "./components/layout/BottomTicker"
 import { ErrorBoundary } from "./components/common/ErrorBoundary"
 import { Button, Skeleton, useToast } from "./components/common/ui"
 import { parseUtcDate } from "./utils/date"
+import { getQueuedJobCount } from "./utils/worker"
 
 const Overview = React.lazy(() => import("./pages/Overview").then((m) => ({ default: m.Overview })))
 const Discoveries = React.lazy(() => import("./pages/Discoveries").then((m) => ({ default: m.Discoveries })))
@@ -301,13 +302,16 @@ export default function App() {
       if (err?.status === 409) {
         setSchedulerStartError({ status: 409, message: detail })
         const isDisabled = /disabled|WORKER_ENABLED/i.test(detail)
-        toast.error(detail, {
-          title: isDisabled ? "Worker Disabled (409)" : "Scheduler Blocked — Cleanup Required",
-          durationMs: 10000,
-          action: activeTab !== "settings"
-            ? { label: "Open Settings", onClick: () => navigateToTab("settings") }
-            : undefined,
-        })
+        toast.error(
+          isDisabled ? "Worker disabled, see Worker card" : "Start blocked, see Worker card",
+          {
+            title: isDisabled ? "Worker Disabled (409)" : "Scheduler Start Blocked (409)",
+            durationMs: 7000,
+            action: activeTab !== "settings"
+              ? { label: "Open Settings", onClick: () => navigateToTab("settings") }
+              : undefined,
+          }
+        )
         const refreshedStatus = await loadSchedulerStatus().catch(() => null)
         if (refreshedStatus) setSchedulerStatus(refreshedStatus)
         return
@@ -401,16 +405,8 @@ export default function App() {
     const sourceParts = Object.entries(sourceMap)
       .filter(([, count]) => count > 0)
       .map(([name, count]) => `${count} ${name}`)
-    const serverCounts = schedulerStatus?.job_counts
-    const queuedKnown = Boolean(serverCounts) || (!initialLoading && schedulerStatus !== null)
-    const queuedCount = serverCounts
-      ? Number(serverCounts.pending ?? 0) + Number(serverCounts.running ?? 0)
-      : jobs.filter((j) => j.status === "pending" || j.status === "running").length
-    const queuedLabel = !queuedKnown
-      ? "— queued"
-      : serverCounts || jobs.length < 30
-      ? `${queuedCount.toLocaleString()} queued`
-      : `${queuedCount}+ queued`
+    const queuedInfo = getQueuedJobCount(schedulerStatus, jobs, initialLoading)
+    const queuedLabel = queuedInfo.label
     const workerState = schedulerStatus?.worker?.state
     const workerLabel = workerState ? `worker: ${workerState}` : "worker: —"
     const discoveredPart = discoveries.length > 0

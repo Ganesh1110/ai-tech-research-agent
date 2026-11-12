@@ -1,6 +1,6 @@
 import React, { memo, useMemo } from "react"
 import { ErrorState, Pill, Skeleton, StatusDot } from "../common/ui"
-import { formatUtcShortTime, getWorkerStateMeta } from "../../utils/worker"
+import { formatUtcShortTime, getQueuedJobCount, getWorkerStateMeta } from "../../utils/worker"
 
 /**
  * Data source map for every node in the Founder OS Agent hub (matching BottomTicker source of truth):
@@ -101,12 +101,9 @@ function buildHubModel({
   backendReachable,
 }) {
   const isRunning = Boolean(schedulerStatus?.running)
-  const serverJobCounts = schedulerStatus?.job_counts
-  const pendingJobs = serverJobCounts
-    ? Number(serverJobCounts.pending ?? 0) + Number(serverJobCounts.running ?? 0)
-    : recentJobs.filter((j) => j.status === "pending" || j.status === "running").length
-  const pendingJobsLabel =
-    serverJobCounts || recentJobs.length < 30 ? `${pendingJobs}` : `${pendingJobs}+`
+  const queuedInfo = getQueuedJobCount(schedulerStatus, recentJobs)
+  const pendingJobs = queuedInfo.count
+  const pendingJobsLabel = queuedInfo.exact ? `${pendingJobs}` : `${pendingJobs}+`
   const kbLoaded = kbStatsData !== null && kbStatsData !== undefined
   const totalDocs = kbStatsData?.total_documents ?? stats?.totalDocuments ?? 0
   const embeddedChunks = kbStatsData?.embedded_chunks ?? 0
@@ -407,7 +404,7 @@ function HubNodeLink({ node, groupName, onNavigate, className = "", style }) {
       href={href}
       className={`hub-node ${className}`.trim()}
       style={style}
-      title={node.tooltip || undefined}
+      title={node.tooltip || node.countText || undefined}
       aria-label={`${groupName}: ${node.label}, ${node.countText}, status ${node.status}`}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
@@ -419,7 +416,9 @@ function HubNodeLink({ node, groupName, onNavigate, className = "", style }) {
         <StatusDot status={node.status} pulse={node.status === "active"} />
         <span className="hub-node__label">{node.label}</span>
       </span>
-      <span className="hub-node__count">{node.countText}</span>
+      <span className="hub-node__count" title={node.tooltip || node.countText || undefined}>
+        {node.countText}
+      </span>
     </a>
   )
 }

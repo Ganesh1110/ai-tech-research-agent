@@ -6,7 +6,7 @@ import { Sparkline } from "../components/common/Sparkline"
 import { StalledQueueBanner } from "../components/common/StalledQueueBanner"
 import { getSectionKicker } from "../components/layout/navigation"
 import { parseUtcDate } from "../utils/date"
-import { getStatusTone } from "../utils/worker"
+import { getQueuedJobCount, getStatusTone } from "../utils/worker"
 import {
   SectionHeader,
   KpiTile,
@@ -68,9 +68,7 @@ export function ActivityMetrics({
     const completedJobs = serverJobCounts
       ? Number(serverJobCounts.completed ?? 0)
       : displayJobs.filter((j) => j.status === "completed").length
-    const pendingJobs = serverJobCounts
-      ? Number(serverJobCounts.pending ?? 0) + Number(serverJobCounts.running ?? 0)
-      : displayJobs.filter((j) => j.status === "pending" || j.status === "running").length
+    const pendingJobs = getQueuedJobCount(schedulerStatus, displayJobs).count
     const failedJobs = serverJobCounts
       ? Number(serverJobCounts.failed ?? 0)
       : displayJobs.filter((j) => j.status === "failed").length

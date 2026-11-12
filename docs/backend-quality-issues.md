@@ -130,4 +130,14 @@
   - Flag known historical placeholder rows (`id IN (65, 66)`, or `source IN ('ai_models', 'mcp_skills')`) with `is_sample = 1` via an explicit cleanup/backfill flag (`--mark-samples` or reviewed migration step) rather than deleting historical rows or losing linked `discovery_scores` / `recommendations` foreign keys.
   - Default `GET /api/autonomous/discoveries` and dashboard KPIs to `is_sample = False` (with an optional `?include_samples=true` query toggle) so UI metrics reflect live discoveries only.
 
+## 5. Missing `category_outcomes` Timestamps (`last_success_at` & Cycle-Level `finished_at`)
+
+- **Observation (`GET /api/autonomous/status` & `GET /api/autonomous/cycles`):**
+  1. In `/api/autonomous/status`, `category_outcomes[category]` exposes a single `finished_at` timestamp (latest attempt) and omits `last_success_at`. When a collector category is currently in `failed` state, the UI can display when the latest attempt failed, but cannot also show when that category last succeeded.
+  2. In `/api/autonomous/cycles`, `category_outcomes` entries include `status`, `worker_type`, `job_id`, `duration_seconds`, `collected`, `new`, and `error`, without per-category `finished_at` (only cycle-level `finished_at` is returned).
+- **Recommended Backend Addition:**
+  - Include `last_success_at: Optional[str]` in `JobQueue.get_category_last_outcomes()` (and `category_outcomes` entries on `/api/autonomous/status`).
+  - Include per-category `finished_at: Optional[str]` in cycle-level `category_outcomes` returned by `/api/autonomous/cycles`.
+
+
 

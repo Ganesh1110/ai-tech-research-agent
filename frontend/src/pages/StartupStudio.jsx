@@ -336,7 +336,7 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
             </label>
             <input
               id="studio-min-score"
-              className="studio-range"
+              className="ui-range"
               type="range"
               min="0"
               max="95"

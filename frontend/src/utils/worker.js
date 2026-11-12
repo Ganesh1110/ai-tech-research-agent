@@ -2,6 +2,24 @@ import { parseUtcDate } from "./date"
 
 export const CLEANUP_COMMAND = "python -m app.main --autonomous-cleanup --apply"
 
+export function getQueuedJobCount(schedulerStatus = null, jobs = [], isLoading = false) {
+  const serverCounts = schedulerStatus?.job_counts || null
+  const known = Boolean(serverCounts) || (!isLoading && schedulerStatus !== null)
+  const count = serverCounts
+    ? Number(serverCounts.pending ?? 0) + Number(serverCounts.running ?? 0)
+    : (jobs || []).filter((j) => {
+        const s = String(j?.status || "").toLowerCase()
+        return s === "pending" || s === "running"
+      }).length
+  const exact = Boolean(serverCounts) || (jobs || []).length < 30
+  const label = !known
+    ? "— queued"
+    : exact
+    ? `${count.toLocaleString()} queued`
+    : `${count}+ queued`
+  return { count, known, exact, label }
+}
+
 export function extractCleanupCommand(text) {
   if (!text) return null
   const str = String(text)

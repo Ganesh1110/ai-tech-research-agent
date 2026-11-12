@@ -23,6 +23,7 @@ import { DonutChart } from "../components/common/DonutChart"
 import { Sparkline } from "../components/common/Sparkline"
 import { StalledQueueBanner } from "../components/common/StalledQueueBanner"
 import { formatUtcDateTime } from "../utils/date"
+import { getQueuedJobCount } from "../utils/worker"
 import {
   fetchIdeas,
   fetchProblems,
@@ -224,18 +225,16 @@ export function Overview({
   const activityItems = recentJobs.slice(0, 5).map((job) => ({
     title: `${job.worker_type || job.job_type || "Research"} job`,
     status: job.status || "unknown",
-    time: job.updated_at || job.completed_at || job.created_at || null,
+    time:
+      job.finished_at ||
+      job.started_at ||
+      job.created_at ||
+      job.updated_at ||
+      job.completed_at ||
+      null,
   }))
 
-  const serverPending = schedulerStatus?.job_counts?.pending
-  const pendingCount =
-    serverPending != null
-      ? Number(serverPending)
-      : recentJobs.filter((job) => job.status === "pending").length
-  const pendingCountLabel =
-    serverPending != null || recentJobs.length < 30
-      ? pendingCount.toLocaleString()
-      : `${pendingCount}+ (latest 30)`
+  const queuedInfo = getQueuedJobCount(schedulerStatus, recentJobs, initialLoading)
 
   return (
     <div className="overview-stack">
@@ -337,7 +336,7 @@ export function Overview({
               <ClockIcon size={15} color="var(--cyan)" />
               <span>Discovery runs every 5 minutes while the scheduler is active.</span>
             </div>
-            <span>Queue: {pendingCountLabel} pending</span>
+            <span>Queue: {queuedInfo.label}</span>
           </div>
         </Card>
 
