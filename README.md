@@ -28,6 +28,8 @@ It combines a **Technology Research Analyst**, **Perplexity-Style Live Web Resea
 | **AI Product Architect & Builder** | Translates validated opportunities into technical blueprints, system topologies, tech stack selections, API outlines, and MVP implementation epics. |
 | **Personal Self-Growth & Skill Matrix** | Tracks competencies across AI/LLM, Agentic AI, Backend Systems, Frontend, and Startup Strategy, with target levels and actionable micro-learning exercises. |
 | **Multi-Agent Research Orchestration** | Coordinates specialist agents (`ai_llm`, `agentic_ai`, `react_native`, `developer_tools`, `open_source`, `general`) with shared memory, traceable citations, and evidence validation. |
+| **Deep Agent Coordinator (16-Tool Control Plane)** | Pure-Python coordinator (`app/agent/deep_agent.py`) with 16 tools (5 Planning, 5 Sub-agent, 6 Workspace Filesystem), DAG task decomposition & dynamic replanning (`DynamicReplanner`), parallel task scheduling (`ParallelTaskScheduler`), self-correction recovery (`SelfCorrectionEngine`), and session checkpoint/restore. |
+| **Deep Agent Governance, Memory & Benchmarks** | Enforced tool permission profiles (`PermissionPolicy`), human-in-the-loop approval workflows with fencing-token reconciliation, centralized secret redaction (`app/security/secret_redaction.py`), unified token/cost usage & budget enforcement (`DeepUsageTracker`), long-term project memory (`MemoryManager`), independent evaluation (`IndependentEvaluator`), and a benchmark & regression suite (`core` / `holdout` splits). |
 | **Hybrid Knowledge Base & Interactive Topology** | Hybrid search (BM25 + vector embeddings + RRF reranking), radial topological Knowledge Graph synced with the active AI runtime, interactive node inspector, and searchable indexed document catalog. |
 | **Autonomous Execution Engine & Repo Telemetry** | Background APScheduler cycles with live GitHub (stars/forks/language), Hugging Face, arXiv, and RSS collection, persistent SQLite job queue, retry logic, and stale-job recovery. |
 
@@ -43,9 +45,22 @@ ai-tech-research-agent/
 │   ├── config.py                  # Environment-backed Settings + dynamic LLM runtime switching
 │   ├── database/
 │   │   ├── db.py                  # SQLAlchemy engine, session, create_tables() + auto-migration + seeding
-│   │   └── models.py              # ORM models (ResearchItem, StartupOpportunity, WeeklyBriefing, ProductBlueprint, FounderProfile, SkillAssessment, IdeaVaultItem, MvpMilestone, MvpTask, GlobalProblem, DiscoveredItem, AgentJob, DiscoveryCycle, SourceCircuitBreaker, TechFramework, TechResource, TrendingItem, DashboardMetric, SystemConfig, etc.)
+│   │   └── models.py              # ORM models (ResearchItem, StartupOpportunity, WeeklyBriefing, ProductBlueprint, FounderProfile, SkillAssessment, IdeaVaultItem, MvpMilestone, MvpTask, GlobalProblem, DiscoveredItem, AgentJob, DiscoveryCycle, SourceCircuitBreaker, DeepAgentRun, DeepAgentTodo, DeepAgentApproval, DeepAgentUsageEvent, DeepAgentRunBudget, DeepAgentBudgetReservation, DeepProjectMemory, DeepAgentEvaluation, DeepAgentBenchmarkRun, TechFramework, TechResource, TrendingItem, DashboardMetric, SystemConfig, etc.)
 │   ├── agent/
 │   │   ├── agent.py               # AutonomousAgent (plan → execute → observe loop, Perplexity search modes, numbered citations, synthesis)
+│   │   ├── deep_agent.py          # DeepAgentCoordinator (16-tool control plane, checkpointing, session restore, synthesis)
+│   │   ├── deep_approvals.py      # ApprovalPolicy, human-in-the-loop approval requests, recovery & fencing-token reconciliation
+│   │   ├── deep_permissions.py    # PermissionPolicy (enforced tool access profiles outside the LLM)
+│   │   ├── deep_planning.py       # DynamicReplanner, DAG validation, and task decomposition
+│   │   ├── deep_scheduler.py      # ParallelTaskScheduler with budget reservation
+│   │   ├── deep_self_correction.py# SelfCorrectionEngine for error classification and recovery
+│   │   ├── deep_state.py          # DeepAgentSession, DeepAgentResult, TodoStatus, checkpoint persistence
+│   │   ├── deep_subagents.py      # Advanced sub-agent hierarchy, spawning, and lifecycle tracking
+│   │   ├── deep_usage_tracker.py  # DeepUsageTracker, token/cost accounting, and run budget enforcement
+│   │   ├── deep_tools/            # 16-tool registry: planning (5), subagents (5), filesystem (6)
+│   │   ├── deep_memory/           # Long-term project memory (extractor, consolidator, retriever, manager)
+│   │   ├── deep_evaluator/        # IndependentEvaluator and output validators
+│   │   ├── deep_benchmarks/       # Benchmark dataset (core/holdout), runner, evaluator, regression & reporting
 │   │   ├── deadline.py            # Thread-safe execution budget enforcement (DEFAULT_EXECUTION_BUDGET_SECONDS)
 │   │   ├── planner.py             # LLM-powered task decomposition
 │   │   ├── memory.py              # ResearchMemory (numbered citation indexing [1], [2], source trust metadata, extracted excerpts)
@@ -90,10 +105,13 @@ ai-tech-research-agent/
 │   ├── llm/
 │   │   ├── ollama_client.py       # Dual-protocol client (OpenAI /v1/chat/completions & Ollama /api/chat, endpoint probing, error extraction)
 │   │   ├── prompts.py             # SYSTEM_PROMPT + ANALYSIS_PROMPT_TEMPLATE
+│   │   ├── deep_prompts.py        # Deep Agent coordinator step & system prompt loader
 │   │   └── schemas.py             # ResearchAnalysis, IntelligenceResult (Pydantic)
 │   ├── monitoring/
 │   │   ├── evaluator.py           # Evaluator (test suite: source accuracy, empty handling, duplicates, citations, efficiency)
 │   │   └── metrics.py             # MetricsCollector (run lifecycle, step/tool/source-quality metrics)
+│   ├── security/
+│   │   └── secret_redaction.py    # Centralized secret detection & redaction for logs, checkpoints, URLs, and APIs
 │   ├── services/
 │   │   ├── search_engine.py       # Unified Google, Bing, DuckDuckGo, arXiv search + focus filters + domain trust labels + page content extraction
 │   │   ├── circuit_breaker.py     # SourceCircuitBreaker service (3-strike zero-yield daily pause & auto-resume)
@@ -120,7 +138,8 @@ ai-tech-research-agent/
 │   ├── vite.config.js             # Vite dev server (port 5173), /api proxy to http://localhost:8000
 │   ├── package.json
 │   └── dist/                      # Production build output
-├── tests/                         # Comprehensive unittest suite (67 tests across tools, search, circuit breaker, LLM provider, Founder OS)
+├── tests/                         # Comprehensive unittest suite (190 tests across Deep Agent, planning, subagents, memory, benchmarks, approvals, secret redaction, tools, search, circuit breaker, LLM provider, Founder OS)
+├── agent_workspace/               # Sandboxed workspace directory for Deep Agent filesystem tools
 ├── docker-compose.yml             # PostgreSQL 18 service (port 5433)
 ├── requirements.txt               # Python dependencies
 ├── .env.example                   # Environment variable template
@@ -230,6 +249,15 @@ Copy `.env.example` to `.env` and adjust as needed.
 | `OLLAMA_API_KEY` | `""` | Optional Bearer token for configured endpoint |
 | `HOSTED_OLLAMA_API_KEY` / `LOCAL_OLLAMA_API_KEY` / `CUSTOM_OLLAMA_API_KEY` | `""` | Endpoint-specific Bearer tokens (preferred over `OLLAMA_API_KEY`) |
 
+### Deep Agent Coordinator
+
+| Variable | Default | Description |
+|---|---|---|
+| `DEEP_AGENT_MAX_STEPS` | `20` | Maximum coordinator steps per Deep Agent run |
+| `DEEP_AGENT_MAX_SUBAGENTS` | `5` | Maximum sub-agents spawned per Deep Agent run |
+| `DEEP_AGENT_MAX_TOKENS_PER_RUN` | `0` | Token budget per run (`0` = unlimited) |
+| `DEEP_AGENT_MAX_COST_USD_PER_RUN` | `0.0` | USD cost budget per run (`0.0` = unlimited) |
+
 ### Live Web Search (Perplexity-Style Retrieval)
 
 | Variable | Default | Description |
@@ -311,6 +339,14 @@ python -m app.main --agent --objective "Compare LangGraph vs CrewAI for multi-ag
 # Multi-agent orchestrator (parallel specialist agents)
 python -m app.main --orchestrate --objective "Research local AI agent frameworks" --specialists ai_llm,agentic_ai
 
+# Deep Agent coordinator (16-tool planning, sub-agents, filesystem)
+python -m app.main --deep-agent --objective "Design and document a local RAG evaluation pipeline"
+
+# Deep Agent benchmark & regression suite
+python -m app.main --benchmark --benchmark-split core
+python -m app.main --benchmark --benchmark-split holdout --benchmark-provider hosted --benchmark-model gemma-4
+python -m app.main --benchmark --benchmark-split core --benchmark-baseline --benchmark-confirm-baseline
+
 # Workflows
 python -m app.main --workflow technology_discovery --objective "Emerging MCP server tools"
 python -m app.main --workflow framework_comparison --objective "Local LLM serving frameworks" --criteria "architecture, tool-calling, memory, deployment"
@@ -357,6 +393,23 @@ All API routes are mounted under `/api`. Interactive FastAPI docs are available 
 | `POST` | `/api/workflow/run` | Run workflow (`technology_discovery` / `framework_comparison`) |
 | `POST` | `/api/orchestrate/run` | Run multi-agent parallel/sequential orchestration |
 | `POST` | `/api/evaluate/run` | Run agent evaluation test suite |
+
+### Deep Agent, Approvals, Usage, Memory & Benchmarks
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/deep-agent/run` | Run (or resume) Deep Agent coordinator with planning, sub-agents, and workspace tools |
+| `GET` | `/api/deep-agent/runs/{run_id}` | Fetch persisted Deep Agent run status, plan, todos, sub-agents, and artifacts |
+| `GET` | `/api/deep-agent/runs/{run_id}/agents` | Inspect sub-agent hierarchy and per-agent usage history for a run |
+| `GET` | `/api/deep-agent/approvals` | List human-in-the-loop tool approvals (filter by `run_id` or `status`) |
+| `POST` | `/api/deep-agent/approvals/{approval_id}/decide` | Approve or reject a pending Deep Agent tool approval request |
+| `POST` | `/api/deep-agent/approvals/recover` | Recover stale pending approvals |
+| `POST` | `/api/deep-agent/approvals/{approval_id}/reconcile` | Reconcile an approval decision with fencing-token safety |
+| `GET` | `/api/deep-agent/usage` | Query LLM token and cost usage events (`run_id`, `limit`) |
+| `GET` / `POST` | `/api/deep-agent/memory` | Search or store long-term project memories (`query`, `project_id`, `memory_type`) |
+| `GET` | `/api/deep-agent/evaluations` | List independent Deep Agent evaluation records |
+| `GET` | `/api/deep-agent/benchmarks` | List benchmark & regression suite runs |
+| `GET` | `/api/deep-agent/benchmarks/report/{benchmark_run_id}` | Retrieve full benchmark report for a run |
 
 ### Knowledge Base (RAG)
 
@@ -409,7 +462,7 @@ All API routes are mounted under `/api`. Interactive FastAPI docs are available 
 | **Models & Datasets** | AI models, datasets, and benchmarks catalog |
 | **Research Papers** | arXiv research papers indexed in the knowledge base |
 | **Skills & MCP** | Skills matrix and Model Context Protocol servers/capabilities |
-| **Brainstorming** | Perplexity-style live search & research chat with Standard/Pro/Deep/Internal modes, Focus filters, inline domain citations, and interactive Sources Data Reader |
+| **Brainstorming** | Perplexity-style live search & research chat with Standard/Pro/Deep/Internal/Deep Agent modes, Focus filters, inline domain citations, interactive Sources Data Reader, live Deep Agent plan/todo/sub-agent/artifact inspection, token & cost telemetry, and pending approval controls |
 | **Feasibility** | Technical feasibility assessment and Markdown/PDF report exports |
 | **Knowledge Graph** | Telemetry cards, deduplicated radial topology synced with active AI runtime, interactive node inspector drawer, and indexed KB document catalog |
 | **Activity Metrics** | Discovery cycles, job queue activity, and telemetry charts |
@@ -439,10 +492,10 @@ All API routes are mounted under `/api`. Interactive FastAPI docs are available 
 
 ## Testing
 
-The backend includes a comprehensive `unittest` suite covering agent tools, Perplexity web search & SSRF fetch guards, circuit breakers, LLM provider switching, Knowledge Base retrieval, and Founder OS workflows:
+The backend includes a comprehensive `unittest` suite covering Deep Agent coordination, dynamic planning & DAG validation, parallel task scheduling, long-term project memory, evaluator & benchmark regression, approval recovery & fencing tokens, usage tracking & budgets, secret redaction, agent tools, Perplexity web search & SSRF fetch guards, circuit breakers, LLM provider switching, Knowledge Base retrieval, and Founder OS workflows:
 
 ```bash
-# Run the full test suite (67 tests)
+# Run the full test suite (190 tests)
 .venv/bin/python -m unittest discover tests
 
 # Build frontend for production
