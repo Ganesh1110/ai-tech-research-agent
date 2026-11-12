@@ -17,6 +17,7 @@ from app.agent.deep_permissions import PermissionPolicy
 from app.agent.orchestration.shared_memory import SharedMemory
 from app.agent.schemas import AgentStatus, AgentStep
 from app.config import settings
+from app.security.secret_redaction import redact_text, redact_url, redact_value
 
 
 class TodoStatus(str, Enum):
@@ -171,7 +172,9 @@ class DeepAgentSession:
             if findings:
                 lines.append(f"SHARED MEMORY FINDINGS: {len(findings)} collected")
                 for idx, f in enumerate(findings[:10], start=1):
-                    lines.append(f"  [{idx}] {f.title} ({f.source_url})")
+                    lines.append(
+                        f"  [{idx}] {redact_text(f.title)} ({redact_url(f.source_url)})"
+                    )
 
             if self.artifacts_written:
                 lines.append(f"WORKSPACE ARTIFACTS: {', '.join(self.artifacts_written)}")
@@ -213,10 +216,15 @@ def persist_deep_agent_result(result: DeepAgentResult) -> bool:
 
             run_row.status = result.status.value
             run_row.total_steps = result.total_steps
-            run_row.final_answer = result.final_answer
-            run_row.plan_json = result.plan.model_dump() if result.plan else None
-            run_row.sub_agents_json = [sa.model_dump() for sa in result.sub_agents]
-            run_row.sources_json = list(result.sources or [])
+            run_row.final_answer = redact_text(result.final_answer or "")
+            run_row.plan_json = redact_value(result.plan.model_dump()) if result.plan else None
+            run_row.sub_agents_json = [
+                redact_value(sa.model_dump()) for sa in result.sub_agents
+            ]
+            run_row.sources_json = [
+                redact_url(s) if isinstance(s, str) else redact_value(s)
+                for s in (result.sources or [])
+            ]
             run_row.workspace_artifacts_json = list(result.workspace_artifacts or [])
             run_row.completed_at = result.completed_at
 
@@ -228,13 +236,13 @@ def persist_deep_agent_result(result: DeepAgentResult) -> bool:
                     DeepAgentTodo(
                         run_id=result.run_id,
                         todo_id=todo.id,
-                        title=todo.title,
-                        description=todo.description,
+                        title=redact_text(todo.title),
+                        description=redact_text(todo.description),
                         status=todo.status.value,
                         priority=todo.priority,
                         assigned_agent_id=todo.assigned_agent_id,
                         dependencies_json=list(todo.dependencies or []),
-                        notes=todo.notes,
+                        notes=redact_text(todo.notes or ""),
                         updated_at=todo.updated_at,
                     )
                 )
@@ -261,27 +269,32 @@ def load_deep_agent_result(run_id: str) -> Optional[Dict[str, Any]]:
         )
         return {
             "run_id": run_row.run_id,
-            "objective": run_row.objective,
+            "objective": redact_text(run_row.objective or ""),
             "status": run_row.status,
             "total_steps": run_row.total_steps,
-            "final_answer": run_row.final_answer,
-            "plan": run_row.plan_json,
+            "final_answer": redact_text(run_row.final_answer or "")
+            if run_row.final_answer is not None
+            else None,
+            "plan": redact_value(run_row.plan_json) if run_row.plan_json else None,
             "todos": [
                 {
                     "id": t.todo_id,
-                    "title": t.title,
-                    "description": t.description,
+                    "title": redact_text(t.title or ""),
+                    "description": redact_text(t.description or ""),
                     "status": t.status,
                     "priority": t.priority,
                     "assigned_agent_id": t.assigned_agent_id,
                     "dependencies": list(t.dependencies_json or []),
-                    "notes": t.notes,
+                    "notes": redact_text(t.notes or "") if t.notes is not None else None,
                     "updated_at": t.updated_at,
                 }
                 for t in todo_rows
             ],
-            "sub_agents": list(run_row.sub_agents_json or []),
-            "sources": list(run_row.sources_json or []),
+            "sub_agents": redact_value(list(run_row.sub_agents_json or [])),
+            "sources": [
+                redact_url(s) if isinstance(s, str) else redact_value(s)
+                for s in (run_row.sources_json or [])
+            ],
             "workspace_artifacts": list(run_row.workspace_artifacts_json or []),
             "approvals": list_approvals(run_id=run_row.run_id),
             "pending_approvals": list_approvals(run_id=run_row.run_id, status="awaiting_approval"),

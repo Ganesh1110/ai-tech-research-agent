@@ -26,6 +26,7 @@ from app.agent.orchestration.schemas import SpecialistType
 from app.agent.orchestration.shared_memory import SharedFinding
 from app.agent.schemas import AgentStatus
 from app.database.models import DeepAgentTodo
+from app.security.secret_redaction import redact_text
 
 
 @dataclass
@@ -440,7 +441,7 @@ class ParallelTaskScheduler:
                                 stale_rejected = True
                             else:
                                 todo.status = TodoStatus.COMPLETED
-                                todo.notes = str(note or "Completed")[:500]
+                                todo.notes = redact_text(str(note or "Completed"))[:500]
                                 todo.updated_at = datetime.now().isoformat()
                         if not stale_rejected:
                             update_todo_fenced(
@@ -461,7 +462,9 @@ class ParallelTaskScheduler:
                                     and todo.fencing_token == fence_token
                                 ):
                                     todo.status = TodoStatus.PENDING
-                                    todo.notes = f"Retry scheduled after error: {exc}"[:500]
+                                    todo.notes = redact_text(
+                                        f"Retry scheduled after error: {exc}"
+                                    )[:500]
                                     todo.updated_at = datetime.now().isoformat()
                             update_todo_fenced(
                                 self.session.run_id,
@@ -479,7 +482,9 @@ class ParallelTaskScheduler:
                                     and todo.fencing_token == fence_token
                                 ):
                                     todo.status = TodoStatus.BLOCKED
-                                    todo.notes = f"Failed after {attempts} attempt(s): {exc}"[:500]
+                                    todo.notes = redact_text(
+                                        f"Failed after {attempts} attempt(s): {exc}"
+                                    )[:500]
                                     todo.updated_at = datetime.now().isoformat()
                             update_todo_fenced(
                                 self.session.run_id,

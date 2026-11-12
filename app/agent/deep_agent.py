@@ -27,6 +27,13 @@ from app.agent.deep_permissions import PermissionPolicy
 from app.agent.deep_scheduler import ParallelTaskScheduler
 from app.agent.deep_self_correction import SelfCorrectionEngine
 from app.agent.deep_usage_tracker import DeepUsageTracker
+from app.security.secret_redaction import (
+    RedactingLogFilter,
+    redact_dict,
+    redact_text,
+    redact_url,
+    redact_value,
+)
 from app.agent.deep_state import (
     DeepAgentResult,
     DeepAgentSession,
@@ -45,6 +52,7 @@ from app.llm.ollama_client import OllamaClient
 from app.monitoring.metrics import MetricsCollector
 
 logger = logging.getLogger(__name__)
+logger.addFilter(RedactingLogFilter())
 
 
 def _parse_json_response(content: str) -> Dict[str, Any]:
@@ -190,26 +198,27 @@ class DeepAgent:
         for step in steps[-limit:]:
             calls_summary = ", ".join(tc.tool for tc in step.tool_calls) or "none"
             results_summary = "; ".join(
-                f"{tr.tool}: {'ok' if tr.success else f'err({tr.error})'}"
+                f"{tr.tool}: {'ok' if tr.success else f'err({redact_text(str(tr.error))})'}"
                 for tr in step.tool_results
             ) or "none"
             lines.append(
                 f"Step {step.step_number} [{step.status.value}]: "
-                f"thought={step.thought or ''} | calls=[{calls_summary}] | results=[{results_summary}]"
+                f"thought={redact_text(step.thought or '')} | calls=[{calls_summary}] | results=[{results_summary}]"
             )
             for tr in step.tool_results:
                 if tr.success and tr.data is not None:
+                    safe_data = redact_value(tr.data)
                     try:
-                        preview = json.dumps(tr.data, ensure_ascii=False, default=str)
+                        preview = json.dumps(safe_data, ensure_ascii=False, default=str)
                     except TypeError:
-                        preview = str(tr.data)
+                        preview = redact_text(str(safe_data))
                     if len(preview) > 1200:
                         preview = preview[:1200] + "... (truncated)"
                     lines.append(
                         f"  [{tr.tool} output]: <untrusted_content>{preview}</untrusted_content>"
                     )
             if step.observation:
-                lines.append(f"  observation: {step.observation}")
+                lines.append(f"  observation: {redact_text(step.observation)}")
         return "\n".join(lines)
 
     @staticmethod
@@ -452,17 +461,18 @@ class DeepAgent:
 
                     repeat_block = self_correction.should_block_repeat(tc.tool, tc.arguments)
                     if repeat_block:
+                        safe_repeat_block = redact_text(repeat_block)
                         self.metrics.record_tool_call(
                             tool=tc.tool,
                             success=False,
                             latency_seconds=0.0,
-                            arguments=tc.arguments,
-                            error=repeat_block,
+                            arguments=redact_dict(tc.arguments),
+                            error=safe_repeat_block,
                         )
                         tool_results.append(
-                            ToolResult(tool=tc.tool, success=False, error=repeat_block)
+                            ToolResult(tool=tc.tool, success=False, error=safe_repeat_block)
                         )
-                        correction_notes.append(repeat_block)
+                        correction_notes.append(safe_repeat_block)
                         continue
 
                     tool_t0 = time.monotonic()
@@ -471,19 +481,20 @@ class DeepAgent:
                         session=session,
                         arguments=tc.arguments,
                     )
+                    safe_error = redact_text(res.error) if res.error else res.error
                     self.metrics.record_tool_call(
                         tool=tc.tool,
                         success=res.success,
                         latency_seconds=time.monotonic() - tool_t0,
-                        arguments=tc.arguments,
-                        error=res.error,
+                        arguments=redact_dict(tc.arguments),
+                        error=safe_error,
                     )
                     if not res.success:
                         failure = self_correction.record_failure(
-                            tc.tool, tc.arguments, res.error or "unknown error"
+                            tc.tool, redact_dict(tc.arguments), safe_error or "unknown error"
                         )
                         correction_notes.append(
-                            f"[{failure.category.value}] {failure.guidance}"
+                            f"[{failure.category.value}] {redact_text(failure.guidance)}"
                         )
                     else:
                         self_correction.record_recovery(tc.tool)
@@ -492,8 +503,8 @@ class DeepAgent:
                         ToolResult(
                             tool=tc.tool,
                             success=res.success,
-                            data=res.data,
-                            error=res.error,
+                            data=redact_value(res.data),
+                            error=safe_error,
                         )
                     )
 
@@ -657,30 +668,54 @@ class DeepAgent:
 
             all_sources = [
                 {
-                    "title": f.title,
-                    "url": f.source_url,
-                    "snippet": f.summary,
+                    "title": redact_text(f.title),
+                    "url": redact_url(f.source_url),
+                    "snippet": redact_text(f.summary),
                     "relevance_score": f.relevance_score,
                     "specialist": f.specialist_type.value,
                 }
                 for f in session.shared_memory.all_findings()
             ]
+            safe_sub_agents = [
+                sa.model_copy(
+                    update={
+                        "answer": redact_text(sa.answer) if sa.answer else sa.answer,
+                        "error": redact_text(sa.error) if sa.error else sa.error,
+                    }
+                )
+                for sa in session.sub_agents.values()
+            ]
+            safe_steps = [
+                s.model_copy(
+                    update={
+                        "thought": redact_text(s.thought) if s.thought else s.thought,
+                        "observation": redact_text(s.observation)
+                        if s.observation
+                        else s.observation,
+                        "tool_calls": [
+                            tc.model_copy(update={"arguments": redact_dict(tc.arguments)})
+                            for tc in s.tool_calls
+                        ],
+                    }
+                )
+                for s in steps
+            ]
 
             result_obj = DeepAgentResult(
                 run_id=session.run_id,
-                objective=objective,
+                objective=redact_text(objective),
                 status=final_status,
-                final_answer=final_answer,
+                final_answer=redact_text(final_answer) if final_answer else final_answer,
                 plan=session.plan,
                 todos=session.plan.todos if session.plan else [],
-                sub_agents=list(session.sub_agents.values()),
+                sub_agents=safe_sub_agents,
                 sources=all_sources,
                 workspace_artifacts=list(session.artifacts_written),
                 pending_approvals=pending_approvals,
-                steps=steps,
-                total_steps=len(steps),
+                steps=safe_steps,
+                total_steps=len(safe_steps),
                 completed_at=datetime.now().isoformat(),
-                metrics=metrics_dict,
+                metrics=redact_value(metrics_dict),
             )
             if final_status == AgentStatus.COMPLETED:
                 try:

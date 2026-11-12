@@ -27,8 +27,15 @@ from app.agent.schemas import (
 from app.agent.tools import TOOL_REGISTRY
 from app.config import settings
 from app.llm.ollama_client import OllamaClient
+from app.security.secret_redaction import (
+    RedactingLogFilter,
+    redact_dict,
+    redact_text,
+    redact_value,
+)
 
 logger = logging.getLogger(__name__)
+logger.addFilter(RedactingLogFilter())
 
 EXECUTION_PROMPT = """You are an autonomous research agent executing a research plan.
 You have access to live web search engines (Google & Bing) and the local research database.
@@ -272,7 +279,7 @@ class AutonomousAgent:
                     tool=tool_call.tool,
                     success=False,
                     latency_seconds=latency,
-                    arguments=tool_call.arguments,
+                    arguments=redact_dict(tool_call.arguments),
                     error=err_msg,
                 )
                 results.append(
@@ -298,7 +305,7 @@ class AutonomousAgent:
 
                     latency_seconds=latency,
 
-                    arguments=tool_call.arguments,
+                    arguments=redact_dict(tool_call.arguments),
 
                     error=f"Unknown tool: {tool_call.tool}",
 
@@ -345,6 +352,7 @@ class AutonomousAgent:
                 if hasattr(result, "to_dict"):
 
                     data = result.to_dict()
+                    safe_err = redact_text(data.get("error")) if data.get("error") else data.get("error")
 
                     results.append(
 
@@ -354,9 +362,9 @@ class AutonomousAgent:
 
                             success=data.get("success", False),
 
-                            data=data.get("data"),
+                            data=redact_value(data.get("data")),
 
-                            error=data.get("error"),
+                            error=safe_err,
 
                         )
 
@@ -370,9 +378,9 @@ class AutonomousAgent:
 
                         latency_seconds=latency,
 
-                        arguments=tool_call.arguments,
+                        arguments=redact_dict(tool_call.arguments),
 
-                        error=data.get("error"),
+                        error=safe_err,
 
                     )
 
@@ -386,7 +394,7 @@ class AutonomousAgent:
 
                             success=True,
 
-                            data=result,
+                            data=redact_value(result),
 
                         )
 
@@ -400,13 +408,14 @@ class AutonomousAgent:
 
                         latency_seconds=latency,
 
-                        arguments=tool_call.arguments,
+                        arguments=redact_dict(tool_call.arguments),
 
                     )
 
             except Exception as error:
 
                 latency = time.time() - tool_start
+                safe_error = redact_text(str(error))
 
                 logger.exception(
 
@@ -414,7 +423,7 @@ class AutonomousAgent:
 
                     tool_call.tool,
 
-                    error,
+                    safe_error,
 
                 )
 
@@ -426,7 +435,7 @@ class AutonomousAgent:
 
                         success=False,
 
-                        error=str(error),
+                        error=safe_error,
 
                     )
 
@@ -440,9 +449,9 @@ class AutonomousAgent:
 
                     latency_seconds=latency,
 
-                    arguments=tool_call.arguments,
+                    arguments=redact_dict(tool_call.arguments),
 
-                    error=str(error),
+                    error=safe_error,
 
                 )
 

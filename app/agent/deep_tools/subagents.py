@@ -22,6 +22,7 @@ from app.agent.orchestration.shared_memory import SharedFinding
 from app.agent.orchestration.validation import EvidenceValidator
 from app.agent.schemas import AgentStatus, SourceRecord
 from app.agent.tools import ToolResult
+from app.security.secret_redaction import redact_text, redact_url, redact_value
 
 
 def _normalize_sources(raw_sources: List[Any]) -> List[SourceRecord]:
@@ -181,8 +182,8 @@ class SubAgentTools:
                         if result.status == AgentStatus.COMPLETED
                         else SubAgentStatus.FAILED
                     )
-                    record.answer = result.final_answer or ""
-                    record.sources = [s.model_dump() for s in sources]
+                    record.answer = redact_text(result.final_answer or "")
+                    record.sources = [redact_value(s.model_dump()) for s in sources]
                     if record.status == SubAgentStatus.FAILED and not record.answer:
                         record.error = "Sub-agent did not reach a completed state"
                     record.completed_at = datetime.now().isoformat()
@@ -190,7 +191,7 @@ class SubAgentTools:
             except Exception as exc:
                 with session.lock:
                     record.status = SubAgentStatus.FAILED
-                    record.error = str(exc)
+                    record.error = redact_text(str(exc))
                     record.completed_at = datetime.now().isoformat()
                 return record
 
@@ -227,7 +228,7 @@ class SubAgentTools:
                     "task_id": record.task_id,
                     "started_at": record.started_at,
                     "completed_at": record.completed_at,
-                    "error": record.error,
+                    "error": redact_text(record.error) if record.error else record.error,
                     "has_answer": bool(record.answer),
                     "source_count": len(record.sources),
                 },
@@ -319,6 +320,9 @@ class SubAgentTools:
             except ValueError:
                 st = SpecialistType.GENERAL
 
+            safe_answer = redact_text(record.answer or "")
+            safe_error = redact_text(record.error) if record.error else record.error
+            safe_sources = [redact_value(s.model_dump()) for s in sources]
             task_result = TaskResult(
                 task_id=record.task_id or f"task-{agent_id}",
                 specialist_type=st,
@@ -327,9 +331,9 @@ class SubAgentTools:
                     if record.status == SubAgentStatus.COMPLETED
                     else TaskStatus.FAILED
                 ),
-                answer=record.answer or "",
+                answer=safe_answer,
                 sources=sources,
-                error=record.error,
+                error=safe_error,
             )
             session.shared_memory.register_task_result(task_result)
 
@@ -338,9 +342,9 @@ class SubAgentTools:
                 finding = SharedFinding(
                     finding_id=f"{agent_id}-f{idx}",
                     specialist_type=st,
-                    source_url=src.url,
-                    title=src.title,
-                    summary=src.snippet or "",
+                    source_url=redact_url(src.url),
+                    title=redact_text(src.title),
+                    summary=redact_text(src.snippet or ""),
                     relevance_score=src.relevance_score,
                     contributed_by=agent_id,
                 )
@@ -355,7 +359,7 @@ class SubAgentTools:
                 "total_sources": report.total_sources,
                 "valid_sources": report.valid_sources,
                 "issues": [
-                    {"severity": i.severity, "message": i.message}
+                    {"severity": i.severity, "message": redact_text(i.message)}
                     for i in report.issues
                 ],
             }
@@ -367,10 +371,10 @@ class SubAgentTools:
                 "role": record.role,
                 "specialist_type": record.specialist_type,
                 "status": record.status.value,
-                "answer": record.answer,
-                "sources": [s.model_dump() for s in sources],
+                "answer": safe_answer,
+                "sources": safe_sources,
                 "shared_findings_added": added_findings,
                 "validation": validation_summary,
             },
-            error=record.error,
+            error=safe_error,
         )

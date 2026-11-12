@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import app.database.db as db_module
 from app.agent.tools import ToolResult
 from app.database.models import DeepAgentApproval
+from app.security.secret_redaction import redact_dict, redact_text, redact_value
 
 
 def compute_action_hash(tool_name: str, arguments: Dict[str, Any]) -> str:
@@ -50,13 +51,13 @@ def _row_to_dict(row: DeepAgentApproval) -> Dict[str, Any]:
         "approval_id": row.approval_id,
         "run_id": row.run_id,
         "tool_name": row.tool_name,
-        "arguments": dict(row.arguments_json or {}),
+        "arguments": redact_dict(dict(row.arguments_json or {})),
         "arguments_hash": row.arguments_hash,
-        "reason": row.reason,
+        "reason": redact_text(row.reason) if row.reason else row.reason,
         "status": row.status,
         "requested_by": row.requested_by,
         "decided_by": row.decided_by,
-        "decision_note": row.decision_note,
+        "decision_note": redact_text(row.decision_note) if row.decision_note else row.decision_note,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "expires_at": row.expires_at.isoformat() if row.expires_at else None,
         "decided_at": row.decided_at.isoformat() if row.decided_at else None,
@@ -69,12 +70,16 @@ def _row_to_dict(row: DeepAgentApproval) -> Dict[str, Any]:
             row.execution_heartbeat_at.isoformat() if row.execution_heartbeat_at else None
         ),
         "worker_id": row.worker_id,
-        "recovery_metadata": dict(row.recovery_metadata_json or {})
+        "recovery_metadata": redact_value(dict(row.recovery_metadata_json or {}))
         if row.recovery_metadata_json
         else None,
         "reconciled_by": row.reconciled_by,
         "reconciled_at": row.reconciled_at.isoformat() if row.reconciled_at else None,
-        "reconciliation_note": row.reconciliation_note,
+        "reconciliation_note": (
+            redact_text(row.reconciliation_note)
+            if row.reconciliation_note
+            else row.reconciliation_note
+        ),
     }
 
 
