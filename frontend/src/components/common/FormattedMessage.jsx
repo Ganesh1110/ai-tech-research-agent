@@ -22,6 +22,7 @@ function getShortDomain(url, domainHint, fallbackSource) {
 export function FormattedMessage({
   content,
   isUser = false,
+  hideActions = false,
   onFollowUp,
   sources = [],
   onSelectSource,
@@ -370,6 +371,8 @@ export function FormattedMessage({
       <div>{renderContentBlocks()}</div>
 
       {/* Perplexity Bottom Action Bar & Sources Pill */}
+      {!hideActions && (
+      <>
       <div className="ui-fmt-actions">
         <div className="ui-fmt-actions__group">
           <button
@@ -441,6 +444,8 @@ export function FormattedMessage({
             </div>
           ))}
         </div>
+      )}
+      </>
       )}
 
       {/* Perplexity Style Related Questions with ↳ arrow */}
