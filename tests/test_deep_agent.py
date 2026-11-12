@@ -589,3 +589,47 @@ class TestDeepAgentLoop(unittest.TestCase):
         # Step-by-step checkpoint should have persisted the run in DB
         persisted = load_deep_agent_result(result.run_id)
         self.assertIsNotNone(persisted)
+
+    def test_deep_agent_blocks_disallowed_tool_outside_llm(self):
+        from app.agent.deep_permissions import PermissionPolicy
+
+        replies = [
+            json.dumps(
+                {
+                    "thought": "Attempt to write file despite research_only profile",
+                    "status": "executing",
+                    "tool_calls": [
+                        {
+                            "tool": "write_file",
+                            "arguments": {"path": "unauthorized.md", "content": "secret"},
+                            "reason": "Try bypassing prompt",
+                        }
+                    ],
+                    "is_final": False,
+                    "final_answer": "",
+                }
+            ),
+            json.dumps(
+                {
+                    "thought": "Write was denied, finish without writing",
+                    "status": "completed",
+                    "tool_calls": [],
+                    "is_final": True,
+                    "final_answer": "Completed read-only research.",
+                }
+            ),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            agent = DeepAgent(
+                workspace_root=tmpdir,
+                max_steps=4,
+                permission_policy=PermissionPolicy(profile="research_only"),
+            )
+            with patch.object(agent, "_call_llm", side_effect=replies):
+                result = agent.run("Research only")
+
+            self.assertEqual(result.status, AgentStatus.COMPLETED)
+            self.assertFalse(result.steps[0].tool_results[0].success)
+            self.assertIn("Permission denied", result.steps[0].tool_results[0].error)
+            self.assertFalse((Path(tmpdir) / "unauthorized.md").exists())

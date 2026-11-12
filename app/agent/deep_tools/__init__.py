@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List
 
+from app.agent.deep_permissions import PermissionPolicy
 from app.agent.deep_state import DeepAgentSession
 from app.agent.deep_tools.filesystem import FilesystemTools
 from app.agent.deep_tools.planning import PlanningTools
@@ -122,6 +123,12 @@ class DeepToolRegistry:
         fn = self.get_tool(name)
         if fn is None:
             return ToolResult(success=False, error=f"Unknown Deep Agent tool: {name}")
+        policy = getattr(session, "permission_policy", None)
+        if policy is not None and not policy.is_allowed(name):
+            return ToolResult(
+                success=False,
+                error=f"Permission denied: tool '{name}' is not permitted under profile '{policy.profile}'",
+            )
         try:
             return fn(session=session, **(arguments or {}))
         except TypeError as exc:
@@ -129,9 +136,19 @@ class DeepToolRegistry:
         except Exception as exc:
             return ToolResult(success=False, error=f"Tool '{name}' failed: {exc}")
 
-    def describe_tools(self) -> str:
-        lines = ["Available Deep Agent tools (16 total):"]
-        for name in self.list_tool_names():
+    def describe_tools(self, permission_policy: PermissionPolicy | None = None) -> str:
+        allowed = (
+            permission_policy.effective_allowed_tools()
+            if permission_policy is not None
+            else None
+        )
+        names = [
+            name
+            for name in self.list_tool_names()
+            if allowed is None or name in allowed
+        ]
+        lines = [f"Available Deep Agent tools ({len(names)} total):"]
+        for name in names:
             lines.append(f"- {name}: {_TOOL_DESCRIPTIONS[name]}")
         return "\n".join(lines)
 

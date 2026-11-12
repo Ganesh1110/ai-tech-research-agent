@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
+from app.agent.deep_permissions import PermissionPolicy
 from app.agent.orchestration.shared_memory import SharedMemory
 from app.agent.schemas import AgentStatus, AgentStep
 from app.config import settings
@@ -99,6 +100,7 @@ class DeepAgentSession:
         enable_web_search: bool = True,
         search_engines: Optional[List[str]] = None,
         deadline: Optional[float] = None,
+        permission_policy: Optional[PermissionPolicy] = None,
     ):
         self.run_id: str = f"deep-{uuid.uuid4().hex[:10]}"
         root = Path(workspace_root or settings.AGENT_WORKSPACE_DIR).expanduser().resolve()
@@ -111,6 +113,7 @@ class DeepAgentSession:
         self.enable_web_search = enable_web_search
         self.search_engines = search_engines
         self.deadline = deadline
+        self.permission_policy = permission_policy or PermissionPolicy(profile="full")
 
         self.lock = threading.RLock()
         self.plan: Optional[ExecutionPlan] = None

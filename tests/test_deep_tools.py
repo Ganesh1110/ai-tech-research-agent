@@ -278,3 +278,52 @@ class TestFilesystemTools(unittest.TestCase):
         collect_fail = SubAgentTools.collect_agent_result(self.session, agent_id=fail_id)
         self.assertFalse(collect_fail.success)
         self.assertIn("simulated network failure", collect_fail.error)
+
+    def test_tool_permission_profiles_enforced_in_registry(self):
+        from app.agent.deep_permissions import PermissionPolicy
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ro_session = DeepAgentSession(
+                workspace_root=tmpdir,
+                permission_policy=PermissionPolicy(profile="research_only"),
+            )
+            try:
+                # Planning & read-only FS allowed
+                ok_plan = DEEP_TOOL_REGISTRY.execute(
+                    "create_plan", ro_session, {"objective": "Test permissions"}
+                )
+                self.assertTrue(ok_plan.success)
+                ok_ls = DEEP_TOOL_REGISTRY.execute("ls", ro_session, {})
+                self.assertTrue(ok_ls.success)
+
+                # Write/edit FS blocked at execution layer
+                denied_write = DEEP_TOOL_REGISTRY.execute(
+                    "write_file", ro_session, {"path": "blocked.md", "content": "nope"}
+                )
+                self.assertFalse(denied_write.success)
+                self.assertIn("Permission denied", denied_write.error)
+                self.assertFalse((Path(tmpdir) / "blocked.md").exists())
+
+                denied_edit = DEEP_TOOL_REGISTRY.execute(
+                    "edit_file",
+                    ro_session,
+                    {"path": "blocked.md", "target": "a", "replacement": "b"},
+                )
+                self.assertFalse(denied_edit.success)
+                self.assertIn("Permission denied", denied_edit.error)
+            finally:
+                ro_session.close()
+
+            # Custom denied_tools override
+            custom_session = DeepAgentSession(
+                workspace_root=tmpdir,
+                permission_policy=PermissionPolicy(profile="full", denied_tools={"spawn_agent"}),
+            )
+            try:
+                denied_spawn = DEEP_TOOL_REGISTRY.execute(
+                    "spawn_agent", custom_session, {"role": "Blocked"}
+                )
+                self.assertFalse(denied_spawn.success)
+                self.assertIn("Permission denied", denied_spawn.error)
+            finally:
+                custom_session.close()

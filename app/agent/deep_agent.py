@@ -16,6 +16,7 @@ from app.agent.deadline import (
     new_deadline,
     remaining_seconds,
 )
+from app.agent.deep_permissions import PermissionPolicy
 from app.agent.deep_state import (
     DeepAgentResult,
     DeepAgentSession,
@@ -108,6 +109,7 @@ class DeepAgent:
         search_engines: Optional[List[str]] = None,
         tool_registry: Optional[DeepToolRegistry] = None,
         system_prompt: Optional[str] = None,
+        permission_policy: Optional[PermissionPolicy] = None,
     ):
         self.model = model or settings.OLLAMA_MODEL
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
@@ -118,6 +120,7 @@ class DeepAgent:
         self.search_engines = search_engines or ["google", "bing"]
         self.tool_registry = tool_registry or DEEP_TOOL_REGISTRY
         self.system_prompt = system_prompt or load_system_prompt()
+        self.permission_policy = permission_policy or PermissionPolicy(profile="full")
         self.metrics = metrics_collector or MetricsCollector()
         self.client = OllamaClient(
             model=self.model,
@@ -231,6 +234,7 @@ class DeepAgent:
             enable_web_search=self.enable_web_search,
             search_engines=self.search_engines,
             deadline=effective_deadline,
+            permission_policy=self.permission_policy,
         )
         if resume_run_id:
             restore_session_from_run(session, resume_run_id)
@@ -243,7 +247,9 @@ class DeepAgent:
         steps: List[AgentStep] = []
         final_answer: Optional[str] = None
         final_status = AgentStatus.FAILED
-        tools_description = self.tool_registry.describe_tools()
+        tools_description = self.tool_registry.describe_tools(
+            permission_policy=session.permission_policy
+        )
         verification_retries = 0
         max_verification_retries = 2
 

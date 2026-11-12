@@ -1655,12 +1655,21 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
     else:
         target_model = settings.OLLAMA_MODEL
 
+    from app.agent.deep_permissions import PERMISSION_PROFILES, PermissionPolicy
+
+    if request.permission_profile not in PERMISSION_PROFILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"permission_profile must be one of: {', '.join(sorted(PERMISSION_PROFILES))}",
+        )
+
     deep_agent = DeepAgent(
         model=target_model,
         base_url=target_base,
         max_steps=request.max_steps,
         enable_web_search=request.enable_web_search,
         search_engines=engines,
+        permission_policy=PermissionPolicy(profile=request.permission_profile),
     )
     result = deep_agent.run(
         objective=request.objective,
