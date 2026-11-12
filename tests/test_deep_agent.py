@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from app.agent.deep_agent import DeepAgent
 from app.agent.schemas import AgentStatus
@@ -236,3 +236,167 @@ class TestDeepAgentLoop(unittest.TestCase):
 
         agent = DeepAgent()
         self.assertIn("AI TECH RESEARCH AGENT & FOUNDER OS", agent.system_prompt)
+
+    def test_deep_agent_e2e_plan_subagents_filesystem_workflow(self):
+        from app.agent.schemas import AgentResult
+
+        mock_worker = MagicMock()
+        mock_worker.run.return_value = AgentResult(
+            objective="Sub-agent research",
+            status=AgentStatus.COMPLETED,
+            final_answer="Specialist evidence collected [1].",
+            sources=[
+                {
+                    "title": "Deep Agents Architecture",
+                    "url": "https://example.com/deep-agents",
+                    "snippet": "Planning, sub-agents, and filesystem tools.",
+                    "relevance_score": 95,
+                }
+            ],
+        )
+
+        # Capture spawned agent IDs dynamically from the state snapshot
+        replies = []
+
+        def fake_call_llm(prompt, system_prompt=None, timeout=None):
+            step_idx = len(replies) + 1
+            if step_idx == 1:
+                reply = json.dumps(
+                    {
+                        "thought": "Plan and spawn specialist sub-agent",
+                        "status": "planning",
+                        "tool_calls": [
+                            {
+                                "tool": "create_plan",
+                                "arguments": {
+                                    "objective": "Research Deep Agents",
+                                    "strategy": "Plan, delegate, persist report",
+                                },
+                                "reason": "Create plan",
+                            },
+                            {
+                                "tool": "write_todos",
+                                "arguments": {
+                                    "todos": [
+                                        {"id": "t1", "title": "Gather specialist evidence"},
+                                        {"id": "t2", "title": "Write synthesis report"},
+                                    ]
+                                },
+                                "reason": "Track work",
+                            },
+                            {
+                                "tool": "spawn_agent",
+                                "arguments": {
+                                    "role": "Agentic AI Specialist",
+                                    "specialist_type": "agentic_ai",
+                                },
+                                "reason": "Need specialist",
+                            },
+                        ],
+                        "is_final": False,
+                        "final_answer": "",
+                    }
+                )
+            elif step_idx == 2:
+                # Extract spawned agent_id from state_snapshot in prompt
+                import re
+
+                m = re.search(r"(agent-1-[0-9a-f]+)", prompt)
+                agent_id = m.group(1) if m else "agent-1"
+                reply = json.dumps(
+                    {
+                        "thought": "Delegate task and wait",
+                        "status": "executing",
+                        "tool_calls": [
+                            {
+                                "tool": "delegate_task",
+                                "arguments": {
+                                    "agent_id": agent_id,
+                                    "objective": "Find Deep Agent patterns",
+                                },
+                                "reason": "Run specialist",
+                            },
+                            {
+                                "tool": "wait_for_agent",
+                                "arguments": {"agent_id": agent_id, "timeout_seconds": 5},
+                                "reason": "Await completion",
+                            },
+                            {
+                                "tool": "collect_agent_result",
+                                "arguments": {"agent_id": agent_id},
+                                "reason": "Consolidate findings",
+                            },
+                        ],
+                        "is_final": False,
+                        "final_answer": "",
+                    }
+                )
+            elif step_idx == 3:
+                reply = json.dumps(
+                    {
+                        "thought": "Write report and update todos",
+                        "status": "executing",
+                        "tool_calls": [
+                            {
+                                "tool": "write_file",
+                                "arguments": {
+                                    "path": "deep_report.md",
+                                    "content": "# Deep Agents\nDraft\n",
+                                },
+                                "reason": "Create report",
+                            },
+                            {
+                                "tool": "edit_file",
+                                "arguments": {
+                                    "path": "deep_report.md",
+                                    "target": "Draft",
+                                    "replacement": "Evidence from https://example.com/deep-agents [1]",
+                                },
+                                "reason": "Add cited evidence",
+                            },
+                            {
+                                "tool": "update_todo",
+                                "arguments": {"todo_id": "t1", "status": "completed"},
+                                "reason": "Done t1",
+                            },
+                            {
+                                "tool": "update_todo",
+                                "arguments": {"todo_id": "t2", "status": "completed"},
+                                "reason": "Done t2",
+                            },
+                        ],
+                        "is_final": False,
+                        "final_answer": "",
+                    }
+                )
+            else:
+                reply = json.dumps(
+                    {
+                        "thought": "All done",
+                        "status": "completed",
+                        "tool_calls": [],
+                        "is_final": True,
+                        "final_answer": "Deep Agent synthesis complete [1].",
+                    }
+                )
+            replies.append(reply)
+            return reply
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            agent = DeepAgent(workspace_root=tmpdir, max_steps=6)
+            with (
+                patch.object(agent, "_call_llm", side_effect=fake_call_llm),
+                patch(
+                    "app.agent.deep_tools.subagents.AutonomousAgent",
+                    return_value=mock_worker,
+                ),
+            ):
+                result = agent.run("Research Deep Agents")
+
+            self.assertEqual(result.status, AgentStatus.COMPLETED)
+            self.assertEqual(result.total_steps, 4)
+            self.assertEqual(len(result.sub_agents), 1)
+            self.assertEqual(len(result.sources), 1)
+            self.assertIn("deep_report.md", result.workspace_artifacts)
+            report_text = (Path(tmpdir) / "deep_report.md").read_text(encoding="utf-8")
+            self.assertIn("Evidence from https://example.com/deep-agents [1]", report_text)
