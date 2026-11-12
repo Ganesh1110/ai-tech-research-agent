@@ -127,3 +127,36 @@ class TestDeepAgentLoop(unittest.TestCase):
         self.assertEqual(len(loaded["todos"]), 1)
         self.assertEqual(loaded["todos"][0]["id"], "t1")
         self.assertEqual(loaded["workspace_artifacts"], ["report.md"])
+
+    def test_deep_agent_api_run_and_get(self):
+        from fastapi.testclient import TestClient
+        from app.api.server import app
+        from app.database.db import create_tables
+
+        create_tables()
+        llm_reply = json.dumps(
+            {
+                "thought": "Answer directly",
+                "status": "completed",
+                "tool_calls": [],
+                "is_final": True,
+                "final_answer": "API Deep Agent OK.",
+            }
+        )
+        client = TestClient(app)
+        with patch("app.agent.deep_agent.DeepAgent._call_llm", return_value=llm_reply):
+            post_resp = client.post(
+                "/api/deep-agent/run",
+                json={"objective": "Check API endpoint"},
+            )
+        self.assertEqual(post_resp.status_code, 200)
+        body = post_resp.json()
+        self.assertEqual(body["status"], "completed")
+        self.assertEqual(body["final_answer"], "API Deep Agent OK.")
+
+        get_resp = client.get(f"/api/deep-agent/runs/{body['run_id']}")
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertEqual(get_resp.json()["run_id"], body["run_id"])
+
+        missing_resp = client.get("/api/deep-agent/runs/nonexistent-run-id")
+        self.assertEqual(missing_resp.status_code, 404)

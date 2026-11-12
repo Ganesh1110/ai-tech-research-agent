@@ -200,3 +200,39 @@ class TestFilesystemTools(unittest.TestCase):
 
         db_read = FilesystemTools.read_file(self.session, path="research.db")
         self.assertFalse(db_read.success)
+
+        # Symlink pointing outside workspace_root must be rejected
+        outside = Path(self._tmp.name).parent / "outside_target.txt"
+        link_path = Path(self._tmp.name) / "escape_link.txt"
+        try:
+            link_path.symlink_to(outside)
+            sym_res = FilesystemTools.read_file(self.session, path="escape_link.txt")
+            self.assertFalse(sym_res.success)
+            self.assertIn("escapes", sym_res.error)
+        except OSError:
+            pass
+
+    def test_write_overwrite_and_edit_missing_target(self):
+        w1 = FilesystemTools.write_file(self.session, path="doc.md", content="hello")
+        self.assertTrue(w1.success)
+
+        w2 = FilesystemTools.write_file(self.session, path="doc.md", content="new", overwrite=False)
+        self.assertFalse(w2.success)
+
+        w3 = FilesystemTools.write_file(self.session, path="doc.md", content="new", overwrite=True)
+        self.assertTrue(w3.success)
+
+        e_miss = FilesystemTools.edit_file(self.session, path="doc.md", target="absent", replacement="x")
+        self.assertFalse(e_miss.success)
+
+    def test_registry_dispatch_errors_and_subagent_guards(self):
+        bad_tool = DEEP_TOOL_REGISTRY.execute("nonexistent_tool", self.session, {})
+        self.assertFalse(bad_tool.success)
+
+        bad_args = DEEP_TOOL_REGISTRY.execute("create_plan", self.session, {"unknown_arg": 1})
+        self.assertFalse(bad_args.success)
+
+        spawn = SubAgentTools.spawn_agent(self.session, role="Idle Worker")
+        self.assertTrue(spawn.success)
+        collect_idle = SubAgentTools.collect_agent_result(self.session, spawn.data["agent_id"])
+        self.assertFalse(collect_idle.success)
