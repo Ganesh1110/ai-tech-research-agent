@@ -490,3 +490,102 @@ class TestDeepAgentLoop(unittest.TestCase):
         self.assertEqual(resumed.plan.strategy, "Keep existing strategy")
         self.assertEqual(resumed.todos[0].status, TodoStatus.COMPLETED)
         self.assertTrue(resumed.metrics["completion_verification"]["verified"])
+
+    def test_active_completion_verification_and_ready_todos(self):
+        from app.agent.deep_state import DeepAgentSession, get_ready_todos, load_deep_agent_result
+        from app.agent.deep_tools import PlanningTools
+        from app.database.db import create_tables
+
+        create_tables()
+
+        # 1. Verify get_ready_todos respects dependencies
+        with tempfile.TemporaryDirectory() as tmpdir:
+            s = DeepAgentSession(workspace_root=tmpdir)
+            PlanningTools.write_todos(
+                s,
+                todos=[
+                    {"id": "a", "title": "Independent 1"},
+                    {"id": "b", "title": "Independent 2"},
+                    {"id": "c", "title": "Dependent", "dependencies": ["a"]},
+                ],
+            )
+            ready = [t.id for t in get_ready_todos(s)]
+            self.assertEqual(ready, ["a", "b"])
+            PlanningTools.update_todo(s, todo_id="a", status="completed")
+            ready_after = [t.id for t in get_ready_todos(s)]
+            self.assertEqual(ready_after, ["b", "c"])
+            s.close()
+
+        # 2. Verify active completion verification rejects early finish when todo is pending
+        captured_prompts = []
+        replies = [
+            json.dumps(
+                {
+                    "thought": "Create plan and todo",
+                    "status": "planning",
+                    "tool_calls": [
+                        {
+                            "tool": "write_todos",
+                            "arguments": {"todos": [{"id": "t1", "title": "Verify output"}]},
+                            "reason": "Track task",
+                        }
+                    ],
+                    "is_final": False,
+                    "final_answer": "",
+                }
+            ),
+            # Premature is_final=True while t1 is still pending
+            json.dumps(
+                {
+                    "thought": "Try finishing early",
+                    "status": "completed",
+                    "tool_calls": [],
+                    "is_final": True,
+                    "final_answer": "Premature answer",
+                }
+            ),
+            # Step 3 recovers after verification rejection
+            json.dumps(
+                {
+                    "thought": "Mark t1 completed as requested by verification",
+                    "status": "executing",
+                    "tool_calls": [
+                        {
+                            "tool": "update_todo",
+                            "arguments": {"todo_id": "t1", "status": "completed"},
+                            "reason": "Complete t1",
+                        }
+                    ],
+                    "is_final": False,
+                    "final_answer": "",
+                }
+            ),
+            json.dumps(
+                {
+                    "thought": "Now all todos are complete",
+                    "status": "completed",
+                    "tool_calls": [],
+                    "is_final": True,
+                    "final_answer": "Verified final answer.",
+                }
+            ),
+        ]
+
+        def fake_call_llm(prompt, system_prompt=None, timeout=None):
+            captured_prompts.append(prompt)
+            return replies[len(captured_prompts) - 1]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            agent = DeepAgent(workspace_root=tmpdir, max_steps=6)
+            with patch.object(agent, "_call_llm", side_effect=fake_call_llm):
+                result = agent.run("Test active verification")
+
+        self.assertEqual(result.status, AgentStatus.COMPLETED)
+        self.assertEqual(result.total_steps, 4)
+        self.assertEqual(result.final_answer, "Verified final answer.")
+        self.assertTrue(result.metrics["completion_verification"]["verified"])
+        # Step 3 prompt should contain the verification rejection message
+        self.assertIn("Completion verification rejected early finish", captured_prompts[2])
+        # Step-by-step checkpoint should have persisted the run in DB
+        persisted = load_deep_agent_result(result.run_id)
+        self.assertIsNotNone(persisted)

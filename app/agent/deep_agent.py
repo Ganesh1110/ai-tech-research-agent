@@ -20,6 +20,7 @@ from app.agent.deep_state import (
     DeepAgentResult,
     DeepAgentSession,
     TodoStatus,
+    persist_checkpoint,
     restore_session_from_run,
 )
 from app.agent.deep_tools import DEEP_TOOL_REGISTRY, DeepToolRegistry
@@ -243,6 +244,8 @@ class DeepAgent:
         final_answer: Optional[str] = None
         final_status = AgentStatus.FAILED
         tools_description = self.tool_registry.describe_tools()
+        verification_retries = 0
+        max_verification_retries = 2
 
         try:
             for step_idx in range(1, self.max_steps + 1):
@@ -320,13 +323,46 @@ class DeepAgent:
                 is_final = bool(parsed.get("is_final"))
                 candidate_answer = str(parsed.get("final_answer") or "").strip()
 
-                effective_step_status = AgentStatus.COMPLETED if is_final else step_status
+                verification = self._verify_completion(session) if (is_final and candidate_answer) else None
+                needs_recovery = (
+                    verification is not None
+                    and not verification["verified"]
+                    and verification_retries < max_verification_retries
+                    and step_idx < self.max_steps
+                    and remaining_seconds(effective_deadline) > 2.0
+                )
+
+                if needs_recovery and verification is not None:
+                    verification_retries += 1
+                    recovery_notes = []
+                    if verification["incomplete_todos"]:
+                        recovery_notes.append(
+                            f"incomplete todos: {', '.join(verification['incomplete_todos'])}"
+                        )
+                    if verification["missing_artifacts"]:
+                        recovery_notes.append(
+                            f"missing workspace artifacts: {', '.join(verification['missing_artifacts'])}"
+                        )
+                    if verification["failed_subagents"]:
+                        recovery_notes.append(
+                            f"failed sub-agents: {', '.join(verification['failed_subagents'])}"
+                        )
+                    step_observation = (
+                        "Completion verification rejected early finish ("
+                        + "; ".join(recovery_notes)
+                        + "). Use update_todo, revise_plan, or write_file before finishing."
+                    )
+                    effective_step_status = AgentStatus.REPLANNING
+                else:
+                    step_observation = parsed.get("observation")
+                    effective_step_status = AgentStatus.COMPLETED if is_final else step_status
+
                 self.metrics.record_step(
                     step_number=step_idx,
                     status=effective_step_status.value,
                     thought=parsed.get("thought"),
                     latency_seconds=time.monotonic() - step_t0,
-                    observation=parsed.get("observation"),
+                    observation=step_observation,
                 )
 
                 step = AgentStep(
@@ -335,17 +371,18 @@ class DeepAgent:
                     thought=parsed.get("thought"),
                     tool_calls=tool_calls,
                     tool_results=tool_results,
-                    observation=parsed.get("observation"),
+                    observation=step_observation,
                     timestamp=datetime.now().isoformat(),
                 )
                 steps.append(step)
+                persist_checkpoint(session, objective=objective, total_steps=step_idx)
 
-                if is_final and candidate_answer:
+                if is_final and candidate_answer and not needs_recovery:
                     final_answer = candidate_answer
                     final_status = AgentStatus.COMPLETED
                     break
 
-                if step_status == AgentStatus.FAILED:
+                if step_status == AgentStatus.FAILED and not needs_recovery:
                     final_status = AgentStatus.FAILED
                     break
 

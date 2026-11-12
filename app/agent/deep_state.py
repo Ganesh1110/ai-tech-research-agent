@@ -161,6 +161,13 @@ class DeepAgentSession:
             if self.artifacts_written:
                 lines.append(f"WORKSPACE ARTIFACTS: {', '.join(self.artifacts_written)}")
 
+            ready = get_ready_todos(self)
+            if ready:
+                lines.append(
+                    "READY TODOS (unblocked, can run in parallel): "
+                    + ", ".join(t.id for t in ready)
+                )
+
             return "\n".join(lines)
 
     def close(self) -> None:
@@ -310,7 +317,7 @@ def recover_stale_deep_agent_runs(max_age_seconds: int = 1800) -> int:
     with db_module.SessionLocal() as db:
         stale_rows = (
             db.query(DeepAgentRun)
-            .filter(DeepAgentRun.status == "running")
+            .filter(DeepAgentRun.status.in_(("running", "executing")))
             .all()
         )
         for row in stale_rows:
@@ -324,3 +331,50 @@ def recover_stale_deep_agent_runs(max_age_seconds: int = 1800) -> int:
         if recovered:
             db.commit()
     return recovered
+
+
+def get_ready_todos(session: DeepAgentSession) -> List[TodoItem]:
+    """Return pending todos whose dependency IDs are all completed."""
+    with session.lock:
+        if session.plan is None or not session.plan.todos:
+            return []
+        completed_ids = {
+            t.id for t in session.plan.todos if t.status == TodoStatus.COMPLETED
+        }
+        return [
+            t
+            for t in session.plan.todos
+            if t.status == TodoStatus.PENDING
+            and all(dep in completed_ids for dep in t.dependencies)
+        ]
+
+
+def persist_checkpoint(
+    session: DeepAgentSession,
+    objective: str,
+    total_steps: int,
+    status: str = "running",
+) -> bool:
+    """Persist an in-progress checkpoint of the session's plan, todos, and artifacts."""
+    with session.lock:
+        snapshot = DeepAgentResult(
+            run_id=session.run_id,
+            objective=objective,
+            status=AgentStatus(status) if status in {s.value for s in AgentStatus} else AgentStatus.EXECUTING,
+            plan=session.plan,
+            todos=list(session.plan.todos) if session.plan else [],
+            sub_agents=list(session.sub_agents.values()),
+            sources=[
+                {
+                    "title": f.title,
+                    "url": f.source_url,
+                    "snippet": f.summary,
+                    "relevance_score": f.relevance_score,
+                    "specialist": f.specialist_type.value,
+                }
+                for f in session.shared_memory.all_findings()
+            ],
+            workspace_artifacts=list(session.artifacts_written),
+            total_steps=total_steps,
+        )
+    return persist_deep_agent_result(snapshot)
