@@ -120,7 +120,9 @@ export function StalledQueueBanner({
             {isBlocked ? (
               <>
                 {info.reason}
-                {info.cleanupCommand ? ` Run: ${info.cleanupCommand}` : ""}
+                {info.cleanupCommand && !String(info.reason || "").includes(info.cleanupCommand)
+                  ? ` Run: ${info.cleanupCommand}`
+                  : ""}
               </>
             ) : isDisabled ? (
               <>
