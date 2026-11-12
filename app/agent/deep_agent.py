@@ -1,0 +1,309 @@
+"""Pure-Python Deep Agent coordinator built around the 16-tool control plane."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from app.agent.deadline import (
+    DEFAULT_EXECUTION_BUDGET_SECONDS,
+    call_with_deadline,
+    new_deadline,
+    remaining_seconds,
+)
+from app.agent.deep_state import DeepAgentResult, DeepAgentSession
+from app.agent.deep_tools import DEEP_TOOL_REGISTRY, DeepToolRegistry
+from app.agent.schemas import AgentStatus, AgentStep, ToolCall, ToolResult
+from app.config import settings
+from app.llm.deep_prompts import DEEP_AGENT_STEP_PROMPT, DEEP_AGENT_SYSTEM_PROMPT
+from app.llm.ollama_client import OllamaClient
+from app.monitoring.metrics import MetricsCollector
+
+logger = logging.getLogger(__name__)
+
+
+def _parse_json_response(content: str) -> Dict[str, Any]:
+    text = content.strip() if isinstance(content, str) else ""
+    if not text:
+        return {}
+
+    candidates = [text]
+    for match in re.finditer(r"```(?:json)?\s*([\s\S]*?)\s*```", text, re.IGNORECASE):
+        candidates.append(match.group(1).strip())
+
+    first_brace = text.find("{")
+    last_brace = text.rfind("}")
+    if first_brace != -1 and last_brace > first_brace:
+        candidates.append(text[first_brace : last_brace + 1])
+
+    for candidate in candidates:
+        try:
+            parsed = json.loads(candidate)
+            if isinstance(parsed, dict):
+                return parsed
+        except json.JSONDecodeError:
+            continue
+    return {}
+
+
+def _normalize_tool_calls(raw_calls: Any) -> List[ToolCall]:
+    if not isinstance(raw_calls, list):
+        return []
+    calls: List[ToolCall] = []
+    for item in raw_calls:
+        if not isinstance(item, dict):
+            continue
+        # Support both {"tool": ..., "arguments": ...} and OpenAI {"function": {"name": ..., "arguments": ...}}
+        if "function" in item and isinstance(item["function"], dict):
+            fn = item["function"]
+            name = str(fn.get("name") or "").strip()
+            raw_args = fn.get("arguments") or {}
+            if isinstance(raw_args, str):
+                try:
+                    raw_args = json.loads(raw_args)
+                except json.JSONDecodeError:
+                    raw_args = {}
+            reason = str(item.get("reason") or "Deep agent tool call")
+        else:
+            name = str(item.get("tool") or item.get("name") or "").strip()
+            raw_args = item.get("arguments") or {}
+            reason = str(item.get("reason") or "")
+        if name:
+            calls.append(
+                ToolCall(
+                    tool=name,
+                    arguments=raw_args if isinstance(raw_args, dict) else {},
+                    reason=reason,
+                )
+            )
+    return calls
+
+
+class DeepAgent:
+    """Deep Agent coordinator using 5 Planning + 5 Sub-agent + 6 Filesystem tools."""
+
+    def __init__(
+        self,
+        model: Optional[str] = None,
+        base_url: Optional[str] = None,
+        max_steps: Optional[int] = None,
+        workspace_root: Optional[Path | str] = None,
+        max_subagents: Optional[int] = None,
+        metrics_collector: Optional[MetricsCollector] = None,
+        enable_web_search: bool = True,
+        search_engines: Optional[List[str]] = None,
+        tool_registry: Optional[DeepToolRegistry] = None,
+    ):
+        self.model = model or settings.OLLAMA_MODEL
+        self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
+        self.max_steps = max_steps or settings.DEEP_AGENT_MAX_STEPS
+        self.workspace_root = workspace_root
+        self.max_subagents = max_subagents or settings.DEEP_AGENT_MAX_SUBAGENTS
+        self.enable_web_search = enable_web_search
+        self.search_engines = search_engines or ["google", "bing"]
+        self.tool_registry = tool_registry or DEEP_TOOL_REGISTRY
+        self.metrics = metrics_collector or MetricsCollector()
+        self.client = OllamaClient(
+            model=self.model,
+            base_url=self.base_url,
+            protocol=settings.LLM_PROTOCOL,
+        )
+
+    def _call_llm(
+        self,
+        prompt: str,
+        system_prompt: str = DEEP_AGENT_SYSTEM_PROMPT,
+        timeout: Optional[float] = None,
+    ) -> str:
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": prompt},
+            ],
+            "stream": False,
+            "format": "json",
+        }
+        response = self.client._post("/api/chat", payload, timeout=timeout)
+        data = response.json()
+        message = data.get("message") or {}
+        content = message.get("content", "")
+
+        if isinstance(content, list):
+            content = "".join(
+                part.get("text", "") if isinstance(part, dict) else str(part)
+                for part in content
+            )
+        elif not isinstance(content, str):
+            content = str(content) if content is not None else ""
+
+        if not content and message.get("tool_calls"):
+            content = json.dumps({"tool_calls": message["tool_calls"]})
+        return content
+
+    @staticmethod
+    def _format_recent_history(steps: List[AgentStep], limit: int = 4) -> str:
+        if not steps:
+            return "(no steps executed yet)"
+        lines: List[str] = []
+        for step in steps[-limit:]:
+            calls_summary = ", ".join(tc.tool for tc in step.tool_calls) or "none"
+            results_summary = "; ".join(
+                f"{tr.tool}: {'ok' if tr.success else f'err({tr.error})'}"
+                for tr in step.tool_results
+            ) or "none"
+            lines.append(
+                f"Step {step.step_number} [{step.status.value}]: "
+                f"thought={step.thought or ''} | calls=[{calls_summary}] | results=[{results_summary}]"
+            )
+            if step.observation:
+                lines.append(f"  observation: {step.observation}")
+        return "\n".join(lines)
+
+    def run(
+        self,
+        objective: str,
+        deadline: Optional[float] = None,
+        budget_seconds: float = DEFAULT_EXECUTION_BUDGET_SECONDS,
+    ) -> DeepAgentResult:
+        """Execute an objective using the 16-tool Deep Agent loop."""
+        effective_deadline = deadline if deadline is not None else new_deadline(budget_seconds)
+        session = DeepAgentSession(
+            workspace_root=self.workspace_root,
+            max_subagents=self.max_subagents,
+            model=self.model,
+            base_url=self.base_url,
+            enable_web_search=self.enable_web_search,
+            search_engines=self.search_engines,
+            deadline=effective_deadline,
+        )
+
+        steps: List[AgentStep] = []
+        final_answer: Optional[str] = None
+        final_status = AgentStatus.FAILED
+        tools_description = self.tool_registry.describe_tools()
+
+        try:
+            for step_idx in range(1, self.max_steps + 1):
+                if remaining_seconds(effective_deadline) <= 1.0:
+                    logger.warning("DeepAgent execution budget exhausted at step %d", step_idx)
+                    break
+
+                prompt = DEEP_AGENT_STEP_PROMPT.format(
+                    objective=objective,
+                    step_number=step_idx,
+                    max_steps=self.max_steps,
+                    state_snapshot=session.snapshot_context(),
+                    tools_description=tools_description,
+                    recent_history=self._format_recent_history(steps),
+                )
+
+                raw_reply = call_with_deadline(
+                    self._call_llm,
+                    prompt=prompt,
+                    deadline=effective_deadline,
+                )
+                parsed = _parse_json_response(raw_reply)
+                if not parsed:
+                    logger.warning("DeepAgent received unparseable JSON at step %d", step_idx)
+                    steps.append(
+                        AgentStep(
+                            step_number=step_idx,
+                            status=AgentStatus.FAILED,
+                            thought="Failed to parse structured JSON response",
+                            observation=raw_reply[:300] if raw_reply else "empty response",
+                            timestamp=datetime.now().isoformat(),
+                        )
+                    )
+                    break
+
+                raw_status = str(parsed.get("status") or AgentStatus.EXECUTING.value).lower()
+                try:
+                    step_status = AgentStatus(raw_status)
+                except ValueError:
+                    step_status = AgentStatus.EXECUTING
+
+                tool_calls = _normalize_tool_calls(parsed.get("tool_calls"))
+                tool_results: List[ToolResult] = []
+                for tc in tool_calls:
+                    res = self.tool_registry.execute(
+                        name=tc.tool,
+                        session=session,
+                        arguments=tc.arguments,
+                    )
+                    tool_results.append(
+                        ToolResult(
+                            tool=tc.tool,
+                            success=res.success,
+                            data=res.data,
+                            error=res.error,
+                        )
+                    )
+
+                is_final = bool(parsed.get("is_final"))
+                candidate_answer = str(parsed.get("final_answer") or "").strip()
+
+                step = AgentStep(
+                    step_number=step_idx,
+                    status=AgentStatus.COMPLETED if is_final else step_status,
+                    thought=parsed.get("thought"),
+                    tool_calls=tool_calls,
+                    tool_results=tool_results,
+                    observation=parsed.get("observation"),
+                    timestamp=datetime.now().isoformat(),
+                )
+                steps.append(step)
+
+                if is_final and candidate_answer:
+                    final_answer = candidate_answer
+                    final_status = AgentStatus.COMPLETED
+                    break
+
+                if step_status == AgentStatus.FAILED:
+                    final_status = AgentStatus.FAILED
+                    break
+
+            if final_answer is None and steps:
+                # Provide graceful synthesis fallback if budget/max_steps reached with findings
+                findings = session.shared_memory.all_findings()
+                if findings:
+                    lines = [f"## Deep Agent Partial Synthesis for: {objective}\n"]
+                    for idx, f in enumerate(findings, start=1):
+                        lines.append(f"- [{idx}] **{f.title}** ({f.source_url}) — {f.summary}")
+                    final_answer = "\n".join(lines)
+                    final_status = AgentStatus.COMPLETED
+
+            all_sources = [
+                {
+                    "title": f.title,
+                    "url": f.source_url,
+                    "snippet": f.summary,
+                    "relevance_score": f.relevance_score,
+                    "specialist": f.specialist_type.value,
+                }
+                for f in session.shared_memory.all_findings()
+            ]
+
+            return DeepAgentResult(
+                run_id=session.run_id,
+                objective=objective,
+                status=final_status,
+                final_answer=final_answer,
+                plan=session.plan,
+                todos=session.plan.todos if session.plan else [],
+                sub_agents=list(session.sub_agents.values()),
+                sources=all_sources,
+                workspace_artifacts=list(session.artifacts_written),
+                steps=steps,
+                total_steps=len(steps),
+                completed_at=datetime.now().isoformat(),
+            )
+        finally:
+            session.close()
+
+
+__all__ = ["DeepAgent"]

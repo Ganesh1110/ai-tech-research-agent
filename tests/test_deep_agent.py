@@ -1,0 +1,95 @@
+"""Integration test for DeepAgent loop using a mocked LLM client."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app.agent.deep_agent import DeepAgent
+from app.agent.schemas import AgentStatus
+
+
+class TestDeepAgentLoop(unittest.TestCase):
+    def test_deep_agent_plan_write_and_synthesize(self):
+        responses = [
+            json.dumps(
+                {
+                    "thought": "Create an execution plan and break into todos",
+                    "status": "planning",
+                    "tool_calls": [
+                        {
+                            "tool": "create_plan",
+                            "arguments": {
+                                "objective": "Summarize agentic AI trends",
+                                "strategy": "Plan, document findings, synthesize",
+                                "success_criteria": "Markdown report created",
+                            },
+                            "reason": "Initialize strategy",
+                        },
+                        {
+                            "tool": "write_todos",
+                            "arguments": {
+                                "todos": [
+                                    {"id": "t1", "title": "Write summary report"}
+                                ]
+                            },
+                            "reason": "Track deliverable",
+                        },
+                    ],
+                    "is_final": False,
+                    "final_answer": "",
+                }
+            ),
+            json.dumps(
+                {
+                    "thought": "Persist report to workspace and mark todo completed",
+                    "status": "executing",
+                    "tool_calls": [
+                        {
+                            "tool": "write_file",
+                            "arguments": {
+                                "path": "report.md",
+                                "content": "# Agentic AI Trends\nKey takeaway: tool-driven deep agents.\n",
+                            },
+                            "reason": "Save report artifact",
+                        },
+                        {
+                            "tool": "update_todo",
+                            "arguments": {
+                                "todo_id": "t1",
+                                "status": "completed",
+                                "notes": "Report written",
+                            },
+                            "reason": "Mark task done",
+                        },
+                    ],
+                    "is_final": False,
+                    "final_answer": "",
+                }
+            ),
+            json.dumps(
+                {
+                    "thought": "All todos complete, return final answer",
+                    "status": "completed",
+                    "tool_calls": [],
+                    "observation": "report.md created and todo t1 completed",
+                    "is_final": True,
+                    "final_answer": "Completed analysis and wrote `report.md`.",
+                }
+            ),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            agent = DeepAgent(workspace_root=tmpdir, max_steps=5)
+            with patch.object(agent, "_call_llm", side_effect=responses):
+                result = agent.run("Summarize agentic AI trends")
+
+            self.assertEqual(result.status, AgentStatus.COMPLETED)
+            self.assertEqual(result.total_steps, 3)
+            self.assertEqual(result.final_answer, "Completed analysis and wrote `report.md`.")
+            self.assertIsNotNone(result.plan)
+            self.assertEqual(len(result.todos), 1)
+            self.assertEqual(result.todos[0].status.value, "completed")
+            self.assertIn("report.md", result.workspace_artifacts)
+            self.assertTrue((Path(tmpdir) / "report.md").exists())

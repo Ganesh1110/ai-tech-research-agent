@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from fastapi import APIRouter, HTTPException
 
 from app.agent.agent import AutonomousAgent
+from app.agent.deep_agent import DeepAgent
 from app.agent.orchestration import Orchestrator
 from app.agent.workflows import (
     FrameworkComparisonWorkflow,
@@ -32,6 +33,8 @@ from app.api.schemas import (
     CircuitBreakersListResponse,
     CyclesResponse,
     CycleResponse,
+    DeepAgentRunRequest,
+    DeepAgentRunResponse,
     DiscoveriesResponse,
     DiscoveryItemResponse,
     FeedbackRequest,
@@ -1617,6 +1620,60 @@ def run_orchestrate(request: OrchestrateRunRequest) -> OrchestrateRunResponse:
 
         suggested_followups=suggested,
 
+    )
+
+
+@router.post("/deep-agent/run", response_model=DeepAgentRunResponse)
+def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
+    engines = (
+        ["google", "bing"]
+        if (request.search_engine or "all") == "all"
+        else [request.search_engine]
+    )
+    target_provider = request.provider or settings.LLM_PROVIDER
+    if target_provider not in ("hosted", "local", "custom"):
+        raise HTTPException(status_code=400, detail="provider must be hosted, local, or custom")
+    if request.base_url:
+        raise HTTPException(
+            status_code=400,
+            detail="Per-request base_url overrides are disabled; configure a trusted profile in the environment",
+        )
+    if target_provider == "hosted":
+        target_base = settings.HOSTED_OLLAMA_BASE_URL
+    elif target_provider == "local":
+        target_base = settings.LOCAL_OLLAMA_BASE_URL
+    else:
+        target_base = settings.OLLAMA_BASE_URL
+
+    if request.model:
+        target_model = request.model
+    elif target_provider == "hosted":
+        target_model = settings.HOSTED_OLLAMA_MODEL
+    elif target_provider == "local":
+        target_model = settings.LOCAL_OLLAMA_MODEL
+    else:
+        target_model = settings.OLLAMA_MODEL
+
+    deep_agent = DeepAgent(
+        model=target_model,
+        base_url=target_base,
+        max_steps=request.max_steps,
+        enable_web_search=request.enable_web_search,
+        search_engines=engines,
+    )
+    result = deep_agent.run(objective=request.objective)
+    return DeepAgentRunResponse(
+        run_id=result.run_id,
+        objective=result.objective,
+        status=result.status.value,
+        total_steps=result.total_steps,
+        final_answer=result.final_answer,
+        plan=result.plan.model_dump() if result.plan else None,
+        todos=[t.model_dump() for t in result.todos],
+        sub_agents=[sa.model_dump() for sa in result.sub_agents],
+        sources=list(result.sources or []),
+        workspace_artifacts=list(result.workspace_artifacts or []),
+        completed_at=result.completed_at,
     )
 
 

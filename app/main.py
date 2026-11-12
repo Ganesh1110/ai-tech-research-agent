@@ -483,6 +483,12 @@ def main():
     )
 
     parser.add_argument(
+        "--deep-agent",
+        action="store_true",
+        help="Run Deep Agent coordinator (16-tool planning, sub-agents, filesystem)"
+    )
+
+    parser.add_argument(
         "--specialists",
         type=str,
         default="",
@@ -944,6 +950,26 @@ def main():
         results = evaluator.run_suite(cases)
 
         print(evaluator.report(results))
+
+    elif args.deep_agent:
+
+        if not args.objective:
+
+            logger.error("--objective is required with --deep-agent")
+
+            parser.print_help()
+
+        else:
+
+            from app.agent.deep_agent import DeepAgent
+
+            deep_agent = DeepAgent()
+            result = deep_agent.run(objective=args.objective)
+            print(f"\nDeep Agent Run: {result.run_id} ({result.status.value})")
+            print(f"Steps: {result.total_steps} | Todos: {len(result.todos)} | Sub-agents: {len(result.sub_agents)}")
+            if result.workspace_artifacts:
+                print(f"Artifacts: {', '.join(result.workspace_artifacts)}")
+            print("\n" + (result.final_answer or "(no final answer)"))
 
     elif args.orchestrate:
 

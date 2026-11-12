@@ -1,0 +1,202 @@
+"""Unit tests for the 16 Deep Agent core tools (5 planning, 5 sub-agent, 6 filesystem)."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock
+
+from app.agent.deep_state import DeepAgentSession, SubAgentStatus, TodoStatus
+from app.agent.deep_tools import (
+    DEEP_TOOL_REGISTRY,
+    FilesystemTools,
+    PlanningTools,
+    SubAgentTools,
+)
+from app.agent.schemas import AgentResult, AgentStatus
+
+
+class TestDeepToolRegistryCount(unittest.TestCase):
+    def test_exact_16_tools_registered(self):
+        expected = {
+            # Planning (5)
+            "create_plan",
+            "write_todos",
+            "update_todo",
+            "get_todos",
+            "revise_plan",
+            # Sub-agents (5)
+            "spawn_agent",
+            "delegate_task",
+            "check_agent_status",
+            "wait_for_agent",
+            "collect_agent_result",
+            # Filesystem (6)
+            "ls",
+            "read_file",
+            "write_file",
+            "edit_file",
+            "glob",
+            "grep",
+        }
+        names = set(DEEP_TOOL_REGISTRY.list_tool_names())
+        self.assertEqual(len(names), 16)
+        self.assertEqual(names, expected)
+
+
+class TestPlanningTools(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.session = DeepAgentSession(workspace_root=self._tmp.name)
+
+    def tearDown(self):
+        self.session.close()
+        self._tmp.cleanup()
+
+    def test_planning_lifecycle(self):
+        res = PlanningTools.create_plan(
+            self.session,
+            objective="Evaluate local LLM inference engines",
+            strategy="Spawn specialists, benchmark, write report",
+            success_criteria="Comparison table with citations",
+        )
+        self.assertTrue(res.success)
+        self.assertEqual(res.data["revision"], 1)
+
+        res = PlanningTools.write_todos(
+            self.session,
+            todos=[
+                {"id": "t1", "title": "Research vLLM"},
+                {"id": "t2", "title": "Research Ollama", "dependencies": ["t1"]},
+            ],
+        )
+        self.assertTrue(res.success)
+        self.assertEqual(res.data["count"], 2)
+
+        res = PlanningTools.update_todo(
+            self.session, todo_id="t1", status="completed", notes="Done"
+        )
+        self.assertTrue(res.success)
+        self.assertEqual(res.data["status"], TodoStatus.COMPLETED.value)
+
+        res = PlanningTools.get_todos(self.session)
+        self.assertTrue(res.success)
+        self.assertEqual(res.data["counts"]["completed"], 1)
+        self.assertEqual(res.data["counts"]["pending"], 1)
+
+        res = PlanningTools.revise_plan(
+            self.session,
+            reason="Need llama.cpp comparison too",
+            add_todos=[{"id": "t3", "title": "Research llama.cpp"}],
+            cancel_todo_ids=["t2"],
+        )
+        self.assertTrue(res.success)
+        self.assertEqual(res.data["revision"], 2)
+        statuses = {t["id"]: t["status"] for t in res.data["todos"]}
+        self.assertEqual(statuses["t2"], TodoStatus.CANCELLED.value)
+        self.assertEqual(statuses["t3"], TodoStatus.PENDING.value)
+
+
+class TestSubAgentTools(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.session = DeepAgentSession(workspace_root=self._tmp.name, max_subagents=3)
+
+    def tearDown(self):
+        self.session.close()
+        self._tmp.cleanup()
+
+    def test_subagent_spawn_delegate_wait_collect(self):
+        spawn_res = SubAgentTools.spawn_agent(
+            self.session,
+            role="LLM Inference Analyst",
+            specialist_type="ai_llm",
+        )
+        self.assertTrue(spawn_res.success)
+        agent_id = spawn_res.data["agent_id"]
+
+        mock_worker = MagicMock()
+        mock_worker.run.return_value = AgentResult(
+            objective="Compare vLLM and Ollama",
+            status=AgentStatus.COMPLETED,
+            final_answer="vLLM excels at batched serving [1]; Ollama excels locally [2].",
+            sources=[
+                {
+                    "title": "vLLM Docs",
+                    "url": "https://docs.vllm.ai",
+                    "snippet": "High-throughput LLM serving",
+                    "relevance_score": 90,
+                }
+            ],
+        )
+
+        del_res = SubAgentTools.delegate_task(
+            self.session,
+            agent_id=agent_id,
+            objective="Compare vLLM and Ollama",
+            agent_factory=lambda: mock_worker,
+        )
+        self.assertTrue(del_res.success)
+
+        wait_res = SubAgentTools.wait_for_agent(self.session, agent_id=agent_id, timeout_seconds=5.0)
+        self.assertTrue(wait_res.success)
+        self.assertEqual(len(wait_res.data["completed"]), 1)
+
+        status_res = SubAgentTools.check_agent_status(self.session, agent_id=agent_id)
+        self.assertTrue(status_res.success)
+        self.assertEqual(status_res.data["status"], SubAgentStatus.COMPLETED.value)
+
+        collect_res = SubAgentTools.collect_agent_result(self.session, agent_id=agent_id)
+        self.assertTrue(collect_res.success)
+        self.assertEqual(collect_res.data["shared_findings_added"], 1)
+        self.assertEqual(len(self.session.shared_memory.all_findings()), 1)
+
+
+class TestFilesystemTools(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.session = DeepAgentSession(workspace_root=self._tmp.name)
+
+    def tearDown(self):
+        self.session.close()
+        self._tmp.cleanup()
+
+    def test_filesystem_crud_and_search(self):
+        w = FilesystemTools.write_file(
+            self.session, path="notes/summary.md", content="# Findings\nline two\n"
+        )
+        self.assertTrue(w.success)
+        self.assertIn("notes/summary.md", self.session.artifacts_written)
+
+        e = FilesystemTools.edit_file(
+            self.session, path="notes/summary.md", target="line two", replacement="line updated"
+        )
+        self.assertTrue(e.success)
+        self.assertEqual(e.data["replacements"], 1)
+
+        r = FilesystemTools.read_file(self.session, path="notes/summary.md")
+        self.assertTrue(r.success)
+        self.assertIn("line updated", r.data["content"])
+
+        ls_res = FilesystemTools.ls(self.session, path=".", depth=2)
+        self.assertTrue(ls_res.success)
+        paths = [entry["path"] for entry in ls_res.data["entries"]]
+        self.assertIn("notes/summary.md", paths)
+
+        g = FilesystemTools.glob(self.session, pattern="*.md")
+        self.assertTrue(g.success)
+        self.assertIn("notes/summary.md", g.data["matches"])
+
+        gr = FilesystemTools.grep(self.session, pattern="updated")
+        self.assertTrue(gr.success)
+        self.assertEqual(gr.data["total_matches"], 1)
+
+    def test_security_blocks_traversal_and_sensitive_files(self):
+        escape = FilesystemTools.read_file(self.session, path="../secret.txt")
+        self.assertFalse(escape.success)
+        self.assertIn("escapes", escape.error)
+
+        env_write = FilesystemTools.write_file(self.session, path=".env", content="SECRET=1")
+        self.assertFalse(env_write.success)
+
+        db_read = FilesystemTools.read_file(self.session, path="research.db")
+        self.assertFalse(db_read.success)

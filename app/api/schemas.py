@@ -90,6 +90,30 @@ class OrchestrateRunResponse(BaseModel):
     created_at: Optional[str] = None
 
 
+class DeepAgentRunRequest(BaseModel):
+    objective: str
+    max_steps: Optional[int] = Field(None, ge=1, le=50)
+    enable_web_search: bool = Field(True, description="Enable live web research in sub-agents")
+    search_engine: Optional[str] = Field("all", description="Search engine: all, google, or bing")
+    provider: Optional[str] = Field(None, description="'local', 'hosted', or 'custom'")
+    model: Optional[str] = Field(None, description="Model override")
+    base_url: Optional[str] = Field(None, description="Base URL override")
+
+
+class DeepAgentRunResponse(BaseModel):
+    run_id: str
+    objective: str
+    status: str
+    total_steps: int
+    final_answer: Optional[str] = None
+    plan: Optional[Dict[str, Any]] = None
+    todos: List[Dict[str, Any]] = Field(default_factory=list)
+    sub_agents: List[Dict[str, Any]] = Field(default_factory=list)
+    sources: List[Dict[str, Any]] = Field(default_factory=list)
+    workspace_artifacts: List[str] = Field(default_factory=list)
+    completed_at: Optional[str] = None
+
+
 # ---- Frameworks (Tech Frameworks Directory) --------------------------
 
 class FrameworkItem(BaseModel):
@@ -815,6 +839,10 @@ __all__ = [
     "OrchestrateRunRequest",
 
     "OrchestrateRunResponse",
+
+    "DeepAgentRunRequest",
+
+    "DeepAgentRunResponse",
 
     "KbSearchRequest",
 

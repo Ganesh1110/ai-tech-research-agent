@@ -200,5 +200,10 @@ class Settings:
     JOB_RETRY_BASE_SECONDS = float(os.getenv("JOB_RETRY_BASE_SECONDS", "5.0"))
     JOB_RETRY_MAX_SECONDS = float(os.getenv("JOB_RETRY_MAX_SECONDS", "300.0"))
 
+    # Deep Agent settings
+    AGENT_WORKSPACE_DIR = os.getenv("AGENT_WORKSPACE_DIR", "./agent_workspace")
+    DEEP_AGENT_MAX_STEPS = max(1, int(os.getenv("DEEP_AGENT_MAX_STEPS", "20")))
+    DEEP_AGENT_MAX_SUBAGENTS = max(1, int(os.getenv("DEEP_AGENT_MAX_SUBAGENTS", "5")))
+
 
 settings = Settings()
