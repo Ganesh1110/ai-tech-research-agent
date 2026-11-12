@@ -22,6 +22,7 @@ from app.agent.deep_approvals import (
     create_approval_request,
 )
 from app.agent.deep_permissions import PermissionPolicy
+from app.agent.deep_self_correction import SelfCorrectionEngine
 from app.agent.deep_state import (
     DeepAgentResult,
     DeepAgentSession,
@@ -262,6 +263,7 @@ class DeepAgent:
         )
         verification_retries = 0
         max_verification_retries = 2
+        self_correction = SelfCorrectionEngine()
 
         try:
             # If resuming with an explicit approved action, validate & execute it first
@@ -355,6 +357,7 @@ class DeepAgent:
 
                 tool_calls = _normalize_tool_calls(parsed.get("tool_calls"))
                 tool_results: List[ToolResult] = []
+                correction_notes: List[str] = []
                 paused_for_approval = False
                 for tc in tool_calls:
                     # Permission enforcement always runs before approval gating
@@ -387,6 +390,21 @@ class DeepAgent:
                         paused_for_approval = True
                         break
 
+                    repeat_block = self_correction.should_block_repeat(tc.tool, tc.arguments)
+                    if repeat_block:
+                        self.metrics.record_tool_call(
+                            tool=tc.tool,
+                            success=False,
+                            latency_seconds=0.0,
+                            arguments=tc.arguments,
+                            error=repeat_block,
+                        )
+                        tool_results.append(
+                            ToolResult(tool=tc.tool, success=False, error=repeat_block)
+                        )
+                        correction_notes.append(repeat_block)
+                        continue
+
                     tool_t0 = time.monotonic()
                     res = self.tool_registry.execute(
                         name=tc.tool,
@@ -400,6 +418,16 @@ class DeepAgent:
                         arguments=tc.arguments,
                         error=res.error,
                     )
+                    if not res.success:
+                        failure = self_correction.record_failure(
+                            tc.tool, tc.arguments, res.error or "unknown error"
+                        )
+                        correction_notes.append(
+                            f"[{failure.category.value}] {failure.guidance}"
+                        )
+                    else:
+                        self_correction.record_recovery(tc.tool)
+
                     tool_results.append(
                         ToolResult(
                             tool=tc.tool,
@@ -462,7 +490,14 @@ class DeepAgent:
                     )
                     effective_step_status = AgentStatus.REPLANNING
                 else:
-                    step_observation = parsed.get("observation")
+                    base_obs = parsed.get("observation") or ""
+                    if correction_notes:
+                        joined = " | ".join(correction_notes)
+                        step_observation = (
+                            f"{base_obs}\nSELF-CORRECTION: {joined}".strip()
+                        )
+                    else:
+                        step_observation = base_obs or None
                     effective_step_status = AgentStatus.COMPLETED if is_final else step_status
 
                 self.metrics.record_step(
@@ -507,6 +542,7 @@ class DeepAgent:
             self.metrics.finish_run(status=final_status.value)
             metrics_dict = self.metrics.to_dict()
             metrics_dict["completion_verification"] = self._verify_completion(session)
+            metrics_dict["self_correction"] = self_correction.summary()
 
             all_sources = [
                 {

@@ -235,6 +235,7 @@ export function Brainstorming({
           subAgents: data.sub_agents || [],
           workspaceArtifacts: data.workspace_artifacts || [],
           pendingApprovals: data.pending_approvals || [],
+          selfCorrection: data.self_correction || null,
         }
       } else if (mode === "orchestrate" || searchMode === "deep") {
         const data = await runOrchestrate({
@@ -817,6 +818,14 @@ export function Brainstorming({
                                 {m.deepAgentMeta.workspaceArtifacts.map((p) => (
                                   <code key={p} style={{ marginRight: "0.4rem" }}>{p}</code>
                                 ))}
+                              </div>
+                            )}
+                            {m.deepAgentMeta.selfCorrection?.total_failures > 0 && (
+                              <div style={{ marginTop: "0.4rem", opacity: 0.85 }}>
+                                <strong>Self-Correction:</strong>{" "}
+                                {m.deepAgentMeta.selfCorrection.total_failures} failure(s),{" "}
+                                {m.deepAgentMeta.selfCorrection.recoveries_succeeded} recovered,{" "}
+                                {m.deepAgentMeta.selfCorrection.budget_remaining} budget left
                               </div>
                             )}
                             {m.deepAgentMeta.pendingApprovals?.length > 0 && (

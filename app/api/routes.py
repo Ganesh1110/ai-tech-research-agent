@@ -1695,6 +1695,7 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         workspace_artifacts=list(result.workspace_artifacts or []),
         pending_approvals=list(result.pending_approvals or []),
         approvals=list_approvals(run_id=result.run_id),
+        self_correction=(result.metrics or {}).get("self_correction"),
         completed_at=result.completed_at,
     )
 

@@ -778,3 +778,114 @@ class TestDeepAgentLoop(unittest.TestCase):
                 self.assertFalse((Path(tmpdir) / "ro_blocked.md").exists())
             finally:
                 ro_sess.close()
+
+    def test_self_correction_engine_and_repeat_blocking(self):
+        from app.agent.deep_self_correction import ErrorCategory, SelfCorrectionEngine
+
+        engine = SelfCorrectionEngine(max_total_corrections=3, max_retries_per_signature=2)
+
+        # Permission & approval errors must never be retryable
+        perm = engine.record_failure("write_file", {"path": "x"}, "Permission denied")
+        self.assertEqual(perm.category, ErrorCategory.PERMISSION)
+        self.assertFalse(perm.retry_allowed)
+
+        # Repeated identical failing call gets blocked after max_retries_per_signature
+        f1 = engine.record_failure("read_file", {"path": "missing.md"}, "File 'missing.md' not found")
+        self.assertEqual(f1.category, ErrorCategory.NOT_FOUND)
+        self.assertTrue(f1.retry_allowed)
+
+        f2 = engine.record_failure("read_file", {"path": "missing.md"}, "File 'missing.md' not found")
+        self.assertFalse(f2.retry_allowed)
+        self.assertIsNotNone(engine.should_block_repeat("read_file", {"path": "missing.md"}))
+
+        # Integration with DeepAgent loop: fail -> repeat blocked -> switch to write_file -> recover
+        captured_prompts = []
+        replies = [
+            json.dumps(
+                {
+                    "thought": "Try editing missing file",
+                    "status": "executing",
+                    "tool_calls": [
+                        {
+                            "tool": "edit_file",
+                            "arguments": {"path": "notes.md", "target": "a", "replacement": "b"},
+                            "reason": "Edit file",
+                        }
+                    ],
+                    "is_final": False,
+                    "final_answer": "",
+                }
+            ),
+            # Repeat exact same failing call twice more to trigger should_block_repeat
+            json.dumps(
+                {
+                    "thought": "Retry same edit",
+                    "status": "executing",
+                    "tool_calls": [
+                        {
+                            "tool": "edit_file",
+                            "arguments": {"path": "notes.md", "target": "a", "replacement": "b"},
+                            "reason": "Retry 1",
+                        }
+                    ],
+                    "is_final": False,
+                    "final_answer": "",
+                }
+            ),
+            json.dumps(
+                {
+                    "thought": "Try same edit again",
+                    "status": "executing",
+                    "tool_calls": [
+                        {
+                            "tool": "edit_file",
+                            "arguments": {"path": "notes.md", "target": "a", "replacement": "b"},
+                            "reason": "Should be blocked",
+                        }
+                    ],
+                    "is_final": False,
+                    "final_answer": "",
+                }
+            ),
+            json.dumps(
+                {
+                    "thought": "Switch strategy to write_file",
+                    "status": "executing",
+                    "tool_calls": [
+                        {
+                            "tool": "write_file",
+                            "arguments": {"path": "notes.md", "content": "b"},
+                            "reason": "Create missing file instead",
+                        }
+                    ],
+                    "is_final": False,
+                    "final_answer": "",
+                }
+            ),
+            json.dumps(
+                {
+                    "thought": "Recovered and finished",
+                    "status": "completed",
+                    "tool_calls": [],
+                    "is_final": True,
+                    "final_answer": "Recovered by creating notes.md.",
+                }
+            ),
+        ]
+
+        def fake_call_llm(prompt, system_prompt=None, timeout=None):
+            captured_prompts.append(prompt)
+            return replies[len(captured_prompts) - 1]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            agent = DeepAgent(workspace_root=tmpdir, max_steps=6)
+            with patch.object(agent, "_call_llm", side_effect=fake_call_llm):
+                result = agent.run("Create or edit notes.md")
+
+            self.assertEqual(result.status, AgentStatus.COMPLETED)
+            self.assertIn("SELF-CORRECTION:", captured_prompts[1])
+            self.assertIn("Self-correction blocked repeated failing call", result.steps[2].tool_results[0].error)
+            self.assertTrue((Path(tmpdir) / "notes.md").exists())
+            sc = result.metrics["self_correction"]
+            self.assertEqual(sc["total_failures"], 2)
+            self.assertEqual(sc["failures_by_category"]["not_found"], 2)

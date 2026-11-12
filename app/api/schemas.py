@@ -117,6 +117,7 @@ class DeepAgentRunResponse(BaseModel):
     workspace_artifacts: List[str] = Field(default_factory=list)
     pending_approvals: List[Dict[str, Any]] = Field(default_factory=list)
     approvals: List[Dict[str, Any]] = Field(default_factory=list)
+    self_correction: Optional[Dict[str, Any]] = None
     completed_at: Optional[str] = None
 
 
