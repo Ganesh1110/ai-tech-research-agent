@@ -131,3 +131,77 @@ class BenchmarkRunner:
             BenchmarkHistory.save(summary)
 
         return summary
+
+
+def run_benchmark_with_guards(
+    split: str = "core",
+    model: Optional[str] = None,
+    provider: Optional[str] = None,
+    mark_as_baseline: bool = False,
+    confirm_baseline: bool = False,
+    force_overwrite_baseline: bool = False,
+    llm_mock_fn: Optional[Callable[[BenchmarkCase, str], str]] = None,
+) -> BenchmarkSummary:
+    """Controlled benchmark execution with holdout, baseline, and provider guards."""
+    norm_split = (split or "core").strip().lower()
+    if norm_split not in ("core", "holdout"):
+        raise ValueError("split must be 'core' or 'holdout'")
+
+    if mark_as_baseline:
+        if norm_split == "holdout":
+            raise ValueError("Holdout split cannot be marked as a baseline")
+        if not confirm_baseline:
+            raise ValueError(
+                "Explicit authorization (--benchmark-confirm-baseline) is required to mark a baseline"
+            )
+
+    target_provider = (provider or settings.LLM_PROVIDER).strip().lower()
+    if target_provider not in ("local", "hosted", "custom"):
+        raise ValueError("provider must be 'local', 'hosted', or 'custom'")
+
+    if target_provider == "hosted":
+        target_base = settings.HOSTED_OLLAMA_BASE_URL
+        target_model = model or settings.HOSTED_OLLAMA_MODEL
+    elif target_provider == "local":
+        target_base = settings.LOCAL_OLLAMA_BASE_URL
+        target_model = model or settings.LOCAL_OLLAMA_MODEL
+    else:
+        target_base = settings.OLLAMA_BASE_URL
+        target_model = model or settings.OLLAMA_MODEL
+
+    dataset = BenchmarkDataset()
+    if mark_as_baseline and not force_overwrite_baseline:
+        existing_baseline = BenchmarkHistory.get_baseline(dataset.version)
+        if existing_baseline is not None:
+            raise ValueError(
+                f"Baseline '{existing_baseline.benchmark_run_id}' already exists for dataset "
+                f"'{dataset.version}'; pass --benchmark-force-baseline to overwrite"
+            )
+
+    if llm_mock_fn is None:
+        from app.llm.ollama_client import OllamaClient
+
+        client = OllamaClient(
+            model=target_model,
+            base_url=target_base,
+            protocol=settings.HOSTED_PROTOCOL if target_provider == "hosted" else (
+                settings.LOCAL_PROTOCOL if target_provider == "local" else settings.LLM_PROTOCOL
+            ),
+        )
+        if not client.is_available():
+            raise RuntimeError(
+                f"LLM provider '{target_provider}' ({target_base}) / model '{target_model}' is unavailable"
+            )
+
+    runner = BenchmarkRunner(
+        dataset=dataset,
+        model=target_model,
+        provider=target_provider,
+    )
+    return runner.run(
+        split=norm_split,
+        llm_mock_fn=llm_mock_fn,
+        save_history=True,
+        mark_as_baseline=mark_as_baseline,
+        compare_with_baseline=not mark_as_baseline,
+    )

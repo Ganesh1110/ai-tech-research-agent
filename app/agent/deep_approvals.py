@@ -1,4 +1,4 @@
-"""Human-in-the-loop approval governance for Deep Agent tool execution."""
+"""Human-in-the-loop approval governance and crash recovery for Deep Agent tool execution."""
 
 from __future__ import annotations
 
@@ -61,6 +61,20 @@ def _row_to_dict(row: DeepAgentApproval) -> Dict[str, Any]:
         "expires_at": row.expires_at.isoformat() if row.expires_at else None,
         "decided_at": row.decided_at.isoformat() if row.decided_at else None,
         "executed_at": row.executed_at.isoformat() if row.executed_at else None,
+        "execution_attempts": int(row.execution_attempts or 0),
+        "execution_started_at": (
+            row.execution_started_at.isoformat() if row.execution_started_at else None
+        ),
+        "execution_heartbeat_at": (
+            row.execution_heartbeat_at.isoformat() if row.execution_heartbeat_at else None
+        ),
+        "worker_id": row.worker_id,
+        "recovery_metadata": dict(row.recovery_metadata_json or {})
+        if row.recovery_metadata_json
+        else None,
+        "reconciled_by": row.reconciled_by,
+        "reconciled_at": row.reconciled_at.isoformat() if row.reconciled_at else None,
+        "reconciliation_note": row.reconciliation_note,
     }
 
 
@@ -178,13 +192,185 @@ def decide_approval(
         return True, _row_to_dict(row), None
 
 
+def heartbeat_approval_execution(approval_id: str, worker_id: str) -> bool:
+    """Renew liveness heartbeat for an active executing approval."""
+    now = datetime.now(timezone.utc)
+    with db_module.SessionLocal() as db:
+        updated = (
+            db.query(DeepAgentApproval)
+            .filter(
+                DeepAgentApproval.approval_id == approval_id,
+                DeepAgentApproval.status == "executing",
+                DeepAgentApproval.worker_id == worker_id,
+            )
+            .update({"execution_heartbeat_at": now}, synchronize_session=False)
+        )
+        db.commit()
+        return updated == 1
+
+
+def recover_interrupted_approvals(
+    stale_seconds: int = 300,
+    run_id: Optional[str] = None,
+) -> int:
+    """Detect approvals left in 'executing' after a crash and transition to 'execution_unknown'.
+
+    Respects execution_heartbeat_at so active long-running operations are not disrupted.
+    Never automatically returns an interrupted execution to 'approved' or marks it 'failed'.
+    """
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=max(0, int(stale_seconds)))
+    recovered = 0
+    with db_module.SessionLocal() as db:
+        q = db.query(DeepAgentApproval).filter(
+            DeepAgentApproval.status == "executing"
+        )
+        if run_id:
+            q = q.filter(DeepAgentApproval.run_id == run_id)
+        for row in q.all():
+            last_liveness = _ensure_utc(row.execution_heartbeat_at) or _ensure_utc(
+                row.execution_started_at
+            )
+            if last_liveness is None or last_liveness <= cutoff:
+                meta = {
+                    "previous_status": "executing",
+                    "detected_at": now.isoformat(),
+                    "reason": "process_interrupted_during_execution",
+                    "worker_id": row.worker_id,
+                    "execution_attempts": int(row.execution_attempts or 0),
+                }
+                updated = (
+                    db.query(DeepAgentApproval)
+                    .filter(
+                        DeepAgentApproval.approval_id == row.approval_id,
+                        DeepAgentApproval.status == "executing",
+                    )
+                    .update(
+                        {
+                            "status": "execution_unknown",
+                            "recovery_metadata_json": meta,
+                        },
+                        synchronize_session=False,
+                    )
+                )
+                if updated == 1:
+                    recovered += 1
+        if recovered:
+            db.commit()
+    return recovered
+
+
+def reconcile_approval(
+    approval_id: str,
+    outcome: str,
+    reconciled_by: str,
+    note: str = "",
+    confirm_retry: bool = False,
+) -> Tuple[bool, Optional[Dict[str, Any]], Optional[str]]:
+    """Explicit, atomic, auditable reconciliation for an approval in 'execution_unknown' state.
+
+    Valid outcomes:
+    - 'confirmed_succeeded' -> transitions to 'completed'
+    - 'confirmed_failed'    -> transitions to 'failed' (no automatic retry)
+    - 'allow_retry'         -> requires confirm_retry=True and non-empty note; returns to 'approved'
+    - 'undetermined'        -> remains 'execution_unknown' with audit note recorded
+    """
+    norm = (outcome or "").strip().lower()
+    valid = ("confirmed_succeeded", "confirmed_failed", "allow_retry", "undetermined")
+    if norm not in valid:
+        return False, None, f"outcome must be one of: {', '.join(valid)}"
+    if not reconciled_by or not reconciled_by.strip():
+        return False, None, "reconciled_by is required"
+    if norm == "allow_retry":
+        if not confirm_retry:
+            return (
+                False,
+                None,
+                "allow_retry requires explicit confirm_retry=True to prevent duplicate external side effects",
+            )
+        if not note or not note.strip():
+            return (
+                False,
+                None,
+                "allow_retry requires a non-empty reconciliation note explaining why retry is safe",
+            )
+
+    now = datetime.now(timezone.utc)
+    principal = reconciled_by.strip()
+    with db_module.SessionLocal() as db:
+        row = db.get(DeepAgentApproval, approval_id)
+        if row is None:
+            return False, None, f"Approval '{approval_id}' not found"
+        if row.status != "execution_unknown":
+            return (
+                False,
+                _row_to_dict(row),
+                f"Approval '{approval_id}' is '{row.status}'; only 'execution_unknown' can be reconciled",
+            )
+
+        new_status = row.status
+        update_fields: Dict[str, Any] = {
+            "reconciled_by": principal,
+            "reconciled_at": now,
+            "reconciliation_note": note or "",
+        }
+        if norm == "confirmed_succeeded":
+            new_status = "completed"
+            update_fields["executed_at"] = now
+        elif norm == "confirmed_failed":
+            new_status = "failed"
+        elif norm == "allow_retry":
+            new_status = "approved"
+        update_fields["status"] = new_status
+
+        meta = dict(row.recovery_metadata_json or {})
+        history = list(meta.get("reconciliations") or [])
+        entry: Dict[str, Any] = {
+            "outcome": norm,
+            "reconciled_by": principal,
+            "reconciled_at": now.isoformat(),
+            "note": note or "",
+        }
+        if norm == "allow_retry":
+            entry["retry_authorized"] = True
+            meta["retry_authorized_by"] = principal
+            meta["retry_authorized_at"] = now.isoformat()
+        history.append(entry)
+        meta["reconciliations"] = history
+        update_fields["recovery_metadata_json"] = meta
+
+        # Atomic conditional update prevents concurrent double-reconciliation
+        updated = (
+            db.query(DeepAgentApproval)
+            .filter(
+                DeepAgentApproval.approval_id == approval_id,
+                DeepAgentApproval.status == "execution_unknown",
+            )
+            .update(update_fields, synchronize_session=False)
+        )
+        db.commit()
+        if updated != 1:
+            return (
+                False,
+                None,
+                f"Approval '{approval_id}' was already reconciled concurrently",
+            )
+
+        db.expire_all()
+        refreshed = db.get(DeepAgentApproval, approval_id)
+        return True, _row_to_dict(refreshed) if refreshed else None, None
+
+
 def consume_and_execute_approval(
     approval_id: str,
     session: Any,
     tool_registry: Any,
+    worker_id: Optional[str] = None,
 ) -> Tuple[Optional[Dict[str, Any]], ToolResult]:
-    """Validate hash, expiry, single-use state, and permissions, then execute."""
+    """Validate hash, expiry, single-use state, and permissions, then execute atomically."""
     now = datetime.now(timezone.utc)
+    effective_worker = worker_id or f"appr-worker-{uuid.uuid4().hex[:8]}"
+
     with db_module.SessionLocal() as db:
         row = db.get(DeepAgentApproval, approval_id)
         if row is None:
@@ -211,6 +397,17 @@ def consume_and_execute_approval(
                 error=f"Approval '{approval_id}' failed arguments_hash integrity check",
             )
 
+        # Revalidate permissions BEFORE transitioning to executing
+        policy = getattr(session, "permission_policy", None)
+        if policy is not None and not policy.is_allowed(row.tool_name):
+            return _row_to_dict(row), ToolResult(
+                success=False,
+                error=(
+                    f"Permission denied: tool '{row.tool_name}' is not permitted "
+                    f"under profile '{policy.profile}'"
+                ),
+            )
+
         # Atomic transition approved -> executing to prevent duplicate execution
         updated = (
             db.query(DeepAgentApproval)
@@ -218,7 +415,16 @@ def consume_and_execute_approval(
                 DeepAgentApproval.approval_id == approval_id,
                 DeepAgentApproval.status == "approved",
             )
-            .update({"status": "executing"}, synchronize_session=False)
+            .update(
+                {
+                    "status": "executing",
+                    "execution_attempts": DeepAgentApproval.execution_attempts + 1,
+                    "execution_started_at": now,
+                    "execution_heartbeat_at": now,
+                    "worker_id": effective_worker,
+                },
+                synchronize_session=False,
+            )
         )
         db.commit()
         if updated != 1:
@@ -230,7 +436,7 @@ def consume_and_execute_approval(
         tool_name = row.tool_name
         arguments = dict(row.arguments_json or {})
 
-    # Revalidate permissions and execute outside the DB transaction
+    # Execute outside the DB transaction (permission revalidated again inside tool_registry.execute)
     result = tool_registry.execute(
         name=tool_name,
         session=session,
@@ -239,7 +445,7 @@ def consume_and_execute_approval(
 
     with db_module.SessionLocal() as db:
         row = db.get(DeepAgentApproval, approval_id)
-        if row is not None:
+        if row is not None and row.status == "executing":
             row.status = "completed"
             row.executed_at = datetime.now(timezone.utc)
             db.commit()

@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from app.agent.agent import AutonomousAgent
 from app.agent.deep_agent import DeepAgent
@@ -35,6 +35,7 @@ from app.api.schemas import (
     CyclesResponse,
     CycleResponse,
     DeepAgentApprovalDecisionRequest,
+    DeepAgentApprovalReconcileRequest,
     DeepAgentRunRequest,
     DeepAgentRunResponse,
     DiscoveriesResponse,
@@ -1740,6 +1741,57 @@ def decide_deep_agent_approval(
     if not ok:
         code = 404 if err and "not found" in err.lower() else 400
         raise HTTPException(status_code=code, detail=err or "Approval decision failed")
+    return {"ok": True, "approval": record}
+
+
+def _resolve_authenticated_principal(raw_request: Request) -> str:
+    """Derive operator identity from server-verified auth rather than client payload."""
+    import hashlib
+    import secrets as _secrets
+
+    client_key = raw_request.headers.get("X-API-Key", "")
+    if settings.API_KEY:
+        if not client_key or not _secrets.compare_digest(client_key, settings.API_KEY):
+            raise HTTPException(status_code=401, detail="Valid X-API-Key required")
+        digest = hashlib.sha256(client_key.encode("utf-8")).hexdigest()[:10]
+        return f"api_key:{digest}"
+    if settings.ENVIRONMENT.lower() == "production":
+        raise HTTPException(status_code=401, detail="Authentication required in production")
+    return "local_operator"
+
+
+@router.post("/deep-agent/approvals/recover")
+def recover_deep_agent_approvals(
+    raw_request: Request,
+    stale_seconds: int = 300,
+    run_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    from app.agent.deep_approvals import recover_interrupted_approvals
+
+    _resolve_authenticated_principal(raw_request)
+    count = recover_interrupted_approvals(stale_seconds=stale_seconds, run_id=run_id)
+    return {"ok": True, "recovered_to_execution_unknown": count}
+
+
+@router.post("/deep-agent/approvals/{approval_id}/reconcile")
+def reconcile_deep_agent_approval(
+    approval_id: str,
+    request: DeepAgentApprovalReconcileRequest,
+    raw_request: Request,
+) -> Dict[str, Any]:
+    from app.agent.deep_approvals import reconcile_approval
+
+    principal = _resolve_authenticated_principal(raw_request)
+    ok, record, err = reconcile_approval(
+        approval_id=approval_id,
+        outcome=request.outcome,
+        reconciled_by=principal,
+        note=request.note,
+        confirm_retry=request.confirm_retry,
+    )
+    if not ok:
+        code = 404 if err and "not found" in err.lower() else 400
+        raise HTTPException(status_code=code, detail=err or "Reconciliation failed")
     return {"ok": True, "approval": record}
 
 

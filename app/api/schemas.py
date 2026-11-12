@@ -132,6 +132,18 @@ class DeepAgentApprovalDecisionRequest(BaseModel):
     note: str = Field("", description="Optional approval/rejection note")
 
 
+class DeepAgentApprovalReconcileRequest(BaseModel):
+    outcome: str = Field(
+        ...,
+        description="'confirmed_succeeded', 'confirmed_failed', 'allow_retry', or 'undetermined'",
+    )
+    note: str = Field("", description="Audit note explaining reconciliation (required for allow_retry)")
+    confirm_retry: bool = Field(
+        False,
+        description="Explicit confirmation required for allow_retry to guard against duplicate side effects",
+    )
+
+
 # ---- Frameworks (Tech Frameworks Directory) --------------------------
 
 class FrameworkItem(BaseModel):

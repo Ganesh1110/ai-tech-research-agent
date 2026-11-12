@@ -234,9 +234,24 @@ def migrate_database():
 
         GlobalProblem,
 
+        DeepAgentRun,
+
+        DeepAgentTodo,
+
+        DeepAgentApproval,
+
+        DeepAgentUsageEvent,
+
+        DeepProjectMemory,
+
+        DeepAgentEvaluation,
+
+        DeepAgentBenchmarkRun,
+
     )
 
     Base.metadata.create_all(bind=engine)
+    apply_schema_migrations(engine)
 
     _ensure_founder_database_invariants()
 
@@ -321,6 +336,92 @@ def migrate_database():
                 )
 
         connection.commit()
+
+
+def apply_schema_migrations(target_engine=None) -> list[str]:
+    """Idempotent, transactional, versioned schema migrations for existing databases."""
+    eng = target_engine or engine
+    applied: list[str] = []
+
+    with eng.begin() as connection:
+        connection.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS schema_migrations ("
+                "version VARCHAR(64) PRIMARY KEY, "
+                "description VARCHAR(255) NOT NULL, "
+                "applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+            )
+        )
+
+        migrations = [
+            (
+                "v1_deep_agent_todo_scheduler_columns",
+                "Add DAG dependency and lease/retry columns to deep_agent_todos",
+                (
+                    ("deep_agent_todos", "dependencies_json", "JSON DEFAULT '[]'"),
+                    ("deep_agent_todos", "claimed_by", "VARCHAR(64)"),
+                    ("deep_agent_todos", "lease_expires_at", "TIMESTAMP"),
+                    ("deep_agent_todos", "attempt_count", "INTEGER DEFAULT 0"),
+                    ("deep_agent_todos", "max_attempts", "INTEGER DEFAULT 2"),
+                ),
+            ),
+            (
+                "v2_deep_agent_todo_fencing_token",
+                "Add fencing_token column to deep_agent_todos for lease fencing",
+                (
+                    ("deep_agent_todos", "fencing_token", "INTEGER DEFAULT 0"),
+                ),
+            ),
+            (
+                "v3_deep_agent_approval_crash_recovery",
+                "Add crash recovery and reconciliation columns to deep_agent_approvals",
+                (
+                    ("deep_agent_approvals", "execution_attempts", "INTEGER DEFAULT 0"),
+                    ("deep_agent_approvals", "execution_started_at", "TIMESTAMP"),
+                    ("deep_agent_approvals", "worker_id", "VARCHAR(64)"),
+                    ("deep_agent_approvals", "recovery_metadata_json", "JSON"),
+                    ("deep_agent_approvals", "reconciled_by", "VARCHAR(128)"),
+                    ("deep_agent_approvals", "reconciled_at", "TIMESTAMP"),
+                    ("deep_agent_approvals", "reconciliation_note", "TEXT"),
+                ),
+            ),
+            (
+                "v4_deep_agent_approval_heartbeat",
+                "Add execution_heartbeat_at to deep_agent_approvals for liveness checks",
+                (
+                    ("deep_agent_approvals", "execution_heartbeat_at", "TIMESTAMP"),
+                ),
+            ),
+        ]
+
+        for version, description, columns in migrations:
+            already = connection.execute(
+                text("SELECT 1 FROM schema_migrations WHERE version = :v"),
+                {"v": version},
+            ).fetchone()
+
+            for table_name, column_name, column_type in columns:
+                if inspect(connection).has_table(table_name) and not _column_exists(
+                    connection, table_name, column_name
+                ):
+                    connection.execute(
+                        text(
+                            f"ALTER TABLE {table_name} "
+                            f"ADD COLUMN {column_name} {column_type}"
+                        )
+                    )
+
+            if already is None:
+                connection.execute(
+                    text(
+                        "INSERT INTO schema_migrations (version, description) "
+                        "VALUES (:v, :d)"
+                    ),
+                    {"v": version, "d": description},
+                )
+                applied.append(version)
+
+    return applied
 
 
 def create_tables():

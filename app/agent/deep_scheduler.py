@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, List, Optional, Set
 import app.database.db as db_module
 from app.agent.agent import AutonomousAgent
 from app.agent.deadline import remaining_seconds
+from app.agent.deep_permissions import intersect_policies
 from app.agent.deep_state import (
     DeepAgentSession,
     SubAgentRecord,
@@ -51,16 +52,41 @@ class SchedulerResult:
         }
 
 
-def claim_todo_db(
+def reclaim_expired_leases(run_id: str) -> int:
+    """Reset in_progress todos whose lease_expires_at has passed back to pending."""
+    now = datetime.now(timezone.utc)
+    try:
+        with db_module.SessionLocal() as db:
+            reclaimed = (
+                db.query(DeepAgentTodo)
+                .filter(
+                    DeepAgentTodo.run_id == run_id,
+                    DeepAgentTodo.status == TodoStatus.IN_PROGRESS.value,
+                    DeepAgentTodo.lease_expires_at.isnot(None),
+                    DeepAgentTodo.lease_expires_at <= now,
+                )
+                .update(
+                    {
+                        "status": TodoStatus.PENDING.value,
+                        "claimed_by": None,
+                        "lease_expires_at": None,
+                    },
+                    synchronize_session=False,
+                )
+            )
+            db.commit()
+            return int(reclaimed or 0)
+    except Exception:
+        return 0
+
+
+def claim_todo_fenced(
     run_id: str,
     todo_id: str,
     worker_id: str,
     lease_seconds: int = 120,
-) -> Optional[bool]:
-    """Atomically claim a pending DeepAgentTodo row in DB.
-
-    Returns True if claimed, False if already claimed/not pending, or None if row is not persisted.
-    """
+) -> tuple[Optional[bool], int]:
+    """Atomically claim a pending todo and return (claimed_status, fencing_token)."""
     now = datetime.now(timezone.utc)
     lease_until = now + timedelta(seconds=max(1, int(lease_seconds)))
     try:
@@ -74,7 +100,7 @@ def claim_todo_db(
                 .first()
             )
             if exists is None:
-                return None
+                return None, 0
 
             updated = (
                 db.query(DeepAgentTodo)
@@ -89,6 +115,67 @@ def claim_todo_db(
                         "claimed_by": worker_id,
                         "lease_expires_at": lease_until,
                         "attempt_count": DeepAgentTodo.attempt_count + 1,
+                        "fencing_token": DeepAgentTodo.fencing_token + 1,
+                    },
+                    synchronize_session=False,
+                )
+            )
+            db.commit()
+            if updated != 1:
+                return False, 0
+
+            row = (
+                db.query(DeepAgentTodo.fencing_token)
+                .filter(
+                    DeepAgentTodo.run_id == run_id,
+                    DeepAgentTodo.todo_id == todo_id,
+                    DeepAgentTodo.claimed_by == worker_id,
+                )
+                .first()
+            )
+            token = int(row[0]) if row else 1
+            return True, token
+    except Exception:
+        return None, 0
+
+
+def claim_todo_db(
+    run_id: str,
+    todo_id: str,
+    worker_id: str,
+    lease_seconds: int = 120,
+) -> Optional[bool]:
+    """Atomically claim a pending DeepAgentTodo row in DB."""
+    claimed, _ = claim_todo_fenced(run_id, todo_id, worker_id, lease_seconds)
+    return claimed
+
+
+def update_todo_fenced(
+    run_id: str,
+    todo_id: str,
+    worker_id: str,
+    fencing_token: int,
+    status: TodoStatus,
+    notes: str = "",
+) -> bool:
+    """Update todo status only if worker_id and fencing_token still match the active lease."""
+    try:
+        with db_module.SessionLocal() as db:
+            updated = (
+                db.query(DeepAgentTodo)
+                .filter(
+                    DeepAgentTodo.run_id == run_id,
+                    DeepAgentTodo.todo_id == todo_id,
+                    DeepAgentTodo.claimed_by == worker_id,
+                    DeepAgentTodo.fencing_token == fencing_token,
+                )
+                .update(
+                    {
+                        "status": status.value,
+                        "notes": notes,
+                        "claimed_by": None,
+                        "lease_expires_at": None,
+                        "updated_at": datetime.now().isoformat(),
                     },
                     synchronize_session=False,
                 )
@@ -96,7 +183,7 @@ def claim_todo_db(
             db.commit()
             return updated == 1
     except Exception:
-        return None
+        return False
 
 
 def _update_todo_db_status(
@@ -150,11 +237,12 @@ class ParallelTaskScheduler:
         self._cancelled = True
 
     def _claim_next_ready(self) -> Optional[TodoItem]:
+        reclaim_expired_leases(self.session.run_id)
         with self.session.lock:
             ready = get_ready_todos(self.session)
             for candidate in ready:
                 worker_id = f"sched-{uuid.uuid4().hex[:8]}"
-                db_claim = claim_todo_db(
+                db_claim, db_token = claim_todo_fenced(
                     run_id=self.session.run_id,
                     todo_id=candidate.id,
                     worker_id=worker_id,
@@ -164,6 +252,9 @@ class ParallelTaskScheduler:
                     continue
                 candidate.status = TodoStatus.IN_PROGRESS
                 candidate.assigned_agent_id = worker_id
+                candidate.fencing_token = (
+                    db_token if db_claim is True else (candidate.fencing_token + 1)
+                )
                 candidate.updated_at = datetime.now().isoformat()
                 self._attempts[candidate.id] = self._attempts.get(candidate.id, 0) + 1
                 return candidate
@@ -199,6 +290,7 @@ class ParallelTaskScheduler:
     def _default_task_runner(self, todo: TodoItem, worker_id: str) -> str:
         """Execute a TodoItem using an AutonomousAgent and store findings in SharedMemory."""
         t0 = time.monotonic()
+        effective_policy = intersect_policies(self.session.permission_policy)
         worker = (
             self.agent_factory()
             if self.agent_factory is not None
@@ -207,8 +299,11 @@ class ParallelTaskScheduler:
                 base_url=self.session.base_url,
                 enable_web_search=self.session.enable_web_search,
                 search_engines=self.session.search_engines,
+                permission_policy=effective_policy,
             )
         )
+        if getattr(worker, "permission_policy", None) is None:
+            worker.permission_policy = effective_policy
 
         with self.session.lock:
             sub_rec = SubAgentRecord(
@@ -275,7 +370,7 @@ class ParallelTaskScheduler:
         t_start = time.monotonic()
         result = SchedulerResult()
         runner = task_runner or self._default_task_runner
-        in_flight: Dict[Future, tuple[TodoItem, int]] = {}
+        in_flight: Dict[Future, tuple[TodoItem, int, str, int]] = {}
 
         with ThreadPoolExecutor(max_workers=self.max_concurrency) as pool:
             while not self._cancelled:
@@ -301,6 +396,7 @@ class ParallelTaskScheduler:
                         break
 
                     worker_id = todo.assigned_agent_id or f"sched-{todo.id}"
+                    fence_token = todo.fencing_token
                     reserved = self.reserved_tokens_per_task if self.session.usage_tracker is not None else 0
 
                     def _exec(t: TodoItem = todo, w_id: str = worker_id, res_tok: int = reserved) -> str:
@@ -313,7 +409,7 @@ class ParallelTaskScheduler:
                                 )
 
                     fut = pool.submit(_exec)
-                    in_flight[fut] = (todo, reserved)
+                    in_flight[fut] = (todo, reserved, worker_id, fence_token)
 
                 if not in_flight:
                     break
@@ -331,36 +427,67 @@ class ParallelTaskScheduler:
                     break
 
                 for fut in done:
-                    todo, _ = in_flight.pop(fut)
+                    todo, _, worker_id, fence_token = in_flight.pop(fut)
                     result.executed_count += 1
                     try:
                         note = fut.result()
+                        stale_rejected = False
                         with self.session.lock:
-                            todo.status = TodoStatus.COMPLETED
-                            todo.notes = str(note or "Completed")[:500]
-                            todo.updated_at = datetime.now().isoformat()
-                        _update_todo_db_status(
-                            self.session.run_id, todo.id, TodoStatus.COMPLETED, todo.notes
-                        )
-                        result.completed_ids.append(todo.id)
+                            if (
+                                todo.assigned_agent_id != worker_id
+                                or todo.fencing_token != fence_token
+                            ):
+                                stale_rejected = True
+                            else:
+                                todo.status = TodoStatus.COMPLETED
+                                todo.notes = str(note or "Completed")[:500]
+                                todo.updated_at = datetime.now().isoformat()
+                        if not stale_rejected:
+                            update_todo_fenced(
+                                self.session.run_id,
+                                todo.id,
+                                worker_id,
+                                fence_token,
+                                TodoStatus.COMPLETED,
+                                todo.notes,
+                            )
+                            result.completed_ids.append(todo.id)
                     except Exception as exc:
                         attempts = self._attempts.get(todo.id, 1)
                         if attempts < self.max_attempts and not self._cancelled:
                             with self.session.lock:
-                                todo.status = TodoStatus.PENDING
-                                todo.notes = f"Retry scheduled after error: {exc}"[:500]
-                                todo.updated_at = datetime.now().isoformat()
-                            _update_todo_db_status(
-                                self.session.run_id, todo.id, TodoStatus.PENDING, todo.notes
+                                if (
+                                    todo.assigned_agent_id == worker_id
+                                    and todo.fencing_token == fence_token
+                                ):
+                                    todo.status = TodoStatus.PENDING
+                                    todo.notes = f"Retry scheduled after error: {exc}"[:500]
+                                    todo.updated_at = datetime.now().isoformat()
+                            update_todo_fenced(
+                                self.session.run_id,
+                                todo.id,
+                                worker_id,
+                                fence_token,
+                                TodoStatus.PENDING,
+                                todo.notes,
                             )
                             result.retried_ids.append(todo.id)
                         else:
                             with self.session.lock:
-                                todo.status = TodoStatus.BLOCKED
-                                todo.notes = f"Failed after {attempts} attempt(s): {exc}"[:500]
-                                todo.updated_at = datetime.now().isoformat()
-                            _update_todo_db_status(
-                                self.session.run_id, todo.id, TodoStatus.BLOCKED, todo.notes
+                                if (
+                                    todo.assigned_agent_id == worker_id
+                                    and todo.fencing_token == fence_token
+                                ):
+                                    todo.status = TodoStatus.BLOCKED
+                                    todo.notes = f"Failed after {attempts} attempt(s): {exc}"[:500]
+                                    todo.updated_at = datetime.now().isoformat()
+                            update_todo_fenced(
+                                self.session.run_id,
+                                todo.id,
+                                worker_id,
+                                fence_token,
+                                TodoStatus.BLOCKED,
+                                todo.notes,
                             )
                             result.failed_ids.append(todo.id)
                             self._propagate_failure(todo.id, result)

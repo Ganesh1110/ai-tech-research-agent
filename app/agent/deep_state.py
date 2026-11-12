@@ -34,6 +34,7 @@ class TodoItem(BaseModel):
     status: TodoStatus = TodoStatus.PENDING
     priority: int = 1
     assigned_agent_id: Optional[str] = None
+    fencing_token: int = 0
     dependencies: List[str] = Field(default_factory=list)
     notes: str = ""
     updated_at: str = Field(default_factory=lambda: datetime.now().isoformat())
@@ -63,6 +64,8 @@ class SubAgentRecord(BaseModel):
     role: str
     specialist_type: str = "general"
     instructions: str = ""
+    permission_profile: Optional[str] = None
+    denied_tools: List[str] = Field(default_factory=list)
     status: SubAgentStatus = SubAgentStatus.IDLE
     task_id: Optional[str] = None
     objective: Optional[str] = None

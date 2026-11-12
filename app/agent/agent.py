@@ -75,6 +75,7 @@ class AutonomousAgent:
         metrics_collector: Optional[MetricsCollector] = None,
         enable_web_search: bool = True,
         search_engines: Optional[List[str]] = None,
+        permission_policy: Optional[Any] = None,
     ):
         self.model = model or settings.OLLAMA_MODEL
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
@@ -93,6 +94,7 @@ class AutonomousAgent:
         self.metrics = metrics_collector or MetricsCollector()
         self.enable_web_search = enable_web_search
         self.search_engines = search_engines or ["google", "bing"]
+        self.permission_policy = permission_policy
 
     def _call_llm(
         self,
@@ -256,6 +258,31 @@ class AutonomousAgent:
         for tool_call in tool_calls:
 
             tool_start = time.time()
+
+            if (
+                self.permission_policy is not None
+                and not self.permission_policy.is_allowed(tool_call.tool)
+            ):
+                latency = time.time() - tool_start
+                err_msg = (
+                    f"Permission denied: tool '{tool_call.tool}' is not permitted "
+                    f"under profile '{self.permission_policy.profile}'"
+                )
+                self.metrics.record_tool_call(
+                    tool=tool_call.tool,
+                    success=False,
+                    latency_seconds=latency,
+                    arguments=tool_call.arguments,
+                    error=err_msg,
+                )
+                results.append(
+                    ToolResult(
+                        tool=tool_call.tool,
+                        success=False,
+                        error=err_msg,
+                    )
+                )
+                continue
 
             tool = self.tool_registry.get_tool(tool_call.tool)
 

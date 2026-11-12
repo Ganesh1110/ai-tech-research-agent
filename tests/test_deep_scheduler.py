@@ -114,3 +114,66 @@ class TestParallelTaskScheduler(unittest.TestCase):
         rejections = [r for r in results if r is not None]
         self.assertEqual(len(successes), 2)
         self.assertEqual(len(rejections), 3)
+
+    def test_lease_reclamation_and_fencing_token_rejects_stale_worker(self):
+        from datetime import datetime, timedelta, timezone
+        import app.database.db as db_module
+        from app.agent.deep_scheduler import (
+            claim_todo_fenced,
+            reclaim_expired_leases,
+            update_todo_fenced,
+        )
+        from app.database.models import DeepAgentTodo
+
+        create_tables()
+        run_id = "deep-fence-test-1"
+        persist_deep_agent_result(
+            DeepAgentResult(
+                run_id=run_id,
+                objective="Fencing test",
+                status=AgentStatus.EXECUTING,
+                todos=[TodoItem(id="t1", title="Fenced task", status=TodoStatus.PENDING)],
+            )
+        )
+
+        # 1. Worker A claims task and gets fencing_token=1
+        claimed_a, tok_a = claim_todo_fenced(run_id, "t1", "worker-A", lease_seconds=60)
+        self.assertTrue(claimed_a)
+        self.assertEqual(tok_a, 1)
+
+        # 2. Simulate lease expiration for Worker A
+        with db_module.SessionLocal() as db:
+            db.query(DeepAgentTodo).filter(
+                DeepAgentTodo.run_id == run_id,
+                DeepAgentTodo.todo_id == "t1",
+            ).update({"lease_expires_at": datetime.now(timezone.utc) - timedelta(seconds=5)})
+            db.commit()
+
+        reclaimed = reclaim_expired_leases(run_id)
+        self.assertEqual(reclaimed, 1)
+
+        # 3. Worker B reclaims task and gets strictly higher fencing_token=2
+        claimed_b, tok_b = claim_todo_fenced(run_id, "t1", "worker-B", lease_seconds=60)
+        self.assertTrue(claimed_b)
+        self.assertEqual(tok_b, 2)
+
+        # 4. Stale Worker A tries to write completion with old token=1 -> MUST BE REJECTED
+        stale_ok = update_todo_fenced(
+            run_id, "t1", "worker-A", tok_a, TodoStatus.COMPLETED, "stale-A"
+        )
+        self.assertFalse(stale_ok)
+
+        # 5. Active Worker B writes completion with token=2 -> SUCCEEDS
+        fresh_ok = update_todo_fenced(
+            run_id, "t1", "worker-B", tok_b, TodoStatus.COMPLETED, "fresh-B"
+        )
+        self.assertTrue(fresh_ok)
+
+        with db_module.SessionLocal() as db:
+            row = (
+                db.query(DeepAgentTodo)
+                .filter(DeepAgentTodo.run_id == run_id, DeepAgentTodo.todo_id == "t1")
+                .first()
+            )
+            self.assertEqual(row.status, TodoStatus.COMPLETED.value)
+            self.assertEqual(row.notes, "fresh-B")

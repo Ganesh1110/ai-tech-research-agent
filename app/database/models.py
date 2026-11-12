@@ -1333,6 +1333,8 @@ class DeepAgentTodo(Base):
 
     max_attempts: Mapped[int] = mapped_column(Integer, default=2)
 
+    fencing_token: Mapped[int] = mapped_column(Integer, default=0)
+
     notes: Mapped[str] = mapped_column(Text, default="")
 
     updated_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -1392,6 +1394,31 @@ class DeepAgentApproval(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+
+    execution_attempts: Mapped[int] = mapped_column(Integer, default=0)
+
+    execution_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    execution_heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    worker_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    recovery_metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+    reconciled_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    reconciled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    reconciliation_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class DeepAgentUsageEvent(Base):

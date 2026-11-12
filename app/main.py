@@ -489,6 +489,45 @@ def main():
     )
 
     parser.add_argument(
+        "--benchmark",
+        action="store_true",
+        help="Run the Deep Agent benchmark and regression suite"
+    )
+    parser.add_argument(
+        "--benchmark-split",
+        choices=["core", "holdout"],
+        default="core",
+        help="Benchmark dataset split to run (core or holdout)"
+    )
+    parser.add_argument(
+        "--benchmark-model",
+        type=str,
+        default=None,
+        help="Model override for benchmark run"
+    )
+    parser.add_argument(
+        "--benchmark-provider",
+        choices=["local", "hosted", "custom"],
+        default=None,
+        help="LLM provider override for benchmark run"
+    )
+    parser.add_argument(
+        "--benchmark-baseline",
+        action="store_true",
+        help="Mark this benchmark run as the reference baseline (core split only; requires --benchmark-confirm-baseline)"
+    )
+    parser.add_argument(
+        "--benchmark-confirm-baseline",
+        action="store_true",
+        help="Explicit authorization required to create a baseline"
+    )
+    parser.add_argument(
+        "--benchmark-force-baseline",
+        action="store_true",
+        help="Allow overwriting an existing baseline"
+    )
+
+    parser.add_argument(
         "--specialists",
         type=str,
         default="",
@@ -950,6 +989,27 @@ def main():
         results = evaluator.run_suite(cases)
 
         print(evaluator.report(results))
+
+    elif args.benchmark:
+
+        from app.agent.deep_benchmarks import ReportGenerator, run_benchmark_with_guards
+
+        try:
+            summary = run_benchmark_with_guards(
+                split=args.benchmark_split,
+                model=args.benchmark_model,
+                provider=args.benchmark_provider,
+                mark_as_baseline=args.benchmark_baseline,
+                confirm_baseline=args.benchmark_confirm_baseline,
+                force_overwrite_baseline=args.benchmark_force_baseline,
+            )
+        except (ValueError, RuntimeError) as exc:
+            logger.error("Benchmark aborted: %s", exc)
+            raise SystemExit(1)
+
+        print(ReportGenerator.to_markdown(summary))
+        if summary.regression and summary.regression.regressed:
+            raise SystemExit(2)
 
     elif args.deep_agent:
 

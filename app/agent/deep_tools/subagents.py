@@ -11,6 +11,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from app.agent.agent import AutonomousAgent
 from app.agent.deadline import remaining_seconds
+from app.agent.deep_permissions import PERMISSION_PROFILES, intersect_policies
 from app.agent.deep_state import (
     DeepAgentSession,
     SubAgentRecord,
@@ -56,10 +57,18 @@ class SubAgentTools:
         role: str,
         specialist_type: str = "general",
         instructions: str = "",
+        permission_profile: Optional[str] = None,
+        denied_tools: Optional[List[str]] = None,
     ) -> ToolResult:
         """Create a specialist sub-agent registered in the current DeepAgentSession."""
         if not role or not role.strip():
             return ToolResult(success=False, error="role is required")
+
+        if permission_profile is not None and permission_profile not in PERMISSION_PROFILES:
+            return ToolResult(
+                success=False,
+                error=f"Unknown permission_profile '{permission_profile}'",
+            )
 
         try:
             st = SpecialistType(specialist_type.lower())
@@ -79,6 +88,8 @@ class SubAgentTools:
                 role=role.strip(),
                 specialist_type=st.value,
                 instructions=instructions.strip(),
+                permission_profile=permission_profile,
+                denied_tools=list(denied_tools or []),
                 status=SubAgentStatus.IDLE,
             )
             session.sub_agents[agent_id] = record
@@ -121,6 +132,11 @@ class SubAgentTools:
 
             t0 = _time.monotonic()
             try:
+                effective_policy = intersect_policies(
+                    session.permission_policy,
+                    subagent_profile=record.permission_profile,
+                    task_denied_tools=set(record.denied_tools or []),
+                )
                 worker = (
                     agent_factory()
                     if agent_factory is not None
@@ -129,8 +145,11 @@ class SubAgentTools:
                         base_url=session.base_url,
                         enable_web_search=session.enable_web_search,
                         search_engines=session.search_engines,
+                        permission_policy=effective_policy,
                     )
                 )
+                if getattr(worker, "permission_policy", None) is None:
+                    worker.permission_policy = effective_policy
                 prompt_parts = [
                     f"ROLE: {record.role} (specialist: {record.specialist_type})",
                     f"OBJECTIVE: {objective.strip()}",
