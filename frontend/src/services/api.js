@@ -224,6 +224,27 @@ export async function runOrchestrate({ objective, specialists, parallel, enableW
   })
 }
 
+export async function runDeepAgent({ objective, maxSteps, enableWebSearch = true, searchEngine = "all", provider, model, baseUrl }) {
+  return apiFetch("/deep-agent/run", {
+    timeoutMs: 180000,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      objective,
+      max_steps: maxSteps,
+      enable_web_search: enableWebSearch,
+      search_engine: searchEngine,
+      provider,
+      model,
+      base_url: baseUrl,
+    }),
+  })
+}
+
+export async function fetchDeepAgentRun(runId) {
+  return apiFetch(`/deep-agent/runs/${encodeURIComponent(runId)}`)
+}
+
 export async function searchWeb({ query, engine = "all", limit = 6 }) {
   return apiFetch(`/search/web?query=${encodeURIComponent(query)}&engine=${engine}&limit=${limit}`)
 }

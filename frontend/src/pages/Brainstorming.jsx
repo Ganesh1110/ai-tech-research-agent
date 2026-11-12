@@ -10,7 +10,7 @@ import {
   BrainIcon,
   XIcon,
 } from "../components/common/Icons"
-import { runAgent, runOrchestrate, fetchConfig, fetchWebSourceContent } from "../services/api"
+import { runAgent, runOrchestrate, runDeepAgent, fetchConfig, fetchWebSourceContent } from "../services/api"
 import { FormattedMessage } from "../components/common/FormattedMessage"
 import { getSectionKicker } from "../components/layout/navigation"
 import {
@@ -213,8 +213,28 @@ export function Brainstorming({
 
       let modelUsed = null
       let providerUsed = runtimeProvider
+      let deepAgentMeta = null
 
-      if (mode === "orchestrate" || searchMode === "deep") {
+      if (mode === "deep_agent") {
+        const data = await runDeepAgent({
+          objective: text.trim(),
+          enableWebSearch: webSearchEnabled,
+          searchEngine,
+          provider: runtimeProvider,
+        })
+        responseText = data.final_answer || "Deep Agent execution complete."
+        sourceItems = data.sources || []
+        sourcesCount = sourceItems.length
+        deepAgentMeta = {
+          runId: data.run_id,
+          status: data.status,
+          totalSteps: data.total_steps,
+          plan: data.plan,
+          todos: data.todos || [],
+          subAgents: data.sub_agents || [],
+          workspaceArtifacts: data.workspace_artifacts || [],
+        }
+      } else if (mode === "orchestrate" || searchMode === "deep") {
         const data = await runOrchestrate({
           objective: text.trim(),
           specialists: "ai_llm,agentic_ai,developer_tools",
@@ -262,6 +282,7 @@ export function Brainstorming({
         searchEngine: webSearchEnabled ? searchEngine : "disabled",
         modelUsed,
         providerUsed,
+        deepAgentMeta,
       }
 
       setMessages((prev) => [...prev, agentMsg])
@@ -477,6 +498,14 @@ export function Brainstorming({
               >
                 Multi-Specialist
               </button>
+              <button
+                type="button"
+                aria-pressed={mode === "deep_agent"}
+                onClick={() => setMode("deep_agent")}
+                className={`brain-mode-btn ${mode === "deep_agent" ? "is-active" : ""}`.trim()}
+              >
+                Deep Agent
+              </button>
             </div>
 
             <Button variant="secondary" size="sm" onClick={handleClear}>
@@ -680,6 +709,46 @@ export function Brainstorming({
                             })
                           }
                         />
+
+                        {!isUser && m.deepAgentMeta && (
+                          <div className="brain-deep-meta" style={{ marginTop: "0.75rem", padding: "0.75rem", borderRadius: "8px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", fontSize: "0.82rem" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.4rem", opacity: 0.85 }}>
+                              <strong>Deep Agent Run: {m.deepAgentMeta.runId}</strong>
+                              <span>{m.deepAgentMeta.totalSteps} steps · {m.deepAgentMeta.status}</span>
+                            </div>
+                            {m.deepAgentMeta.plan?.strategy && (
+                              <div style={{ marginBottom: "0.4rem", opacity: 0.85 }}>
+                                <strong>Plan (rev {m.deepAgentMeta.plan.revision || 1}):</strong> {m.deepAgentMeta.plan.strategy}
+                              </div>
+                            )}
+                            {m.deepAgentMeta.todos?.length > 0 && (
+                              <div style={{ marginBottom: "0.4rem" }}>
+                                <strong>Todos ({m.deepAgentMeta.todos.length}):</strong>
+                                <ul style={{ margin: "0.25rem 0 0 1.1rem", padding: 0 }}>
+                                  {m.deepAgentMeta.todos.map((t) => (
+                                    <li key={t.id}>
+                                      <code>[{t.status}]</code> {t.title}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                            {m.deepAgentMeta.subAgents?.length > 0 && (
+                              <div style={{ marginBottom: "0.4rem" }}>
+                                <strong>Sub-agents ({m.deepAgentMeta.subAgents.length}):</strong>{" "}
+                                {m.deepAgentMeta.subAgents.map((sa) => `${sa.role} (${sa.specialist_type}: ${sa.status})`).join(" · ")}
+                              </div>
+                            )}
+                            {m.deepAgentMeta.workspaceArtifacts?.length > 0 && (
+                              <div>
+                                <strong>Workspace Artifacts:</strong>{" "}
+                                {m.deepAgentMeta.workspaceArtifacts.map((p) => (
+                                  <code key={p} style={{ marginRight: "0.4rem" }}>{p}</code>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                         {!isUser && !m.isError && (
                           <div className="brain-assess-row">
