@@ -1498,6 +1498,92 @@ class DeepProjectMemory(Base):
     )
 
 
+class DeepAgentEvaluation(Base):
+
+    """Persisted independent evaluation record for a Deep Agent run."""
+
+    __tablename__ = "deep_agent_evaluations"
+
+    __table_args__ = (
+        Index("idx_deep_agent_eval_run_id", "run_id"),
+    )
+
+    evaluation_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    objective: Mapped[str] = mapped_column(Text, nullable=False)
+
+    decision: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    passed: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    overall_score: Mapped[float] = mapped_column(Float, default=0.0)
+
+    scores_json: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    criteria_json: Mapped[list] = mapped_column(JSON, default=list)
+
+    issues_json: Mapped[list] = mapped_column(JSON, default=list)
+
+    feedback: Mapped[str] = mapped_column(Text, default="")
+
+    revision_round: Mapped[int] = mapped_column(Integer, default=0)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+
+class DeepAgentBenchmarkRun(Base):
+
+    """Persisted benchmark and regression suite run for Deep Agent."""
+
+    __tablename__ = "deep_agent_benchmark_runs"
+
+    __table_args__ = (
+        Index("idx_deep_bench_version_baseline", "dataset_version", "is_baseline"),
+    )
+
+    benchmark_run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    dataset_version: Mapped[str] = mapped_column(String(32), default="1.0.0")
+
+    model: Mapped[str] = mapped_column(String(128), default="")
+
+    provider: Mapped[str] = mapped_column(String(32), default="hosted")
+
+    prompt_version: Mapped[str] = mapped_column(String(64), default="system_prompt.txt")
+
+    is_baseline: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    total_cases: Mapped[int] = mapped_column(Integer, default=0)
+
+    passed_cases: Mapped[int] = mapped_column(Integer, default=0)
+
+    success_rate: Mapped[float] = mapped_column(Float, default=0.0)
+
+    avg_eval_score: Mapped[float] = mapped_column(Float, default=0.0)
+
+    avg_latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
+
+    p95_latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
+
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+
+    total_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+
+    results_json: Mapped[list] = mapped_column(JSON, default=list)
+
+    regression_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+
 __all__ = [
 
     "TechFramework",
@@ -1555,5 +1641,9 @@ __all__ = [
     "DeepAgentUsageEvent",
 
     "DeepProjectMemory",
+
+    "DeepAgentEvaluation",
+
+    "DeepAgentBenchmarkRun",
 
 ]

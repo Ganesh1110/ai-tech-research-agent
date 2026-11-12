@@ -21,6 +21,7 @@ from app.agent.deep_approvals import (
     consume_and_execute_approval,
     create_approval_request,
 )
+from app.agent.deep_evaluator import EvaluationDecision, IndependentEvaluator
 from app.agent.deep_memory import MemoryManager
 from app.agent.deep_permissions import PermissionPolicy
 from app.agent.deep_scheduler import ParallelTaskScheduler
@@ -123,6 +124,7 @@ class DeepAgent:
         max_tokens: Optional[int] = None,
         max_cost_usd: Optional[float] = None,
         memory_manager: Optional[MemoryManager] = None,
+        evaluator: Optional[IndependentEvaluator] = None,
     ):
         self.model = model or settings.OLLAMA_MODEL
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
@@ -138,6 +140,7 @@ class DeepAgent:
         self.max_tokens = max_tokens
         self.max_cost_usd = max_cost_usd
         self.memory_manager = memory_manager or MemoryManager()
+        self.evaluator = evaluator or IndependentEvaluator()
         self._last_response_data: Optional[Dict[str, Any]] = None
         self.metrics = metrics_collector or MetricsCollector()
         self.client = OllamaClient(
@@ -297,6 +300,8 @@ class DeepAgent:
         )
         verification_retries = 0
         max_verification_retries = 2
+        eval_revisions = 0
+        last_eval_report = None
         self_correction = SelfCorrectionEngine()
         scheduler_runs: List[Dict[str, Any]] = []
 
@@ -545,15 +550,51 @@ class DeepAgent:
                     )
                     effective_step_status = AgentStatus.REPLANNING
                 else:
+                    if is_final and candidate_answer:
+                        current_sources = [
+                            {
+                                "title": f.title,
+                                "url": f.source_url,
+                                "snippet": f.summary,
+                                "relevance_score": f.relevance_score,
+                                "specialist": f.specialist_type.value,
+                            }
+                            for f in session.shared_memory.all_findings()
+                        ]
+                        last_eval_report = self.evaluator.evaluate(
+                            run_id=session.run_id,
+                            objective=objective,
+                            final_answer=candidate_answer,
+                            todos=session.plan.todos if session.plan else [],
+                            sources=current_sources,
+                            workspace_artifacts=list(session.artifacts_written),
+                            workspace_root=session.workspace_root,
+                            revision_round=eval_revisions,
+                        )
+                        if (
+                            last_eval_report.decision == EvaluationDecision.REVISE
+                            and eval_revisions < self.evaluator.policy.max_revisions
+                            and step_idx < self.max_steps
+                            and remaining_seconds(effective_deadline) > 2.0
+                        ):
+                            eval_revisions += 1
+                            needs_recovery = True
+
                     base_obs = parsed.get("observation") or ""
-                    if correction_notes:
+                    if needs_recovery and last_eval_report is not None:
+                        step_observation = (
+                            f"INDEPENDENT EVALUATOR FEEDBACK: {last_eval_report.feedback}"
+                        )
+                        effective_step_status = AgentStatus.REPLANNING
+                    elif correction_notes:
                         joined = " | ".join(correction_notes)
                         step_observation = (
                             f"{base_obs}\nSELF-CORRECTION: {joined}".strip()
                         )
+                        effective_step_status = step_status
                     else:
                         step_observation = base_obs or None
-                    effective_step_status = AgentStatus.COMPLETED if is_final else step_status
+                        effective_step_status = AgentStatus.COMPLETED if is_final else step_status
 
                 self.metrics.record_step(
                     step_number=step_idx,
@@ -609,6 +650,8 @@ class DeepAgent:
             metrics_dict["completion_verification"] = self._verify_completion(session)
             metrics_dict["self_correction"] = self_correction.summary()
             metrics_dict["usage"] = usage_tracker.summary()
+            if last_eval_report is not None:
+                metrics_dict["evaluation"] = last_eval_report.model_dump()
             if scheduler_runs:
                 metrics_dict["parallel_scheduler"] = scheduler_runs
 

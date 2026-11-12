@@ -122,6 +122,7 @@ class DeepAgentRunResponse(BaseModel):
     approvals: List[Dict[str, Any]] = Field(default_factory=list)
     self_correction: Optional[Dict[str, Any]] = None
     usage: Optional[Dict[str, Any]] = None
+    evaluation: Optional[Dict[str, Any]] = None
     completed_at: Optional[str] = None
 
 

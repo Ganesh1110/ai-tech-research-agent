@@ -627,7 +627,7 @@ class TestDeepAgentLoop(unittest.TestCase):
                 permission_policy=PermissionPolicy(profile="research_only"),
             )
             with patch.object(agent, "_call_llm", side_effect=replies):
-                result = agent.run("Research only")
+                result = agent.run("Inspect workspace only")
 
             self.assertEqual(result.status, AgentStatus.COMPLETED)
             self.assertFalse(result.steps[0].tool_results[0].success)

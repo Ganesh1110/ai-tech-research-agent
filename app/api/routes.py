@@ -1700,6 +1700,7 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         approvals=list_approvals(run_id=result.run_id),
         self_correction=(result.metrics or {}).get("self_correction"),
         usage=(result.metrics or {}).get("usage"),
+        evaluation=(result.metrics or {}).get("evaluation"),
         completed_at=result.completed_at,
     )
 
@@ -1811,6 +1812,41 @@ def store_deep_agent_memory(payload: Dict[str, Any]) -> Dict[str, Any]:
         tags=payload.get("tags") or [],
     )
     return {"ok": True, **res}
+
+
+@router.get("/deep-agent/evaluations")
+def get_deep_agent_evaluations(
+    run_id: Optional[str] = None,
+    limit: int = 50,
+) -> Dict[str, Any]:
+    from app.agent.deep_evaluator import EvaluationHistory
+
+    items = EvaluationHistory.list_evaluations(run_id=run_id, limit=limit)
+    return {"count": len(items), "evaluations": items}
+
+
+@router.get("/deep-agent/benchmarks")
+def list_deep_agent_benchmarks(limit: int = 20) -> Dict[str, Any]:
+    from app.agent.deep_benchmarks import BenchmarkHistory
+
+    runs = BenchmarkHistory.list_runs(limit=limit)
+    return {"count": len(runs), "runs": [r.model_dump() for r in runs]}
+
+
+@router.get("/deep-agent/benchmarks/report/{benchmark_run_id}")
+def get_deep_agent_benchmark_report(benchmark_run_id: str) -> Dict[str, Any]:
+    from app.agent.deep_benchmarks import BenchmarkHistory, ReportGenerator
+
+    summary = BenchmarkHistory.get_run(benchmark_run_id)
+    if summary is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Benchmark run '{benchmark_run_id}' not found",
+        )
+    return {
+        "summary": summary.model_dump(),
+        "markdown": ReportGenerator.to_markdown(summary),
+    }
 
 
 # ---- Knowledge Base --------------------------------------------------
