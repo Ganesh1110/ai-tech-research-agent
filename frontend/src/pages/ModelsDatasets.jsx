@@ -1,9 +1,17 @@
-import React, { useState, useEffect, useMemo } from "react"
-import { CubeIcon, ExternalLinkIcon, StarIcon } from "../components/common/Icons"
+import React, { useState, useEffect, useMemo, useCallback } from "react"
+import { CubeIcon, ExternalLinkIcon } from "../components/common/Icons"
 import { Pagination } from "../components/common/Pagination"
+import { getSectionKicker } from "../components/layout/navigation"
 import {
-  fetchTechResources,
-} from "../services/api"
+  Card,
+  EmptyState,
+  ErrorState,
+  Pill,
+  SectionHeader,
+  Skeleton,
+  Tabs,
+} from "../components/common/ui"
+import { fetchTechResources } from "../services/api"
 
 export function ModelsDatasets() {
   const [activeTab, setActiveTab] = useState("models")
@@ -14,33 +22,27 @@ export function ModelsDatasets() {
   const [page, setPage] = useState(1)
   const PAGE_SIZE = 8
 
-  useEffect(() => {
-    let cancelled = false
-    const load = async () => {
-      try {
-        const [resM, resD] = await Promise.all([
-          fetchTechResources("model"),
-          fetchTechResources("dataset"),
-        ])
-        if (!cancelled) {
-          setModels(resM.items || [])
-          setDatasets(resD.items || [])
-          setError(null)
-          setPage(1)
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err.message)
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false)
-        }
-      }
+  const loadResources = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [resM, resD] = await Promise.all([
+        fetchTechResources("model"),
+        fetchTechResources("dataset"),
+      ])
+      setModels(resM.items || [])
+      setDatasets(resD.items || [])
+      setError(null)
+      setPage(1)
+    } catch (err) {
+      setError(err.message || "Failed to load models & datasets")
+    } finally {
+      setLoading(false)
     }
-    load()
-    return () => { cancelled = true }
   }, [])
+
+  useEffect(() => {
+    loadResources()
+  }, [loadResources])
 
   const activeItems = useMemo(() => (activeTab === "models" ? models : datasets), [
     activeTab,
@@ -58,109 +60,111 @@ export function ModelsDatasets() {
   }, [activeTab])
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 14 }}>
-        <div>
-          <h2 style={{ fontSize: 22, fontWeight: 700, color: "var(--text-bright)" }}>
-            AI Models & Datasets
-          </h2>
-          <p style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>
-            Indexed foundation models, reasoning engines, and agent evaluation benchmarks
-          </p>
-        </div>
-
-        {/* Tab switch */}
-        <div style={{ display: "flex", background: "var(--bg-card)", padding: 4, borderRadius: 10, border: "1px solid var(--border-subtle)" }}>
-          <button
-            onClick={() => setActiveTab("models")}
-            style={{
-              background: activeTab === "models" ? "linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)" : "transparent",
-              color: activeTab === "models" ? "#ffffff" : "var(--text-dim)",
-              border: "none",
-              padding: "6px 14px",
-              borderRadius: 8,
-              fontSize: 12.5,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            Models ({models.length})
-          </button>
-          <button
-            onClick={() => setActiveTab("datasets")}
-            style={{
-              background: activeTab === "datasets" ? "linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)" : "transparent",
-              color: activeTab === "datasets" ? "#ffffff" : "var(--text-dim)",
-              border: "none",
-              padding: "6px 14px",
-              borderRadius: 8,
-              fontSize: 12.5,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            Datasets & Benchmarks ({datasets.length})
-          </button>
-        </div>
-      </div>
+    <div className="page-stack">
+      <SectionHeader
+        kicker={getSectionKicker("models", "Models & Benchmarks")}
+        icon={<CubeIcon size={22} color="var(--cyan)" />}
+        title="AI Models & Datasets"
+        subtitle="Indexed foundation models, reasoning engines, and agent evaluation benchmarks"
+        actions={
+          <Tabs
+            idPrefix="models-tabs"
+            ariaLabel="Models and datasets tabs"
+            tabs={[
+              { id: "models", label: `Models (${models.length})` },
+              { id: "datasets", label: `Datasets & Benchmarks (${datasets.length})` },
+            ]}
+            value={activeTab}
+            onChange={setActiveTab}
+          />
+        }
+      />
 
       {loading ? (
-        <div style={{ textAlign: "center", padding: 60, color: "var(--text-dim)" }}>
-          Loading models & datasets…
+        <div className="b3-card-grid" aria-busy="true" aria-label="Loading models and datasets">
+          <Skeleton variant="card" lines={4} />
+          <Skeleton variant="card" lines={4} />
+          <Skeleton variant="card" lines={4} />
         </div>
+      ) : error ? (
+        <ErrorState
+          title="Could not load Models & Datasets"
+          message={error}
+          onRetry={loadResources}
+        />
+      ) : activeItems.length === 0 ? (
+        <EmptyState
+          icon={<CubeIcon size={24} />}
+          title={activeTab === "models" ? "No foundation models indexed" : "No datasets indexed"}
+          description={
+            activeTab === "models"
+              ? "Model profiles appear here once discovery indexes local and frontier weights."
+              : "Benchmark datasets appear here once dataset discovery syncs."
+          }
+        />
       ) : (
         <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 18 }}>
+          <div className="b3-card-grid">
             {activeTab === "models" ? (
               paginatedItems.map((m, i) => (
-                <div key={m.id || i} className="glass-panel" style={{ padding: "22px", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+                <Card key={m.id || i} variant="glass" className="b3-resource-card">
                   <div>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                      <span style={{ fontSize: 11, color: "var(--accent-purple-light)", fontWeight: 600, textTransform: "uppercase" }}>
-                        {m.org}
-                      </span>
-                      <span style={{ background: "rgba(0, 240, 255, 0.12)", color: "var(--accent-cyan)", border: "1px solid rgba(0, 240, 255, 0.3)", padding: "2px 8px", borderRadius: 6, fontSize: 11 }}>
-                        {m.context}
-                      </span>
+                    <div className="b3-resource-card__head">
+                      <span className="b3-resource-card__org">{m.org}</span>
+                      {m.context && <Pill tone="cyan">{m.context}</Pill>}
                     </div>
-                    <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-bright)", marginBottom: 8 }}>
-                      {m.name}
-                    </h3>
-                    <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 12 }}>
+                    <h3 className="b3-resource-card__title">{m.name}</h3>
+                    <div className="b3-resource-card__meta">
                       <strong>Strengths:</strong> {m.strengths}
                     </div>
-                    <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12 }}>
-                      <strong>Local Suitability:</strong> <span style={{ color: "var(--accent-emerald)" }}>{m.suitability}</span>
+                    <div className="b3-resource-card__suitability">
+                      <strong>Local Suitability:</strong>{" "}
+                      <span>{m.suitability}</span>
                     </div>
                   </div>
 
-                  <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 12, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: 11.5, color: "var(--text-dim)" }}>{m.benchmark}</span>
-                    <a href={m.url} target="_blank" rel="noreferrer" style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--accent-cyan)", fontSize: 12, textDecoration: "none", fontWeight: 600 }}>
-                      <span>Weights</span>
-                      <ExternalLinkIcon size={12} />
-                    </a>
+                  <div className="b3-resource-card__foot">
+                    <span className="b3-resource-card__bench">{m.benchmark}</span>
+                    {m.url && (
+                      <a
+                        href={m.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="b3-ext-link"
+                      >
+                        <span>Weights</span>
+                        <ExternalLinkIcon size={12} />
+                      </a>
+                    )}
                   </div>
-                </div>
+                </Card>
               ))
             ) : (
               paginatedItems.map((d, i) => (
-                <div key={d.id || i} className="glass-panel" style={{ padding: "22px" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                    <span style={{ fontSize: 11, color: "var(--accent-purple-light)", fontWeight: 600 }}>{d.org}</span>
-                    <span style={{ fontSize: 11, color: "var(--accent-emerald)" }}>{d.size}</span>
+                <Card key={d.id || i} variant="glass" className="b3-resource-card">
+                  <div>
+                    <div className="b3-resource-card__head">
+                      <span className="b3-resource-card__org">{d.org}</span>
+                      {d.size && <Pill tone="success">{d.size}</Pill>}
+                    </div>
+                    <h3 className="b3-resource-card__title">{d.name}</h3>
+                    <p className="b3-resource-card__desc">{d.desc}</p>
                   </div>
-                  <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-bright)", marginBottom: 8 }}>
-                    {d.name}
-                  </h3>
-                  <p style={{ fontSize: 13, color: "var(--text-dim)", lineHeight: 1.5, marginBottom: 14 }}>
-                    {d.desc}
-                  </p>
-                  <a href={d.url} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--accent-cyan)", fontSize: 12, textDecoration: "none", fontWeight: 600 }}>
-                    <span>View Dataset</span>
-                    <ExternalLinkIcon size={12} />
-                  </a>
-                </div>
+
+                  {d.url && (
+                    <div className="b3-resource-card__foot">
+                      <a
+                        href={d.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="b3-ext-link"
+                      >
+                        <span>View Dataset</span>
+                        <ExternalLinkIcon size={12} />
+                      </a>
+                    </div>
+                  )}
+                </Card>
               ))
             )}
           </div>
@@ -174,13 +178,6 @@ export function ModelsDatasets() {
             />
           )}
         </>
-      )}
-
-      {error && !loading && (
-        <div style={{ background: "rgba(239, 68, 68, 0.1)", border: "1px solid rgba(239, 68, 68, 0.3)", borderRadius: 8, padding: "10px 14px", fontSize: 12, color: "#fca5a5" }}>
-          <span>⚠️</span>
-          <span>Models & datasets unavailable (API error): {error}</span>
-        </div>
       )}
     </div>
   )

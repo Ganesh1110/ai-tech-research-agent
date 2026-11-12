@@ -1,135 +1,120 @@
 import React, { useState } from "react"
 import { PaperIcon, ExternalLinkIcon, SearchIcon } from "../components/common/Icons"
+import { getSectionKicker } from "../components/layout/navigation"
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  Pill,
+  SectionHeader,
+  Skeleton,
+} from "../components/common/ui"
 import { formatUtcDate } from "../utils/date"
 
-export function ResearchPapers({ rawItems = [] }) {
+export function ResearchPapers({
+  rawItems = [],
+  isLoading = false,
+  backendReachable = true,
+  onRetry,
+}) {
   const [search, setSearch] = useState("")
 
-  // Filter arxiv papers from research db
   const papers = rawItems.filter((i) => i.source === "arxiv" || i.url?.includes("arxiv"))
-
+  const q = search.trim().toLowerCase()
   const filtered = papers.filter((p) =>
-    !search ||
-    p.title?.toLowerCase().includes(search.toLowerCase()) ||
-    p.description?.toLowerCase().includes(search.toLowerCase())
+    !q ||
+    p.title?.toLowerCase().includes(q) ||
+    p.description?.toLowerCase().includes(q)
   )
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 14 }}>
-        <div>
-          <h2 style={{ fontSize: 22, fontWeight: 700, color: "var(--text-bright)" }}>
-            arXiv & Research Papers
-          </h2>
-          <p style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>
-            Curated papers analyzed and summarized by our local LLM pipeline ({filtered.length} indexed)
-          </p>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            background: "var(--bg-input)",
-            border: "1px solid var(--border-subtle)",
-            borderRadius: 10,
-            padding: "7px 12px",
-          }}
-        >
-          <SearchIcon size={14} color="var(--text-muted)" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search papers or abstracts..."
-            style={{
-              background: "transparent",
-              border: "none",
-              outline: "none",
-              color: "var(--text-main)",
-              fontSize: 12.5,
-              width: 220,
-            }}
-          />
-        </div>
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        {filtered.length === 0 && (
-          <div className="empty-state" role="status">
-            <h3>{papers.length ? "No papers match this search" : "No indexed papers yet"}</h3>
-            <p>{papers.length ? "Try a different title or abstract term." : "Papers appear here after research collection indexes arXiv results."}</p>
+    <div className="page-stack">
+      <SectionHeader
+        kicker={getSectionKicker("papers", "Literature Index")}
+        icon={<PaperIcon size={22} color="var(--violet-soft)" />}
+        title="arXiv & Research Papers"
+        subtitle={`Curated papers analyzed and summarized by our local LLM pipeline (${filtered.length} indexed)`}
+        actions={
+          <div className="fw-dir-search-wrap">
+            <SearchIcon size={14} className="fw-dir-search-icon" aria-hidden="true" />
+            <input
+              type="text"
+              className="ui-input fw-dir-search-input"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search papers or abstracts..."
+              aria-label="Search papers or abstracts"
+            />
           </div>
-        )}
-        {filtered.map((paper, idx) => (
-          <div
-            key={paper.id || idx}
-            className="glass-panel"
-            style={{
-              padding: "20px 24px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span
-                  style={{
-                    background: "rgba(16, 185, 129, 0.15)",
-                    color: "var(--accent-emerald)",
-                    border: "1px solid rgba(16, 185, 129, 0.3)",
-                    padding: "2px 8px",
-                    borderRadius: 6,
-                    fontSize: 11,
-                    fontWeight: 600,
-                  }}
-                >
-                  {paper.category || "Research"}
-                </span>
-                <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                  {formatUtcDate(paper.published_at, "Recent")}
-                </span>
+        }
+      />
+
+      {backendReachable === false ? (
+        <ErrorState
+          title="Could not load Research Papers"
+          message="Backend API is unreachable. Check your connection and retry."
+          onRetry={onRetry}
+        />
+      ) : isLoading && rawItems.length === 0 ? (
+        <div className="page-stack" aria-busy="true" aria-label="Loading research papers">
+          <Skeleton variant="card" lines={3} />
+          <Skeleton variant="card" lines={3} />
+          <Skeleton variant="card" lines={3} />
+        </div>
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          icon={<PaperIcon size={24} />}
+          title={papers.length ? "No papers match this search" : "No indexed papers yet"}
+          description={
+            papers.length
+              ? "Try a different title or abstract term."
+              : "Papers appear here after research collection indexes arXiv results."
+          }
+          action={
+            search ? (
+              <Button variant="secondary" size="sm" onClick={() => setSearch("")}>
+                Clear search
+              </Button>
+            ) : null
+          }
+        />
+      ) : (
+        <div className="papers-list">
+          {filtered.map((paper, idx) => (
+            <Card key={paper.id || idx} variant="glass" className="papers-card">
+              <div className="papers-card__top">
+                <div className="papers-card__meta">
+                  <Pill tone="success">{paper.category || "Research"}</Pill>
+                  <span className="papers-card__date">
+                    {formatUtcDate(paper.published_at, "Recent")}
+                  </span>
+                </div>
+
+                {paper.url && (
+                  <a
+                    href={paper.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="b3-ext-link"
+                  >
+                    <span>arXiv PDF / Abstract</span>
+                    <ExternalLinkIcon size={12} />
+                  </a>
+                )}
               </div>
 
-              {paper.url && (
-                <a
-                  href={paper.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 4,
-                    color: "var(--accent-cyan)",
-                    textDecoration: "none",
-                    fontSize: 12,
-                    fontWeight: 600,
-                  }}
-                >
-                  <span>arXiv PDF / Abstract</span>
-                  <ExternalLinkIcon size={12} />
-                </a>
+              <h3 className="papers-card__title">{paper.title}</h3>
+
+              {paper.authors && (
+                <div className="papers-card__authors">Authors: {paper.authors}</div>
               )}
-            </div>
 
-            <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-bright)", lineHeight: 1.35 }}>
-              {paper.title}
-            </h3>
-
-            {paper.authors && (
-              <div style={{ fontSize: 12, color: "var(--accent-purple-light)", fontWeight: 500 }}>
-                Authors: {paper.authors}
-              </div>
-            )}
-
-            <p style={{ fontSize: 13, color: "var(--text-dim)", lineHeight: 1.55 }}>
-              {paper.description || paper.ai_summary}
-            </p>
-          </div>
-        ))}
-      </div>
+              <p className="papers-card__desc">{paper.description || paper.ai_summary}</p>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

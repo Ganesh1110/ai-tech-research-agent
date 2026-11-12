@@ -610,7 +610,14 @@ export default function App() {
 
           {activeTab === "models" && <ModelsDatasets />}
 
-          {activeTab === "papers" && <ResearchPapers rawItems={kbDocs} />}
+          {activeTab === "papers" && (
+            <ResearchPapers
+              rawItems={kbDocs}
+              isLoading={initialLoading}
+              backendReachable={backendReachable}
+              onRetry={() => loadInitialData()}
+            />
+          )}
 
           {activeTab === "skills" && <SkillsMCP />}
 
