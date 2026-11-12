@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -43,6 +44,9 @@ class IndependentEvaluator:
         workspace_artifacts: Optional[List[str]] = None,
         workspace_root: Optional[Path | str] = None,
         revision_round: int = 0,
+        usage_tracker: Optional[Any] = None,
+        provider: str = "local",
+        model: str = "",
     ) -> EvaluationReport:
         criteria = CriteriaExtractor.extract(objective)
         artifacts = list(workspace_artifacts or [])
@@ -59,6 +63,38 @@ class IndependentEvaluator:
             sources=src_list,
             criteria=criteria,
         )
+
+        judge_fn = self.llm_judge_fn
+        if judge_fn is not None and usage_tracker is not None:
+            orig_judge = judge_fn
+
+            def _tracked_judge(obj: str, ans: str) -> Any:
+                t0 = time.monotonic()
+                res = orig_judge(obj, ans)
+                latency_ms = (time.monotonic() - t0) * 1000.0
+                resp_data = None
+                if isinstance(res, dict):
+                    if isinstance(res.get("response_data"), dict):
+                        resp_data = res["response_data"]
+                    elif isinstance(res.get("usage"), dict):
+                        resp_data = {"usage": res["usage"]}
+                    elif "prompt_eval_count" in res or "eval_count" in res:
+                        resp_data = res
+                usage_tracker.record_llm_call(
+                    step_number=revision_round,
+                    agent_id="evaluator",
+                    provider=provider,
+                    model=model,
+                    operation="evaluator_judge",
+                    latency_ms=latency_ms,
+                    response_data=resp_data,
+                    prompt_text=f"{obj}\n{ans}",
+                    reply_text=str(res) if res is not None else "",
+                )
+                return res
+
+            judge_fn = _tracked_judge
+
         scores, quality_issues = QualityScorer.score(
             objective=objective,
             final_answer=final_answer,
@@ -66,7 +102,7 @@ class IndependentEvaluator:
             criteria=criteria,
             artifact_score=artifact_score,
             evidence_score=evidence_score,
-            llm_judge_fn=self.llm_judge_fn,
+            llm_judge_fn=judge_fn,
         )
 
         all_issues = artifact_issues + evidence_issues + quality_issues

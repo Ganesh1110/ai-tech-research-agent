@@ -392,6 +392,16 @@ def apply_schema_migrations(target_engine=None) -> list[str]:
                     ("deep_agent_approvals", "execution_heartbeat_at", "TIMESTAMP"),
                 ),
             ),
+            (
+                "v5_deep_agent_usage_unified_tracking",
+                "Add idempotency, task_id, raw usage, and local cost columns to deep_agent_usage_events",
+                (
+                    ("deep_agent_usage_events", "event_id", "VARCHAR(128)"),
+                    ("deep_agent_usage_events", "task_id", "VARCHAR(64)"),
+                    ("deep_agent_usage_events", "raw_usage_json", "JSON"),
+                    ("deep_agent_usage_events", "local_estimated_cost_usd", "FLOAT DEFAULT 0.0"),
+                ),
+            ),
         ]
 
         for version, description, columns in migrations:
@@ -420,6 +430,15 @@ def apply_schema_migrations(target_engine=None) -> list[str]:
                     {"v": version, "d": description},
                 )
                 applied.append(version)
+
+        if inspect(connection).has_table("deep_agent_usage_events"):
+            connection.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS "
+                    "uq_deep_agent_usage_event_id "
+                    "ON deep_agent_usage_events (event_id)"
+                )
+            )
 
     return applied
 

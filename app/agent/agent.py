@@ -29,6 +29,7 @@ from app.config import settings
 from app.llm.ollama_client import OllamaClient
 from app.security.secret_redaction import (
     RedactingLogFilter,
+    install_log_redaction,
     redact_dict,
     redact_text,
     redact_value,
@@ -36,6 +37,7 @@ from app.security.secret_redaction import (
 
 logger = logging.getLogger(__name__)
 logger.addFilter(RedactingLogFilter())
+install_log_redaction()
 
 EXECUTION_PROMPT = """You are an autonomous research agent executing a research plan.
 You have access to live web search engines (Google & Bing) and the local research database.
@@ -83,6 +85,9 @@ class AutonomousAgent:
         enable_web_search: bool = True,
         search_engines: Optional[List[str]] = None,
         permission_policy: Optional[Any] = None,
+        usage_tracker: Optional[Any] = None,
+        agent_id: str = "autonomous_agent",
+        task_id: Optional[str] = None,
     ):
         self.model = model or settings.OLLAMA_MODEL
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
@@ -102,6 +107,12 @@ class AutonomousAgent:
         self.enable_web_search = enable_web_search
         self.search_engines = search_engines or ["google", "bing"]
         self.permission_policy = permission_policy
+        self.usage_tracker = usage_tracker
+        self.agent_id = agent_id
+        self.task_id = task_id
+        self.last_response_data: Optional[Dict[str, Any]] = None
+        self._recorded_usage_to_tracker: bool = False
+        self._llm_step_counter: int = 0
 
     def _call_llm(
         self,
@@ -120,8 +131,10 @@ class AutonomousAgent:
             "format": "json",
         }
 
+        t0 = time.monotonic()
         response = self.client._post("/api/chat", payload, timeout=timeout)
         data = response.json()
+        self.last_response_data = data if isinstance(data, dict) else None
         message = data.get("message") or {}
         content = message.get("content", "")
 
@@ -141,6 +154,27 @@ class AutonomousAgent:
             import json
 
             content = json.dumps({"tool_calls": message["tool_calls"]})
+
+        if self.usage_tracker is not None:
+            self._llm_step_counter += 1
+            provider_label = (
+                "local"
+                if ("127.0.0.1" in self.base_url or "localhost" in self.base_url)
+                else "hosted"
+            )
+            self.usage_tracker.record_llm_call(
+                step_number=self._llm_step_counter,
+                agent_id=self.agent_id,
+                provider=provider_label,
+                model=self.model,
+                operation="worker_step",
+                latency_ms=(time.monotonic() - t0) * 1000.0,
+                response_data=self.last_response_data,
+                prompt_text=prompt,
+                reply_text=content,
+                task_id=self.task_id,
+            )
+            self._recorded_usage_to_tracker = True
         return content
 
     def _parse_llm_json(

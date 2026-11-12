@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from typing import Any, Dict, List, Optional, Pattern, Tuple
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 REDACTED = "[REDACTED]"
+_PATTERN_LOCK = threading.RLock()
 
 SENSITIVE_KEY_PATTERNS: Tuple[str, ...] = (
     "password",
@@ -77,6 +79,14 @@ _TEXT_SECRET_PATTERNS: List[Tuple[str, Pattern[str], str]] = [
         REDACTED,
     ),
     (
+        "url_query_secret",
+        re.compile(
+            r"([?&](?:api_key|api-key|apikey|token|access_token|refresh_token|secret|password|passwd|credential|client_secret)=)([^&\s\"'#]+)",
+            re.IGNORECASE,
+        ),
+        r"\1" + REDACTED,
+    ),
+    (
         "inline_kv_secret",
         re.compile(
             r"(\b(?:password|passwd|secret|api_key|api-key|apikey|access_token|refresh_token|client_secret|credential)\s*[:=]\s*[\"']?)([^\s\"',;\}]+)",
@@ -88,9 +98,10 @@ _TEXT_SECRET_PATTERNS: List[Tuple[str, Pattern[str], str]] = [
 
 
 def register_secret_pattern(name: str, pattern: str | Pattern[str], replacement: str = REDACTED) -> None:
-    """Register an additional regex pattern for secret redaction."""
+    """Register an additional regex pattern for secret redaction (thread-safe)."""
     compiled = re.compile(pattern) if isinstance(pattern, str) else pattern
-    _TEXT_SECRET_PATTERNS.append((name, compiled, replacement))
+    with _PATTERN_LOCK:
+        _TEXT_SECRET_PATTERNS.append((name, compiled, replacement))
 
 
 def is_sensitive_key(key: Any) -> bool:
@@ -101,18 +112,36 @@ def is_sensitive_key(key: Any) -> bool:
     return any(pat in low for pat in SENSITIVE_KEY_PATTERNS)
 
 
+def _redact_query_string(query: str) -> str:
+    if not query:
+        return query
+    pairs = parse_qsl(query, keep_blank_values=True)
+    if not pairs:
+        return redact_text(query)
+    redacted_pairs = [
+        (k, REDACTED if (is_sensitive_key(k) or k.lower() == "token") else redact_text(v))
+        for k, v in pairs
+    ]
+    return urlencode(redacted_pairs, safe="[]")
+
+
 def redact_url(url: str) -> str:
-    """Strip embedded username:password credentials from a URL while preserving structure."""
+    """Strip embedded credentials and sensitive query params from a URL while preserving structure."""
     if not isinstance(url, str) or not url:
         return url
     try:
         parts = urlsplit(url)
+        netloc = parts.netloc
         if parts.username is not None or parts.password is not None:
             host = parts.hostname or ""
+            if ":" in host and not host.startswith("["):
+                host = f"[{host}]"
             if parts.port is not None:
                 host = f"{host}:{parts.port}"
             netloc = f"{REDACTED}@{host}"
-            return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+        query = _redact_query_string(parts.query)
+        if netloc != parts.netloc or query != parts.query:
+            return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
     except Exception:
         pass
     return redact_text(url)
@@ -122,8 +151,10 @@ def redact_text(text: str) -> str:
     """Redact embedded secrets, tokens, private keys, and DB credentials from text."""
     if not isinstance(text, str) or not text:
         return text
+    with _PATTERN_LOCK:
+        patterns = list(_TEXT_SECRET_PATTERNS)
     out = text
-    for _, regex, repl in _TEXT_SECRET_PATTERNS:
+    for _, regex, repl in patterns:
         out = regex.sub(repl, out)
     return out
 
@@ -158,7 +189,9 @@ def redact_dict(data: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 class RedactingLogFilter(logging.Filter):
-    """Logging filter that redacts secrets from log record messages and args."""
+    """Logging filter that redacts secrets from log messages, args, and tracebacks."""
+
+    _exc_formatter = logging.Formatter()
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.msg, str):
@@ -168,4 +201,23 @@ class RedactingLogFilter(logging.Filter):
                 record.args = redact_dict(record.args)
             elif isinstance(record.args, tuple):
                 record.args = tuple(redact_value(a) for a in record.args)
+        if record.exc_info and not record.exc_text:
+            try:
+                record.exc_text = redact_text(self._exc_formatter.formatException(record.exc_info))
+            except Exception:
+                pass
+        elif isinstance(record.exc_text, str):
+            record.exc_text = redact_text(record.exc_text)
         return True
+
+
+def install_log_redaction(target_logger: Optional[logging.Logger] = None) -> RedactingLogFilter:
+    """Attach RedactingLogFilter idempotently to a logger and all of its handlers (default: root)."""
+    filt = RedactingLogFilter()
+    log = target_logger or logging.getLogger()
+    if not any(isinstance(f, RedactingLogFilter) for f in log.filters):
+        log.addFilter(filt)
+    for handler in getattr(log, "handlers", []):
+        if not any(isinstance(f, RedactingLogFilter) for f in handler.filters):
+            handler.addFilter(filt)
+    return filt

@@ -49,6 +49,8 @@ class OllamaClient:
             self.protocol = settings.LLM_PROTOCOL
         else:
             self.protocol = "ollama"
+        self.last_response_data: Optional[Dict[str, Any]] = None
+        self.last_usage: Optional[Dict[str, Any]] = None
 
     def is_available(self) -> bool:
         probe = self.probe_endpoint(self.base_url, timeout=4)
@@ -164,6 +166,7 @@ class OllamaClient:
                                 data["message"] = normalized_message
                                 if "created" in data and "created_at" not in data:
                                     data["created_at"] = str(data["created"])
+                                self.last_response_data = data
                                 new_bytes = json.dumps(data).encode("utf-8")
                                 resp = httpx.Response(
                                     status_code=resp.status_code,
@@ -174,12 +177,68 @@ class OllamaClient:
                         except Exception:
                             pass
 
+                    if not is_openai:
+                        try:
+                            self.last_response_data = resp.json()
+                        except Exception:
+                            self.last_response_data = None
+                    if self.last_response_data is not None:
+                        from app.agent.deep_usage_tracker import extract_provider_usage
+
+                        self.last_usage = extract_provider_usage(self.last_response_data)
+
                     return resp
             except Exception as e:
                 last_error = e
 
         if last_error:
             raise last_error
+
+    def collect_stream_response(self, chunks: Any) -> Dict[str, Any]:
+        """Assemble streamed OpenAI SSE or Ollama NDJSON chunks and capture final usage metadata."""
+        from app.agent.deep_usage_tracker import aggregate_streaming_usage
+
+        collected_chunks: List[Any] = []
+        parts: List[str] = []
+        for raw in chunks or ():
+            collected_chunks.append(raw)
+            obj = raw
+            if isinstance(raw, (bytes, str)):
+                line = raw.decode("utf-8", errors="ignore") if isinstance(raw, bytes) else raw
+                line = line.strip()
+                if not line or line == "data: [DONE]":
+                    continue
+                if line.startswith("data:"):
+                    line = line[5:].strip()
+                if line == "[DONE]":
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+            if isinstance(obj, dict):
+                choices = obj.get("choices") or []
+                if choices and isinstance(choices[0], dict):
+                    delta = choices[0].get("delta") or {}
+                    if isinstance(delta, dict) and delta.get("content"):
+                        parts.append(str(delta["content"]))
+                msg = obj.get("message") or {}
+                if isinstance(msg, dict) and msg.get("content"):
+                    parts.append(str(msg["content"]))
+
+        usage = aggregate_streaming_usage(collected_chunks)
+        self.last_usage = usage
+        payload: Dict[str, Any] = {
+            "message": {"role": "assistant", "content": "".join(parts)},
+        }
+        if usage and usage.get("raw_usage"):
+            raw_u = usage["raw_usage"]
+            if "prompt_eval_count" in raw_u or "eval_count" in raw_u:
+                payload.update(raw_u)
+            else:
+                payload["usage"] = raw_u
+        self.last_response_data = payload
+        return payload
 
     @classmethod
     def probe_endpoint(cls, base_url: str, timeout: int = 5) -> Dict[str, Any]:

@@ -301,10 +301,19 @@ class ParallelTaskScheduler:
                 enable_web_search=self.session.enable_web_search,
                 search_engines=self.session.search_engines,
                 permission_policy=effective_policy,
+                usage_tracker=self.session.usage_tracker,
+                agent_id=worker_id,
+                task_id=todo.id,
             )
         )
         if getattr(worker, "permission_policy", None) is None:
             worker.permission_policy = effective_policy
+        if getattr(worker, "usage_tracker", None) is None and hasattr(worker, "usage_tracker"):
+            worker.usage_tracker = self.session.usage_tracker
+        if hasattr(worker, "agent_id") and getattr(worker, "agent_id", None) == "autonomous_agent":
+            worker.agent_id = worker_id
+        if hasattr(worker, "task_id") and getattr(worker, "task_id", None) is None:
+            worker.task_id = todo.id
 
         with self.session.lock:
             sub_rec = SubAgentRecord(
@@ -346,19 +355,25 @@ class ParallelTaskScheduler:
                 )
             )
 
-        if self.session.usage_tracker is not None:
+        if (
+            self.session.usage_tracker is not None
+            and not getattr(worker, "_recorded_usage_to_tracker", False)
+        ):
+            worker_model = getattr(worker, "model", None) or self.session.model or ""
+            worker_base = getattr(worker, "base_url", None) or self.session.base_url or ""
             self.session.usage_tracker.record_llm_call(
                 step_number=0,
                 agent_id=worker_id,
                 provider="local"
-                if "127.0.0.1" in (self.session.base_url or "")
-                or "localhost" in (self.session.base_url or "")
+                if "127.0.0.1" in worker_base or "localhost" in worker_base
                 else "hosted",
-                model=self.session.model or "",
+                model=worker_model,
                 operation="parallel_task",
                 latency_ms=(time.monotonic() - t0) * 1000.0,
+                response_data=getattr(worker, "last_response_data", None),
                 prompt_text=prompt,
                 reply_text=res.final_answer or "",
+                task_id=todo.id,
             )
 
         return res.final_answer or "Completed"

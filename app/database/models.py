@@ -1430,11 +1430,16 @@ class DeepAgentUsageEvent(Base):
     __table_args__ = (
         Index("idx_deep_agent_usage_run_id", "run_id"),
         Index("idx_deep_agent_usage_agent_id", "agent_id"),
+        Index("uq_deep_agent_usage_event_id", "event_id", unique=True),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
 
+    event_id: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
+
     run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    task_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     step_number: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -1446,19 +1451,23 @@ class DeepAgentUsageEvent(Base):
 
     operation: Mapped[str] = mapped_column(String(64), default="coordinator_step")
 
-    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
-    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
-    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
-    usage_source: Mapped[str] = mapped_column(String(32), default="provider")
+    usage_source: Mapped[str] = mapped_column(String(32), default="provider_reported")
 
     is_estimated: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    actual_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    actual_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
 
-    estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    estimated_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    local_estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+
+    raw_usage_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
 

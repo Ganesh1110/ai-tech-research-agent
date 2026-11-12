@@ -134,6 +134,7 @@ class TestSecretRedactionUnit(unittest.TestCase):
     def test_database_urls_with_credentials(self):
         pg = "postgresql://admin:s3cr3tPass!@db.example.com:5432/prod"
         rd = "redis://:redisSecret99@cache.internal:6379/0"
+        ipv6 = "postgresql://admin:p%40ss%3A123@[::1]:5432/prod?api_key=mySecretKey&mode=rw"
         self.assertEqual(
             redact_url(pg),
             f"postgresql://{REDACTED}@db.example.com:5432/prod",
@@ -142,7 +143,14 @@ class TestSecretRedactionUnit(unittest.TestCase):
             redact_url(rd),
             f"redis://{REDACTED}@cache.internal:6379/0",
         )
+        red_ipv6 = redact_url(ipv6)
+        self.assertNotIn("p%40ss", red_ipv6)
+        self.assertNotIn("mySecretKey", red_ipv6)
+        self.assertIn("[::1]:5432", red_ipv6)
+        self.assertIn(f"api_key={REDACTED}", red_ipv6)
+        self.assertIn("mode=rw", red_ipv6)
         self.assertNotIn("s3cr3tPass!", redact_text(f"Connecting to {pg}"))
+        self.assertNotIn("mySecretKey", redact_text(f"GET https://api.example.com/v1?api_key=mySecretKey&q=1"))
 
     def test_private_key_block_redaction(self):
         pem = (
@@ -157,26 +165,54 @@ class TestSecretRedactionUnit(unittest.TestCase):
         self.assertNotIn("MIIEowIBAAKCAQEA1234567890secretbody", out)
 
     def test_custom_pattern_registration(self):
+        import concurrent.futures
+
+        def _reg(idx: int) -> str:
+            register_secret_pattern(f"custom_tok_{idx}", rf"dyn{idx}_[A-Za-z0-9]{{8,}}")
+            return redact_text(f"token=dyn{idx}_1234567890")
+
         register_secret_pattern("custom_acme_tok", r"acme_[A-Za-z0-9]{12,}")
         out = redact_text("token=acme_9876543210abcdef")
         self.assertEqual(out, f"token={REDACTED}")
 
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(_reg, range(8)))
+        for res in results:
+            self.assertEqual(res, f"token={REDACTED}")
+
     def test_log_filter_redacts_records(self):
+        import sys
+        from app.security.secret_redaction import install_log_redaction
+
         filt = RedactingLogFilter()
+        try:
+            raise RuntimeError("Boom with Bearer secret-tb-999 and postgresql://u:pw@host/db")
+        except RuntimeError:
+            exc_info = sys.exc_info()
         record = logging.LogRecord(
             name="test",
-            level=logging.INFO,
+            level=logging.ERROR,
             pathname=__file__,
             lineno=1,
             msg="Failed with token=%s url=%s",
             args=("sk-1234567890abcdefghijklmnop", "postgresql://u:pw@host/db"),
-            exc_info=None,
+            exc_info=exc_info,
         )
         self.assertTrue(filt.filter(record))
         formatted = record.getMessage()
         self.assertNotIn("sk-1234567890", formatted)
         self.assertNotIn(":pw@", formatted)
         self.assertIn(REDACTED, formatted)
+        self.assertIsNotNone(record.exc_text)
+        self.assertNotIn("secret-tb-999", record.exc_text)
+        self.assertNotIn(":pw@", record.exc_text)
+
+        custom_logger = logging.getLogger("test.redaction.install")
+        handler = logging.StreamHandler()
+        custom_logger.addHandler(handler)
+        install_log_redaction(custom_logger)
+        self.assertTrue(any(isinstance(f, RedactingLogFilter) for f in handler.filters))
+        custom_logger.removeHandler(handler)
 
 
 class TestSecretRedactionIntegration(unittest.TestCase):

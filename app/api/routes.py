@@ -1800,14 +1800,25 @@ def get_deep_agent_usage(
     run_id: Optional[str] = None,
     limit: int = 50,
 ) -> Dict[str, Any]:
-    from app.agent.deep_usage_tracker import get_usage_history
+    from app.agent.deep_usage_tracker import get_usage_history, get_usage_summary
 
     events = get_usage_history(run_id=run_id, limit=limit)
+    summary = get_usage_summary(run_id=run_id)
     return {
         "count": len(events),
-        "total_tokens": sum(e["total_tokens"] for e in events),
-        "actual_cost_usd": round(sum(e["actual_cost_usd"] for e in events), 8),
-        "estimated_cost_usd": round(sum(e["estimated_cost_usd"] for e in events), 8),
+        "total_input_tokens": summary["total_input_tokens"],
+        "total_output_tokens": summary["total_output_tokens"],
+        "total_tokens": summary["total_tokens"],
+        "actual_cost_usd": summary["actual_api_cost_usd"],
+        "actual_api_cost_usd": summary["actual_api_cost_usd"],
+        "estimated_cost_usd": round(
+            summary["estimated_api_cost_usd"] + summary["local_inference_cost_usd"], 8
+        ),
+        "estimated_api_cost_usd": summary["estimated_api_cost_usd"],
+        "local_inference_cost_usd": summary["local_inference_cost_usd"],
+        "by_provider_model": summary["by_provider_model"],
+        "by_role": summary["by_role"],
+        "actual_vs_estimated": summary["actual_vs_estimated"],
         "events": events,
     }
 

@@ -147,10 +147,19 @@ class SubAgentTools:
                         enable_web_search=session.enable_web_search,
                         search_engines=session.search_engines,
                         permission_policy=effective_policy,
+                        usage_tracker=session.usage_tracker,
+                        agent_id=agent_id,
+                        task_id=task_id,
                     )
                 )
                 if getattr(worker, "permission_policy", None) is None:
                     worker.permission_policy = effective_policy
+                if getattr(worker, "usage_tracker", None) is None and hasattr(worker, "usage_tracker"):
+                    worker.usage_tracker = session.usage_tracker
+                if hasattr(worker, "agent_id") and getattr(worker, "agent_id", None) == "autonomous_agent":
+                    worker.agent_id = agent_id
+                if hasattr(worker, "task_id") and getattr(worker, "task_id", None) is None:
+                    worker.task_id = task_id
                 prompt_parts = [
                     f"ROLE: {record.role} (specialist: {record.specialist_type})",
                     f"OBJECTIVE: {objective.strip()}",
@@ -163,18 +172,25 @@ class SubAgentTools:
 
                 result = worker.run(objective=full_objective, deadline=session.deadline)
                 sources = _normalize_sources(result.sources)
-                if session.usage_tracker is not None:
+                if (
+                    session.usage_tracker is not None
+                    and not getattr(worker, "_recorded_usage_to_tracker", False)
+                ):
+                    worker_model = getattr(worker, "model", None) or session.model or ""
+                    worker_base = getattr(worker, "base_url", None) or session.base_url or ""
                     session.usage_tracker.record_llm_call(
                         step_number=0,
                         agent_id=agent_id,
                         provider="local"
-                        if "127.0.0.1" in (session.base_url or "") or "localhost" in (session.base_url or "")
+                        if "127.0.0.1" in worker_base or "localhost" in worker_base
                         else "hosted",
-                        model=session.model or "",
+                        model=worker_model,
                         operation="subagent_run",
                         latency_ms=(_time.monotonic() - t0) * 1000.0,
+                        response_data=getattr(worker, "last_response_data", None),
                         prompt_text=full_objective,
                         reply_text=result.final_answer or "",
+                        task_id=task_id,
                     )
                 with session.lock:
                     record.status = (

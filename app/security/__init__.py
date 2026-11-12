@@ -3,6 +3,7 @@
 from app.security.secret_redaction import (
     REDACTED,
     RedactingLogFilter,
+    install_log_redaction,
     is_sensitive_key,
     redact_dict,
     redact_text,
@@ -14,6 +15,7 @@ from app.security.secret_redaction import (
 __all__ = [
     "REDACTED",
     "RedactingLogFilter",
+    "install_log_redaction",
     "is_sensitive_key",
     "redact_dict",
     "redact_text",

@@ -29,6 +29,7 @@ from app.agent.deep_self_correction import SelfCorrectionEngine
 from app.agent.deep_usage_tracker import DeepUsageTracker
 from app.security.secret_redaction import (
     RedactingLogFilter,
+    install_log_redaction,
     redact_dict,
     redact_text,
     redact_url,
@@ -53,6 +54,7 @@ from app.monitoring.metrics import MetricsCollector
 
 logger = logging.getLogger(__name__)
 logger.addFilter(RedactingLogFilter())
+install_log_redaction()
 
 
 def _parse_json_response(content: str) -> Dict[str, Any]:
@@ -391,7 +393,11 @@ class DeepAgent:
                     agent_id="coordinator",
                     provider=provider_label,
                     model=self.model,
-                    operation="coordinator_retry" if verification_retries > 0 else "coordinator_step",
+                    operation=(
+                        "coordinator_retry"
+                        if (verification_retries > 0 or eval_revisions > 0)
+                        else "coordinator_step"
+                    ),
                     latency_ms=(time.monotonic() - llm_t0) * 1000.0,
                     response_data=self._last_response_data,
                     prompt_text=prompt,
@@ -581,6 +587,9 @@ class DeepAgent:
                             workspace_artifacts=list(session.artifacts_written),
                             workspace_root=session.workspace_root,
                             revision_round=eval_revisions,
+                            usage_tracker=usage_tracker,
+                            provider=provider_label,
+                            model=self.model,
                         )
                         if (
                             last_eval_report.decision == EvaluationDecision.REVISE
