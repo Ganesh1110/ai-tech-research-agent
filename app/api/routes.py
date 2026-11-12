@@ -1714,6 +1714,41 @@ def get_deep_agent_run(run_id: str) -> DeepAgentRunResponse:
     return DeepAgentRunResponse(**data)
 
 
+@router.get("/deep-agent/runs/{run_id}/agents")
+def get_deep_agent_run_hierarchy(run_id: str) -> Dict[str, Any]:
+    from app.agent.deep_state import SubAgentRecord
+    from app.agent.deep_subagents import build_agent_hierarchy
+    from app.agent.deep_usage_tracker import get_usage_history
+
+    data = load_deep_agent_result(run_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail=f"Deep Agent run '{run_id}' not found")
+
+    sub_agents = {
+        sa["agent_id"]: SubAgentRecord(**sa)
+        for sa in (data.get("sub_agents") or [])
+        if isinstance(sa, dict) and sa.get("agent_id")
+    }
+    usage_events = get_usage_history(run_id=run_id, limit=500)
+    usage_by_agent: Dict[str, Dict[str, Any]] = {}
+    for ev in usage_events:
+        aid = ev.get("agent_id") or "unknown"
+        b = usage_by_agent.setdefault(
+            aid,
+            {"total_tokens": 0, "estimated_api_cost_usd": 0.0, "local_inference_cost_usd": 0.0},
+        )
+        b["total_tokens"] += int(ev.get("total_tokens") or 0)
+        b["estimated_api_cost_usd"] = round(
+            b["estimated_api_cost_usd"] + float(ev.get("estimated_api_cost_usd") or 0.0), 8
+        )
+        b["local_inference_cost_usd"] = round(
+            b["local_inference_cost_usd"] + float(ev.get("local_inference_cost_usd") or 0.0), 8
+        )
+
+    hierarchy = build_agent_hierarchy(sub_agents, usage_by_agent=usage_by_agent)
+    return {"run_id": run_id, **hierarchy}
+
+
 @router.get("/deep-agent/approvals")
 def get_deep_agent_approvals(
     run_id: Optional[str] = None,

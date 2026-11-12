@@ -59,6 +59,7 @@ class SubAgentStatus(str, Enum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class SubAgentRecord(BaseModel):
@@ -67,15 +68,32 @@ class SubAgentRecord(BaseModel):
     specialist_type: str = "general"
     instructions: str = ""
     permission_profile: Optional[str] = None
+    allowed_tools: Optional[List[str]] = None
     denied_tools: List[str] = Field(default_factory=list)
+    parent_agent_id: Optional[str] = None
+    depth: int = 0
+    delegation_rationale: str = ""
+    acceptance_criteria: List[str] = Field(default_factory=list)
+    context_policy: str = "isolated"
+    expected_output_format: str = "structured"
+    dependencies: List[str] = Field(default_factory=list)
+    max_tokens: Optional[int] = None
+    max_cost_usd: Optional[float] = None
+    max_execution_seconds: Optional[float] = None
     status: SubAgentStatus = SubAgentStatus.IDLE
     task_id: Optional[str] = None
     objective: Optional[str] = None
     answer: Optional[str] = None
     sources: List[Dict[str, Any]] = Field(default_factory=list)
+    structured_result: Optional[Dict[str, Any]] = None
+    accepted: Optional[bool] = None
+    collected: bool = False
+    recovered: bool = False
     error: Optional[str] = None
     started_at: Optional[str] = None
     completed_at: Optional[str] = None
+    cancelled_at: Optional[str] = None
+    duration_ms: Optional[float] = None
 
 
 class DeepAgentResult(BaseModel):
@@ -118,6 +136,8 @@ class DeepAgentSession:
         self.workspace_root: Path = root
 
         self.max_subagents: int = max_subagents or settings.DEEP_AGENT_MAX_SUBAGENTS
+        self.max_delegation_depth: int = 2
+        self.max_concurrent_subagents: int = min(self.max_subagents, 4)
         self.model = model
         self.base_url = base_url
         self.enable_web_search = enable_web_search
@@ -133,6 +153,7 @@ class DeepAgentSession:
         self.plan: Optional[ExecutionPlan] = None
         self.shared_memory = SharedMemory()
         self.sub_agents: Dict[str, SubAgentRecord] = {}
+        self.cancelled_agents: set[str] = set()
         self.futures: Dict[str, Future] = {}
         self.artifacts_written: List[str] = []
         self.executor = ThreadPoolExecutor(max_workers=self.max_subagents)
@@ -349,6 +370,15 @@ def restore_session_from_run(session: DeepAgentSession, run_id: str) -> bool:
 
         for rel in saved.get("workspace_artifacts") or []:
             session.record_artifact(rel)
+
+        for sa_data in saved.get("sub_agents") or []:
+            if isinstance(sa_data, dict) and sa_data.get("agent_id"):
+                rec = SubAgentRecord(**sa_data)
+                session.sub_agents[rec.agent_id] = rec
+        if session.sub_agents:
+            from app.agent.deep_subagents import recover_stale_subagents
+
+            recover_stale_subagents(session.sub_agents, stale_seconds=0.0)
 
     return True
 

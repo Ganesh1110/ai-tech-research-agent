@@ -718,6 +718,13 @@ class DeepAgent:
                 metrics_dict["parallel_scheduler"] = scheduler_runs
             if replan_events:
                 metrics_dict["advanced_planning"] = replan_events
+            if session.sub_agents:
+                from app.agent.deep_subagents import build_agent_hierarchy
+
+                metrics_dict["agent_hierarchy"] = build_agent_hierarchy(
+                    session.sub_agents,
+                    usage_by_agent=usage_tracker.by_agent,
+                )
 
             all_sources = [
                 {
