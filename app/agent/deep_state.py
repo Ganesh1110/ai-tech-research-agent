@@ -47,6 +47,7 @@ class ExecutionPlan(BaseModel):
     strategy: str = ""
     success_criteria: str = ""
     revision: int = 1
+    replan_count: int = 0
     todos: List[TodoItem] = Field(default_factory=list)
     history: List[str] = Field(default_factory=list)
     created_at: str = Field(default_factory=lambda: datetime.now().isoformat())
@@ -185,6 +186,17 @@ class DeepAgentSession:
                     "READY TODOS (unblocked, can run in parallel): "
                     + ", ".join(t.id for t in ready)
                 )
+
+            if self.plan and self.plan.todos and any(t.dependencies for t in self.plan.todos):
+                from app.agent.deep_planning import compute_critical_path, execution_waves
+
+                waves = execution_waves(self.plan.todos)
+                crit = compute_critical_path(self.plan.todos)
+                if waves:
+                    waves_str = " -> ".join("[" + ", ".join(w) + "]" for w in waves)
+                    lines.append(f"DAG WAVES: {waves_str}")
+                if crit:
+                    lines.append(f"CRITICAL PATH: {' -> '.join(crit)}")
 
             if self.memory_context:
                 lines.append(self.memory_context)

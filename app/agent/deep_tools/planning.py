@@ -5,6 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from app.agent.deep_planning import (
+    decompose_task,
+    optimize_dependencies,
+    validate_dag,
+)
 from app.agent.deep_state import (
     DeepAgentSession,
     ExecutionPlan,
@@ -95,6 +100,7 @@ class PlanningTools:
                     )
                 )
 
+            previous_todos = list(session.plan.todos)
             if replace:
                 session.plan.todos = new_items
             else:
@@ -105,12 +111,26 @@ class PlanningTools:
                     session.plan.todos.append(item)
                     existing_ids.add(item.id)
 
+            dag_val = validate_dag(session.plan.todos)
+            if not dag_val.valid:
+                session.plan.todos = previous_todos
+                return ToolResult(
+                    success=False,
+                    error=f"Invalid todo dependency cycle detected: {dag_val.cycles}",
+                )
+
+            dag_metrics = optimize_dependencies(session.plan.todos)
             session.plan.updated_at = datetime.now().isoformat()
             return ToolResult(
                 success=True,
                 data={
                     "count": len(session.plan.todos),
                     "todos": [t.model_dump() for t in session.plan.todos],
+                    "waves": dag_metrics.waves,
+                    "critical_path": dag_metrics.critical_path,
+                    "removed_redundant_edges": [
+                        list(e) for e in dag_metrics.removed_redundant_edges
+                    ],
                 },
             )
 
@@ -209,8 +229,64 @@ class PlanningTools:
                 if not res.success:
                     return res
 
+            dag_metrics = optimize_dependencies(session.plan.todos)
             session.plan.history.append(
                 f"rev {session.plan.revision}: {reason.strip()} ({datetime.now().isoformat()})"
             )
             session.plan.updated_at = datetime.now().isoformat()
-            return ToolResult(success=True, data=session.plan.model_dump())
+            payload = session.plan.model_dump()
+            payload["waves"] = dag_metrics.waves
+            payload["critical_path"] = dag_metrics.critical_path
+            return ToolResult(success=True, data=payload)
+
+    @staticmethod
+    def decompose_todo(
+        session: DeepAgentSession,
+        todo_id: str,
+        subtasks: List[Dict[str, Any]],
+        mode: str = "parallel",
+    ) -> ToolResult:
+        """Decompose a coarse or blocked todo into smaller dependency-linked sub-todos."""
+        with session.lock:
+            if session.plan is None or not session.plan.todos:
+                return ToolResult(success=False, error="No execution plan or todos exist")
+            ok, created, err = decompose_task(
+                session.plan, todo_id=todo_id, subtasks=subtasks, mode=mode
+            )
+            if not ok:
+                return ToolResult(success=False, error=err or "Task decomposition failed")
+            dag_metrics = optimize_dependencies(session.plan.todos)
+            return ToolResult(
+                success=True,
+                data={
+                    "decomposed_todo_id": todo_id,
+                    "created": [c.model_dump() for c in created],
+                    "waves": dag_metrics.waves,
+                    "critical_path": dag_metrics.critical_path,
+                },
+            )
+
+    @staticmethod
+    def optimize_plan(session: DeepAgentSession) -> ToolResult:
+        """Validate DAG, remove redundant transitive dependencies, and boost critical-path priorities."""
+        with session.lock:
+            if session.plan is None or not session.plan.todos:
+                return ToolResult(success=False, error="No execution plan or todos exist")
+            val = validate_dag(session.plan.todos)
+            if not val.valid:
+                return ToolResult(
+                    success=False,
+                    error=f"Plan DAG contains cycles: {val.cycles}",
+                )
+            dag_metrics = optimize_dependencies(session.plan.todos)
+            return ToolResult(
+                success=True,
+                data={
+                    "waves": dag_metrics.waves,
+                    "critical_path": dag_metrics.critical_path,
+                    "removed_redundant_edges": [
+                        list(e) for e in dag_metrics.removed_redundant_edges
+                    ],
+                    "boosted_priorities": dag_metrics.boosted_priorities,
+                },
+            )

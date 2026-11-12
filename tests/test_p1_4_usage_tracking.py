@@ -599,6 +599,69 @@ class TestUsageTrackingIntegration(unittest.TestCase):
         self.assertEqual(results["req-A"], 121)
         self.assertEqual(results["req-B"], 232)
 
+    def test_17_multiprocess_budget_reservation_and_full_lifecycle(self):
+        import multiprocessing
+
+        ctx = multiprocessing.get_context("spawn")
+        q = ctx.Queue()
+        procs = [
+            ctx.Process(
+                target=_mp_reserve_worker,
+                args=(str(self._db_path), "run-mp-1", i, q),
+            )
+            for i in range(4)
+        ]
+        for p in procs:
+            p.start()
+        for p in procs:
+            p.join(timeout=15)
+            self.assertEqual(p.exitcode, 0)
+
+        outcomes = [q.get(timeout=5) for _ in procs]
+        self.assertEqual(outcomes.count(True), 1)
+        self.assertEqual(outcomes.count(False), 3)
+
+        # Full reservation lifecycle: reserve 60 -> record 35 actual -> reconcile -> 65 remaining
+        tr = DeepUsageTracker(run_id="run-lifecycle-1", max_tokens=100, persist_events=True)
+        self.assertIsNone(tr.reserve_budget(estimated_tokens=60, reservation_id="res-lc-1"))
+        tr.record_llm_call(
+            step_number=1,
+            agent_id="worker-1",
+            provider="hosted",
+            model="gpt-4o-mini",
+            operation="parallel_task",
+            latency_ms=8.0,
+            response_data={"usage": {"prompt_tokens": 25, "completion_tokens": 10}},
+        )
+        rec = tr.reconcile_reservation(
+            reserved_tokens=60, actual_tokens=35, reservation_id="res-lc-1"
+        )
+        self.assertTrue(rec["reconciled"])
+        # Remaining budget is 100 - 35 = 65 -> reserving 65 succeeds, then 1 more is rejected
+        self.assertIsNone(tr.reserve_budget(estimated_tokens=65, reservation_id="res-lc-2"))
+        self.assertIsNotNone(tr.reserve_budget(estimated_tokens=1, reservation_id="res-lc-3"))
+
+
+def _mp_reserve_worker(db_path: str, run_id: str, idx: int, out_queue) -> None:
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    import app.database.db as db_mod
+    from app.agent.deep_usage_tracker import DeepUsageTracker
+
+    eng = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    db_mod.engine = eng
+    db_mod.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+    try:
+        tr = DeepUsageTracker(run_id=run_id, max_tokens=100, persist_events=True)
+        err = tr.reserve_budget(
+            estimated_tokens=60,
+            worker_id=f"mp-{idx}",
+            reservation_id=f"mp-res-{idx}",
+        )
+        out_queue.put(err is None)
+    finally:
+        eng.dispose()
+
 
 if __name__ == "__main__":
     unittest.main()

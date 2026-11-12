@@ -24,6 +24,7 @@ from app.agent.deep_approvals import (
 from app.agent.deep_evaluator import EvaluationDecision, IndependentEvaluator
 from app.agent.deep_memory import MemoryManager
 from app.agent.deep_permissions import PermissionPolicy
+from app.agent.deep_planning import DynamicReplanner
 from app.agent.deep_scheduler import ParallelTaskScheduler
 from app.agent.deep_self_correction import SelfCorrectionEngine
 from app.agent.deep_usage_tracker import DeepUsageTracker
@@ -327,6 +328,8 @@ class DeepAgent:
         eval_revisions = 0
         last_eval_report = None
         self_correction = SelfCorrectionEngine()
+        replanner = DynamicReplanner()
+        replan_events: List[Dict[str, Any]] = []
         scheduler_runs: List[Dict[str, Any]] = []
 
         try:
@@ -667,6 +670,22 @@ class DeepAgent:
                     )
                     sched_res = sched.run()
                     scheduler_runs.append(sched_res.to_dict())
+                    if sched_res.failed_ids or sched_res.blocked_ids:
+                        replan_out = replanner.analyze_and_replan(
+                            session=session,
+                            reason="Parallel scheduler encountered failed/blocked tasks",
+                            failed_todo_ids=list(sched_res.failed_ids or []),
+                        )
+                        if replan_out.replanned:
+                            replan_events.append(
+                                {
+                                    "revision": replan_out.revision,
+                                    "reason": replan_out.reason,
+                                    "actions": replan_out.actions,
+                                    "waves": replan_out.waves,
+                                    "critical_path": replan_out.critical_path,
+                                }
+                            )
                 persist_checkpoint(session, objective=objective, total_steps=step_idx)
 
                 if is_final and candidate_answer and not needs_recovery:
@@ -697,6 +716,8 @@ class DeepAgent:
                 metrics_dict["evaluation"] = last_eval_report.model_dump()
             if scheduler_runs:
                 metrics_dict["parallel_scheduler"] = scheduler_runs
+            if replan_events:
+                metrics_dict["advanced_planning"] = replan_events
 
             all_sources = [
                 {
