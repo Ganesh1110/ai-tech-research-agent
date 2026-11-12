@@ -23,6 +23,7 @@ from app.agent.deep_approvals import (
 )
 from app.agent.deep_permissions import PermissionPolicy
 from app.agent.deep_self_correction import SelfCorrectionEngine
+from app.agent.deep_usage_tracker import DeepUsageTracker
 from app.agent.deep_state import (
     DeepAgentResult,
     DeepAgentSession,
@@ -117,6 +118,8 @@ class DeepAgent:
         system_prompt: Optional[str] = None,
         permission_policy: Optional[PermissionPolicy] = None,
         approval_policy: Optional[ApprovalPolicy] = None,
+        max_tokens: Optional[int] = None,
+        max_cost_usd: Optional[float] = None,
     ):
         self.model = model or settings.OLLAMA_MODEL
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
@@ -129,6 +132,9 @@ class DeepAgent:
         self.system_prompt = system_prompt or load_system_prompt()
         self.permission_policy = permission_policy or PermissionPolicy(profile="full")
         self.approval_policy = approval_policy or ApprovalPolicy()
+        self.max_tokens = max_tokens
+        self.max_cost_usd = max_cost_usd
+        self._last_response_data: Optional[Dict[str, Any]] = None
         self.metrics = metrics_collector or MetricsCollector()
         self.client = OllamaClient(
             model=self.model,
@@ -153,6 +159,7 @@ class DeepAgent:
         }
         response = self.client._post("/api/chat", payload, timeout=timeout)
         data = response.json()
+        self._last_response_data = data if isinstance(data, dict) else None
         message = data.get("message") or {}
         content = message.get("content", "")
 
@@ -248,6 +255,17 @@ class DeepAgent:
         )
         if resume_run_id:
             restore_session_from_run(session, resume_run_id)
+        usage_tracker = DeepUsageTracker(
+            run_id=session.run_id,
+            max_tokens=self.max_tokens,
+            max_cost_usd=self.max_cost_usd,
+        )
+        session.usage_tracker = usage_tracker
+        provider_label = (
+            "local"
+            if "127.0.0.1" in self.base_url or "localhost" in self.base_url
+            else settings.LLM_PROVIDER
+        )
         self.metrics.start_run(
             objective=objective,
             workflow_type="deep_agent",
@@ -313,6 +331,13 @@ class DeepAgent:
                     logger.warning("DeepAgent execution budget exhausted at step %d", step_idx)
                     break
 
+                budget_block = usage_tracker.check_budget()
+                if budget_block:
+                    logger.warning("DeepAgent stopped before LLM call: %s", budget_block)
+                    self.metrics.record_error(budget_block)
+                    final_answer = final_answer or f"Stopped due to usage budget: {budget_block}"
+                    break
+
                 step_t0 = time.monotonic()
                 prompt = DEEP_AGENT_STEP_PROMPT.format(
                     objective=objective,
@@ -323,10 +348,23 @@ class DeepAgent:
                     recent_history=self._format_recent_history(steps),
                 )
 
+                self._last_response_data = None
+                llm_t0 = time.monotonic()
                 raw_reply = call_with_deadline(
                     self._call_llm,
                     prompt=prompt,
                     deadline=effective_deadline,
+                )
+                usage_tracker.record_llm_call(
+                    step_number=step_idx,
+                    agent_id="coordinator",
+                    provider=provider_label,
+                    model=self.model,
+                    operation="coordinator_retry" if verification_retries > 0 else "coordinator_step",
+                    latency_ms=(time.monotonic() - llm_t0) * 1000.0,
+                    response_data=self._last_response_data,
+                    prompt_text=prompt,
+                    reply_text=raw_reply or "",
                 )
                 parsed = _parse_json_response(raw_reply)
                 if not parsed:
@@ -543,6 +581,7 @@ class DeepAgent:
             metrics_dict = self.metrics.to_dict()
             metrics_dict["completion_verification"] = self._verify_completion(session)
             metrics_dict["self_correction"] = self_correction.summary()
+            metrics_dict["usage"] = usage_tracker.summary()
 
             all_sources = [
                 {

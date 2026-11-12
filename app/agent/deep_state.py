@@ -118,6 +118,7 @@ class DeepAgentSession:
         self.deadline = deadline
         self.permission_policy = permission_policy or PermissionPolicy(profile="full")
         self.approval_policy = approval_policy or ApprovalPolicy()
+        self.usage_tracker: Optional[Any] = None
 
         self.lock = threading.RLock()
         self.plan: Optional[ExecutionPlan] = None

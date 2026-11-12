@@ -1675,6 +1675,8 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         approval_policy=ApprovalPolicy(
             require_approval_for=set(request.require_approval_for or [])
         ),
+        max_tokens=request.max_tokens,
+        max_cost_usd=request.max_cost_usd,
     )
     result = deep_agent.run(
         objective=request.objective,
@@ -1696,6 +1698,7 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         pending_approvals=list(result.pending_approvals or []),
         approvals=list_approvals(run_id=result.run_id),
         self_correction=(result.metrics or {}).get("self_correction"),
+        usage=(result.metrics or {}).get("usage"),
         completed_at=result.completed_at,
     )
 
@@ -1736,6 +1739,23 @@ def decide_deep_agent_approval(
         code = 404 if err and "not found" in err.lower() else 400
         raise HTTPException(status_code=code, detail=err or "Approval decision failed")
     return {"ok": True, "approval": record}
+
+
+@router.get("/deep-agent/usage")
+def get_deep_agent_usage(
+    run_id: Optional[str] = None,
+    limit: int = 50,
+) -> Dict[str, Any]:
+    from app.agent.deep_usage_tracker import get_usage_history
+
+    events = get_usage_history(run_id=run_id, limit=limit)
+    return {
+        "count": len(events),
+        "total_tokens": sum(e["total_tokens"] for e in events),
+        "actual_cost_usd": round(sum(e["actual_cost_usd"] for e in events), 8),
+        "estimated_cost_usd": round(sum(e["estimated_cost_usd"] for e in events), 8),
+        "events": events,
+    }
 
 
 # ---- Knowledge Base --------------------------------------------------

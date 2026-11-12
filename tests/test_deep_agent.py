@@ -889,3 +889,77 @@ class TestDeepAgentLoop(unittest.TestCase):
             sc = result.metrics["self_correction"]
             self.assertEqual(sc["total_failures"], 2)
             self.assertEqual(sc["failures_by_category"]["not_found"], 2)
+
+    def test_token_cost_tracking_and_budget_enforcement(self):
+        from fastapi.testclient import TestClient
+        from app.agent.deep_usage_tracker import DeepUsageTracker, normalize_token_usage
+        from app.api.server import app
+        from app.database.db import create_tables
+
+        create_tables()
+
+        # 1. Normalization: OpenAI, Ollama, and estimated fallback
+        oai = normalize_token_usage({"usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150}})
+        self.assertFalse(oai["is_estimated"])
+        self.assertEqual(oai["total_tokens"], 150)
+
+        oll = normalize_token_usage({"prompt_eval_count": 80, "eval_count": 20})
+        self.assertFalse(oll["is_estimated"])
+        self.assertEqual(oll["total_tokens"], 100)
+
+        est = normalize_token_usage(None, prompt_text="abcd" * 10, reply_text="abcd" * 5)
+        self.assertTrue(est["is_estimated"])
+        self.assertEqual(est["usage_source"], "estimated")
+        self.assertEqual(est["total_tokens"], 15)
+
+        # 2. Local vs Hosted cost separation
+        tracker = DeepUsageTracker(run_id="usage-test-1", persist_events=False)
+        local_res = tracker.record_llm_call(
+            step_number=1,
+            agent_id="coordinator",
+            provider="local",
+            model="llama3.1:8b",
+            operation="coordinator_step",
+            latency_ms=42.0,
+            response_data={"prompt_eval_count": 1000, "eval_count": 500},
+        )
+        self.assertEqual(local_res["actual_cost_usd"], 0.0)
+        self.assertGreater(local_res["estimated_cost_usd"], 0.0)
+
+        # 3. Pre-call budget enforcement in DeepAgent.run()
+        step1_reply = json.dumps(
+            {
+                "thought": "Step 1",
+                "status": "executing",
+                "tool_calls": [
+                    {"tool": "ls", "arguments": {}, "reason": "Inspect workspace"}
+                ],
+                "is_final": False,
+                "final_answer": "",
+            }
+        )
+        call_count = 0
+
+        def counting_llm(prompt, system_prompt=None, timeout=None):
+            nonlocal call_count
+            call_count += 1
+            return step1_reply
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # max_tokens=10 ensures step 1 exceeds budget and step 2 is blocked BEFORE _call_llm
+            agent = DeepAgent(workspace_root=tmpdir, max_steps=5, max_tokens=10)
+            with patch.object(agent, "_call_llm", side_effect=counting_llm):
+                result = agent.run("Budget enforcement test")
+
+        self.assertEqual(call_count, 1)
+        usage = result.metrics["usage"]
+        self.assertTrue(usage["budget"]["exceeded"])
+        self.assertIn("Stopped due to usage budget", result.final_answer)
+
+        # 4. Usage history API endpoint
+        client = TestClient(app)
+        resp = client.get(f"/api/deep-agent/usage?run_id={result.run_id}")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["count"], 1)
+        self.assertGreater(body["total_tokens"], 10)

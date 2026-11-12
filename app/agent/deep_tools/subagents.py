@@ -117,6 +117,9 @@ class SubAgentTools:
             record.completed_at = None
 
         def _worker() -> SubAgentRecord:
+            import time as _time
+
+            t0 = _time.monotonic()
             try:
                 worker = (
                     agent_factory()
@@ -140,6 +143,19 @@ class SubAgentTools:
 
                 result = worker.run(objective=full_objective, deadline=session.deadline)
                 sources = _normalize_sources(result.sources)
+                if session.usage_tracker is not None:
+                    session.usage_tracker.record_llm_call(
+                        step_number=0,
+                        agent_id=agent_id,
+                        provider="local"
+                        if "127.0.0.1" in (session.base_url or "") or "localhost" in (session.base_url or "")
+                        else "hosted",
+                        model=session.model or "",
+                        operation="subagent_run",
+                        latency_ms=(_time.monotonic() - t0) * 1000.0,
+                        prompt_text=full_objective,
+                        reply_text=result.final_answer or "",
+                    )
                 with session.lock:
                     record.status = (
                         SubAgentStatus.COMPLETED

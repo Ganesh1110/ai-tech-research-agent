@@ -204,6 +204,8 @@ class Settings:
     AGENT_WORKSPACE_DIR = os.getenv("AGENT_WORKSPACE_DIR", "./agent_workspace")
     DEEP_AGENT_MAX_STEPS = max(1, int(os.getenv("DEEP_AGENT_MAX_STEPS", "20")))
     DEEP_AGENT_MAX_SUBAGENTS = max(1, int(os.getenv("DEEP_AGENT_MAX_SUBAGENTS", "5")))
+    DEEP_AGENT_MAX_TOKENS_PER_RUN = max(0, int(os.getenv("DEEP_AGENT_MAX_TOKENS_PER_RUN", "0")))
+    DEEP_AGENT_MAX_COST_USD_PER_RUN = max(0.0, float(os.getenv("DEEP_AGENT_MAX_COST_USD_PER_RUN", "0.0")))
 
 
 settings = Settings()

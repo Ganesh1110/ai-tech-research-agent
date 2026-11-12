@@ -1381,6 +1381,53 @@ class DeepAgentApproval(Base):
     )
 
 
+class DeepAgentUsageEvent(Base):
+
+    """Persisted per-LLM-call token, latency, and cost record for Deep Agent runs."""
+
+    __tablename__ = "deep_agent_usage_events"
+
+    __table_args__ = (
+        Index("idx_deep_agent_usage_run_id", "run_id"),
+        Index("idx_deep_agent_usage_agent_id", "agent_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+
+    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    step_number: Mapped[int] = mapped_column(Integer, default=0)
+
+    agent_id: Mapped[str] = mapped_column(String(64), default="coordinator")
+
+    provider: Mapped[str] = mapped_column(String(32), default="hosted")
+
+    model: Mapped[str] = mapped_column(String(128), default="")
+
+    operation: Mapped[str] = mapped_column(String(64), default="coordinator_step")
+
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+
+    usage_source: Mapped[str] = mapped_column(String(32), default="provider")
+
+    is_estimated: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    actual_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+
+    estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+
+    latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+
 __all__ = [
 
     "TechFramework",
@@ -1434,5 +1481,7 @@ __all__ = [
     "DeepAgentTodo",
 
     "DeepAgentApproval",
+
+    "DeepAgentUsageEvent",
 
 ]

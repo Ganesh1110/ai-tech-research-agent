@@ -97,6 +97,8 @@ class DeepAgentRunRequest(BaseModel):
     approval_id: Optional[str] = Field(None, description="Approved approval_id to execute on resume")
     require_approval_for: Optional[List[str]] = Field(None, description="Optional list of tool names requiring human approval")
     permission_profile: str = Field("full", description="Tool permission profile: full, research_only, read_only, planner_only")
+    max_tokens: Optional[int] = Field(None, ge=1, description="Optional per-run token budget")
+    max_cost_usd: Optional[float] = Field(None, ge=0.0, description="Optional per-run USD cost budget")
     enable_web_search: bool = Field(True, description="Enable live web research in sub-agents")
     search_engine: Optional[str] = Field("all", description="Search engine: all, google, or bing")
     provider: Optional[str] = Field(None, description="'local', 'hosted', or 'custom'")
@@ -118,6 +120,7 @@ class DeepAgentRunResponse(BaseModel):
     pending_approvals: List[Dict[str, Any]] = Field(default_factory=list)
     approvals: List[Dict[str, Any]] = Field(default_factory=list)
     self_correction: Optional[Dict[str, Any]] = None
+    usage: Optional[Dict[str, Any]] = None
     completed_at: Optional[str] = None
 
 

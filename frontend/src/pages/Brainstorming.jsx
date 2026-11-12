@@ -236,6 +236,7 @@ export function Brainstorming({
           workspaceArtifacts: data.workspace_artifacts || [],
           pendingApprovals: data.pending_approvals || [],
           selfCorrection: data.self_correction || null,
+          usage: data.usage || null,
         }
       } else if (mode === "orchestrate" || searchMode === "deep") {
         const data = await runOrchestrate({
@@ -826,6 +827,15 @@ export function Brainstorming({
                                 {m.deepAgentMeta.selfCorrection.total_failures} failure(s),{" "}
                                 {m.deepAgentMeta.selfCorrection.recoveries_succeeded} recovered,{" "}
                                 {m.deepAgentMeta.selfCorrection.budget_remaining} budget left
+                              </div>
+                            )}
+                            {m.deepAgentMeta.usage && (
+                              <div style={{ marginTop: "0.4rem", opacity: 0.85 }}>
+                                <strong>Usage & Cost:</strong>{" "}
+                                {m.deepAgentMeta.usage.total_tokens} tokens ({m.deepAgentMeta.usage.llm_calls} LLM calls) ·{" "}
+                                API: ${Number(m.deepAgentMeta.usage.actual_cost_usd || 0).toFixed(5)} ·{" "}
+                                Est: ${Number(m.deepAgentMeta.usage.estimated_cost_usd || 0).toFixed(5)}
+                                {m.deepAgentMeta.usage.has_estimated_tokens ? " (estimated tokens)" : ""}
                               </div>
                             )}
                             {m.deepAgentMeta.pendingApprovals?.length > 0 && (
