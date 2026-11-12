@@ -34,6 +34,7 @@ from app.api.schemas import (
     CircuitBreakersListResponse,
     CyclesResponse,
     CycleResponse,
+    DeepAgentApprovalDecisionRequest,
     DeepAgentRunRequest,
     DeepAgentRunResponse,
     DiscoveriesResponse,
@@ -1655,6 +1656,7 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
     else:
         target_model = settings.OLLAMA_MODEL
 
+    from app.agent.deep_approvals import ApprovalPolicy, list_approvals
     from app.agent.deep_permissions import PERMISSION_PROFILES, PermissionPolicy
 
     if request.permission_profile not in PERMISSION_PROFILES:
@@ -1670,10 +1672,14 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         enable_web_search=request.enable_web_search,
         search_engines=engines,
         permission_policy=PermissionPolicy(profile=request.permission_profile),
+        approval_policy=ApprovalPolicy(
+            require_approval_for=set(request.require_approval_for or [])
+        ),
     )
     result = deep_agent.run(
         objective=request.objective,
         resume_run_id=request.resume_run_id,
+        approval_id=request.approval_id,
     )
     persist_deep_agent_result(result)
     return DeepAgentRunResponse(
@@ -1687,6 +1693,8 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         sub_agents=[sa.model_dump() for sa in result.sub_agents],
         sources=list(result.sources or []),
         workspace_artifacts=list(result.workspace_artifacts or []),
+        pending_approvals=list(result.pending_approvals or []),
+        approvals=list_approvals(run_id=result.run_id),
         completed_at=result.completed_at,
     )
 
@@ -1697,6 +1705,36 @@ def get_deep_agent_run(run_id: str) -> DeepAgentRunResponse:
     if data is None:
         raise HTTPException(status_code=404, detail=f"Deep Agent run '{run_id}' not found")
     return DeepAgentRunResponse(**data)
+
+
+@router.get("/deep-agent/approvals")
+def get_deep_agent_approvals(
+    run_id: Optional[str] = None,
+    status: Optional[str] = None,
+) -> Dict[str, Any]:
+    from app.agent.deep_approvals import list_approvals
+
+    items = list_approvals(run_id=run_id, status=status)
+    return {"count": len(items), "approvals": items}
+
+
+@router.post("/deep-agent/approvals/{approval_id}/decide")
+def decide_deep_agent_approval(
+    approval_id: str,
+    request: DeepAgentApprovalDecisionRequest,
+) -> Dict[str, Any]:
+    from app.agent.deep_approvals import decide_approval
+
+    ok, record, err = decide_approval(
+        approval_id=approval_id,
+        decision=request.decision,
+        decided_by=request.decided_by,
+        note=request.note,
+    )
+    if not ok:
+        code = 404 if err and "not found" in err.lower() else 400
+        raise HTTPException(status_code=code, detail=err or "Approval decision failed")
+    return {"ok": True, "approval": record}
 
 
 # ---- Knowledge Base --------------------------------------------------

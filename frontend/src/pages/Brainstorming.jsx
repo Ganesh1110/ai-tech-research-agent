@@ -10,7 +10,7 @@ import {
   BrainIcon,
   XIcon,
 } from "../components/common/Icons"
-import { runAgent, runOrchestrate, runDeepAgent, fetchConfig, fetchWebSourceContent } from "../services/api"
+import { runAgent, runOrchestrate, runDeepAgent, decideDeepAgentApproval, fetchConfig, fetchWebSourceContent } from "../services/api"
 import { FormattedMessage } from "../components/common/FormattedMessage"
 import { getSectionKicker } from "../components/layout/navigation"
 import {
@@ -227,12 +227,14 @@ export function Brainstorming({
         sourcesCount = sourceItems.length
         deepAgentMeta = {
           runId: data.run_id,
+          objective: data.objective || text.trim(),
           status: data.status,
           totalSteps: data.total_steps,
           plan: data.plan,
           todos: data.todos || [],
           subAgents: data.sub_agents || [],
           workspaceArtifacts: data.workspace_artifacts || [],
+          pendingApprovals: data.pending_approvals || [],
         }
       } else if (mode === "orchestrate" || searchMode === "deep") {
         const data = await runOrchestrate({
@@ -307,6 +309,76 @@ export function Brainstorming({
       }
       setMessages((prev) => [...prev, errorMsg])
       toast.error(`Research query failed: ${err.message || "Request error"}`)
+    } finally {
+      setIsSending(false)
+    }
+  }
+
+  const handleApprovalDecision = async (msg, approval, decision) => {
+    if (isSending) return
+    setIsSending(true)
+    try {
+      await decideDeepAgentApproval(approval.approval_id, decision, "founder")
+      setMessages((prev) =>
+        prev.map((item) =>
+          item.id === msg.id && item.deepAgentMeta
+            ? {
+                ...item,
+                deepAgentMeta: {
+                  ...item.deepAgentMeta,
+                  pendingApprovals: (item.deepAgentMeta.pendingApprovals || []).filter(
+                    (a) => a.approval_id !== approval.approval_id
+                  ),
+                },
+              }
+            : item
+        )
+      )
+      if (decision === "approved") {
+        const resumed = await runDeepAgent({
+          objective: msg.deepAgentMeta.objective,
+          resumeRunId: msg.deepAgentMeta.runId,
+          approvalId: approval.approval_id,
+          enableWebSearch: webSearchEnabled,
+          searchEngine,
+          provider: runtimeProvider,
+        })
+        const resumedItems = resumed.sources || []
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now() + 2,
+            role: "agent",
+            content: resumed.final_answer || "Approved action executed and run resumed.",
+            timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            sourcesCount: resumedItems.length,
+            sourceItems: resumedItems,
+            providerUsed: runtimeProvider,
+            deepAgentMeta: {
+              runId: resumed.run_id,
+              objective: resumed.objective,
+              status: resumed.status,
+              totalSteps: resumed.total_steps,
+              plan: resumed.plan,
+              todos: resumed.todos || [],
+              subAgents: resumed.sub_agents || [],
+              workspaceArtifacts: resumed.workspace_artifacts || [],
+              pendingApprovals: resumed.pending_approvals || [],
+            },
+          },
+        ])
+      }
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + 3,
+          role: "agent",
+          content: `Approval action failed: ${humanizeError(err)}`,
+          isError: true,
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        },
+      ])
     } finally {
       setIsSending(false)
     }
@@ -744,6 +816,34 @@ export function Brainstorming({
                                 <strong>Workspace Artifacts:</strong>{" "}
                                 {m.deepAgentMeta.workspaceArtifacts.map((p) => (
                                   <code key={p} style={{ marginRight: "0.4rem" }}>{p}</code>
+                                ))}
+                              </div>
+                            )}
+                            {m.deepAgentMeta.pendingApprovals?.length > 0 && (
+                              <div style={{ marginTop: "0.6rem", paddingTop: "0.5rem", borderTop: "1px solid rgba(255,255,255,0.1)" }}>
+                                <strong>Pending Human Approval:</strong>
+                                {m.deepAgentMeta.pendingApprovals.map((appr) => (
+                                  <div key={appr.approval_id} style={{ marginTop: "0.35rem", display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+                                    <span>
+                                      <code>{appr.tool_name}</code> (<code>{appr.approval_id}</code>)
+                                    </span>
+                                    <Button
+                                      variant="primary"
+                                      size="sm"
+                                      disabled={isSending}
+                                      onClick={() => handleApprovalDecision(m, appr, "approved")}
+                                    >
+                                      Approve & Resume
+                                    </Button>
+                                    <Button
+                                      variant="secondary"
+                                      size="sm"
+                                      disabled={isSending}
+                                      onClick={() => handleApprovalDecision(m, appr, "rejected")}
+                                    >
+                                      Reject
+                                    </Button>
+                                  </div>
                                 ))}
                               </div>
                             )}

@@ -633,3 +633,148 @@ class TestDeepAgentLoop(unittest.TestCase):
             self.assertFalse(result.steps[0].tool_results[0].success)
             self.assertIn("Permission denied", result.steps[0].tool_results[0].error)
             self.assertFalse((Path(tmpdir) / "unauthorized.md").exists())
+
+    def test_human_approval_pause_decide_resume_and_security_guards(self):
+        from datetime import datetime, timedelta, timezone
+        from fastapi.testclient import TestClient
+        import app.database.db as db_module
+        from app.agent.deep_approvals import (
+            ApprovalPolicy,
+            consume_and_execute_approval,
+            create_approval_request,
+            decide_approval,
+        )
+        from app.agent.deep_permissions import PermissionPolicy
+        from app.agent.deep_state import DeepAgentSession
+        from app.agent.deep_tools import DEEP_TOOL_REGISTRY
+        from app.api.server import app
+        from app.database.db import create_tables
+        from app.database.models import DeepAgentApproval
+
+        create_tables()
+
+        # 1. Pause for approval -> Approve via API -> Resume via API -> Execute & Complete
+        pause_reply = json.dumps(
+            {
+                "thought": "Write deliverable",
+                "status": "executing",
+                "tool_calls": [
+                    {
+                        "tool": "write_file",
+                        "arguments": {"path": "approved.md", "content": "approved-body"},
+                        "reason": "Save output",
+                    }
+                ],
+                "is_final": False,
+                "final_answer": "",
+            }
+        )
+        finish_reply = json.dumps(
+            {
+                "thought": "Approved write succeeded, finish",
+                "status": "completed",
+                "tool_calls": [],
+                "is_final": True,
+                "final_answer": "Done after approval.",
+            }
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            agent = DeepAgent(
+                workspace_root=tmpdir,
+                max_steps=4,
+                approval_policy=ApprovalPolicy(require_approval_for={"write_file"}),
+            )
+            with patch.object(agent, "_call_llm", return_value=pause_reply):
+                paused = agent.run("Write approved file")
+
+            self.assertEqual(paused.status, AgentStatus.AWAITING_APPROVAL)
+            self.assertEqual(len(paused.pending_approvals), 1)
+            appr_id = paused.pending_approvals[0]["approval_id"]
+            self.assertFalse((Path(tmpdir) / "approved.md").exists())
+
+            client = TestClient(app)
+            dec_resp = client.post(
+                f"/api/deep-agent/approvals/{appr_id}/decide",
+                json={"decision": "approved", "decided_by": "ganesh", "note": "Looks safe"},
+            )
+            self.assertEqual(dec_resp.status_code, 200)
+            self.assertEqual(dec_resp.json()["approval"]["status"], "approved")
+
+            with patch.object(agent, "_call_llm", return_value=finish_reply):
+                resumed = agent.run(
+                    "Write approved file",
+                    resume_run_id=paused.run_id,
+                    approval_id=appr_id,
+                )
+
+            self.assertEqual(resumed.status, AgentStatus.COMPLETED)
+            self.assertTrue((Path(tmpdir) / "approved.md").exists())
+            self.assertEqual(
+                (Path(tmpdir) / "approved.md").read_text(encoding="utf-8"),
+                "approved-body",
+            )
+
+            # Duplicate execution must be blocked
+            sess = DeepAgentSession(workspace_root=tmpdir)
+            try:
+                _, dup_res = consume_and_execute_approval(appr_id, sess, DEEP_TOOL_REGISTRY)
+                self.assertFalse(dup_res.success)
+                self.assertIn("completed", dup_res.error)
+
+                # Action substitution (tampered arguments) must be blocked
+                tampered = create_approval_request(
+                    run_id=paused.run_id,
+                    tool_name="write_file",
+                    arguments={"path": "safe.md", "content": "ok"},
+                )
+                decide_approval(tampered["approval_id"], "approved", "ganesh")
+                with db_module.SessionLocal() as db:
+                    row = db.get(DeepAgentApproval, tampered["approval_id"])
+                    row.arguments_json = {"path": "evil.md", "content": "pwned"}
+                    db.commit()
+                _, tamper_res = consume_and_execute_approval(
+                    tampered["approval_id"], sess, DEEP_TOOL_REGISTRY
+                )
+                self.assertFalse(tamper_res.success)
+                self.assertIn("arguments_hash", tamper_res.error)
+
+                # Expired approval must be blocked
+                expired = create_approval_request(
+                    run_id=paused.run_id,
+                    tool_name="write_file",
+                    arguments={"path": "late.md", "content": "late"},
+                )
+                decide_approval(expired["approval_id"], "approved", "ganesh")
+                with db_module.SessionLocal() as db:
+                    row = db.get(DeepAgentApproval, expired["approval_id"])
+                    row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=10)
+                    db.commit()
+                _, exp_res = consume_and_execute_approval(
+                    expired["approval_id"], sess, DEEP_TOOL_REGISTRY
+                )
+                self.assertFalse(exp_res.success)
+                self.assertIn("expired", exp_res.error)
+            finally:
+                sess.close()
+
+            # Permission revalidation on resume: research_only blocks approved write_file
+            ro_appr = create_approval_request(
+                run_id=paused.run_id,
+                tool_name="write_file",
+                arguments={"path": "ro_blocked.md", "content": "nope"},
+            )
+            decide_approval(ro_appr["approval_id"], "approved", "ganesh")
+            ro_sess = DeepAgentSession(
+                workspace_root=tmpdir,
+                permission_policy=PermissionPolicy(profile="research_only"),
+            )
+            try:
+                _, ro_res = consume_and_execute_approval(
+                    ro_appr["approval_id"], ro_sess, DEEP_TOOL_REGISTRY
+                )
+                self.assertFalse(ro_res.success)
+                self.assertIn("Permission denied", ro_res.error)
+                self.assertFalse((Path(tmpdir) / "ro_blocked.md").exists())
+            finally:
+                ro_sess.close()

@@ -10,6 +10,7 @@ class AgentStatus(str, Enum):
     EXECUTING = "executing"
     OBSERVING = "observing"
     REPLANNING = "replanning"
+    AWAITING_APPROVAL = "awaiting_approval"
     COMPLETED = "completed"
     FAILED = "failed"
 

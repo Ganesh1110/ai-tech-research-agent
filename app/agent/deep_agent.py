@@ -16,6 +16,11 @@ from app.agent.deadline import (
     new_deadline,
     remaining_seconds,
 )
+from app.agent.deep_approvals import (
+    ApprovalPolicy,
+    consume_and_execute_approval,
+    create_approval_request,
+)
 from app.agent.deep_permissions import PermissionPolicy
 from app.agent.deep_state import (
     DeepAgentResult,
@@ -110,6 +115,7 @@ class DeepAgent:
         tool_registry: Optional[DeepToolRegistry] = None,
         system_prompt: Optional[str] = None,
         permission_policy: Optional[PermissionPolicy] = None,
+        approval_policy: Optional[ApprovalPolicy] = None,
     ):
         self.model = model or settings.OLLAMA_MODEL
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
@@ -121,6 +127,7 @@ class DeepAgent:
         self.tool_registry = tool_registry or DEEP_TOOL_REGISTRY
         self.system_prompt = system_prompt or load_system_prompt()
         self.permission_policy = permission_policy or PermissionPolicy(profile="full")
+        self.approval_policy = approval_policy or ApprovalPolicy()
         self.metrics = metrics_collector or MetricsCollector()
         self.client = OllamaClient(
             model=self.model,
@@ -223,6 +230,7 @@ class DeepAgent:
         deadline: Optional[float] = None,
         budget_seconds: float = DEFAULT_EXECUTION_BUDGET_SECONDS,
         resume_run_id: Optional[str] = None,
+        approval_id: Optional[str] = None,
     ) -> DeepAgentResult:
         """Execute an objective using the 16-tool Deep Agent loop."""
         effective_deadline = deadline if deadline is not None else new_deadline(budget_seconds)
@@ -235,6 +243,7 @@ class DeepAgent:
             search_engines=self.search_engines,
             deadline=effective_deadline,
             permission_policy=self.permission_policy,
+            approval_policy=self.approval_policy,
         )
         if resume_run_id:
             restore_session_from_run(session, resume_run_id)
@@ -247,6 +256,7 @@ class DeepAgent:
         steps: List[AgentStep] = []
         final_answer: Optional[str] = None
         final_status = AgentStatus.FAILED
+        pending_approvals: List[Dict[str, Any]] = []
         tools_description = self.tool_registry.describe_tools(
             permission_policy=session.permission_policy
         )
@@ -254,6 +264,48 @@ class DeepAgent:
         max_verification_retries = 2
 
         try:
+            # If resuming with an explicit approved action, validate & execute it first
+            if approval_id:
+                appr_record, appr_res = consume_and_execute_approval(
+                    approval_id=approval_id,
+                    session=session,
+                    tool_registry=self.tool_registry,
+                )
+                tool_name = appr_record["tool_name"] if appr_record else "approved_action"
+                tool_args = appr_record["arguments"] if appr_record else {}
+                self.metrics.record_tool_call(
+                    tool=tool_name,
+                    success=appr_res.success,
+                    latency_seconds=0.0,
+                    arguments=tool_args,
+                    error=appr_res.error,
+                )
+                steps.append(
+                    AgentStep(
+                        step_number=0,
+                        status=AgentStatus.EXECUTING,
+                        thought=f"Executed human-approved action '{tool_name}' ({approval_id})",
+                        tool_calls=[
+                            ToolCall(
+                                tool=tool_name,
+                                arguments=tool_args,
+                                reason="Human-approved action",
+                            )
+                        ],
+                        tool_results=[
+                            ToolResult(
+                                tool=tool_name,
+                                success=appr_res.success,
+                                data=appr_res.data,
+                                error=appr_res.error,
+                            )
+                        ],
+                        observation=f"Approved action {approval_id} {'succeeded' if appr_res.success else f'failed: {appr_res.error}'}",
+                        timestamp=datetime.now().isoformat(),
+                    )
+                )
+                persist_checkpoint(session, objective=objective, total_steps=0)
+
             for step_idx in range(1, self.max_steps + 1):
                 if remaining_seconds(effective_deadline) <= 1.0:
                     logger.warning("DeepAgent execution budget exhausted at step %d", step_idx)
@@ -303,7 +355,38 @@ class DeepAgent:
 
                 tool_calls = _normalize_tool_calls(parsed.get("tool_calls"))
                 tool_results: List[ToolResult] = []
+                paused_for_approval = False
                 for tc in tool_calls:
+                    # Permission enforcement always runs before approval gating
+                    if (
+                        session.permission_policy.is_allowed(tc.tool)
+                        and session.approval_policy.requires_approval(tc.tool)
+                    ):
+                        persist_checkpoint(
+                            session,
+                            objective=objective,
+                            total_steps=step_idx,
+                            status=AgentStatus.AWAITING_APPROVAL.value,
+                        )
+                        appr = create_approval_request(
+                            run_id=session.run_id,
+                            tool_name=tc.tool,
+                            arguments=tc.arguments,
+                            reason=tc.reason or parsed.get("thought") or "",
+                            ttl_seconds=session.approval_policy.ttl_seconds,
+                        )
+                        pending_approvals.append(appr)
+                        tool_results.append(
+                            ToolResult(
+                                tool=tc.tool,
+                                success=False,
+                                data={"approval": appr},
+                                error=f"Awaiting human approval ({appr['approval_id']})",
+                            )
+                        )
+                        paused_for_approval = True
+                        break
+
                     tool_t0 = time.monotonic()
                     res = self.tool_registry.execute(
                         name=tc.tool,
@@ -325,6 +408,25 @@ class DeepAgent:
                             error=res.error,
                         )
                     )
+
+                if paused_for_approval:
+                    steps.append(
+                        AgentStep(
+                            step_number=step_idx,
+                            status=AgentStatus.AWAITING_APPROVAL,
+                            thought=parsed.get("thought"),
+                            tool_calls=tool_calls,
+                            tool_results=tool_results,
+                            observation=f"Paused for human approval: {pending_approvals[-1]['approval_id']}",
+                            timestamp=datetime.now().isoformat(),
+                        )
+                    )
+                    final_status = AgentStatus.AWAITING_APPROVAL
+                    final_answer = (
+                        f"Execution paused: approval required for `{pending_approvals[-1]['tool_name']}` "
+                        f"(approval ID: `{pending_approvals[-1]['approval_id']}`)."
+                    )
+                    break
 
                 is_final = bool(parsed.get("is_final"))
                 candidate_answer = str(parsed.get("final_answer") or "").strip()
@@ -427,6 +529,7 @@ class DeepAgent:
                 sub_agents=list(session.sub_agents.values()),
                 sources=all_sources,
                 workspace_artifacts=list(session.artifacts_written),
+                pending_approvals=pending_approvals,
                 steps=steps,
                 total_steps=len(steps),
                 completed_at=datetime.now().isoformat(),

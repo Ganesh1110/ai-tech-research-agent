@@ -94,6 +94,8 @@ class DeepAgentRunRequest(BaseModel):
     objective: str
     max_steps: Optional[int] = Field(None, ge=1, le=50)
     resume_run_id: Optional[str] = Field(None, description="Optional run_id to resume a prior plan & todos")
+    approval_id: Optional[str] = Field(None, description="Approved approval_id to execute on resume")
+    require_approval_for: Optional[List[str]] = Field(None, description="Optional list of tool names requiring human approval")
     permission_profile: str = Field("full", description="Tool permission profile: full, research_only, read_only, planner_only")
     enable_web_search: bool = Field(True, description="Enable live web research in sub-agents")
     search_engine: Optional[str] = Field("all", description="Search engine: all, google, or bing")
@@ -113,7 +115,15 @@ class DeepAgentRunResponse(BaseModel):
     sub_agents: List[Dict[str, Any]] = Field(default_factory=list)
     sources: List[Dict[str, Any]] = Field(default_factory=list)
     workspace_artifacts: List[str] = Field(default_factory=list)
+    pending_approvals: List[Dict[str, Any]] = Field(default_factory=list)
+    approvals: List[Dict[str, Any]] = Field(default_factory=list)
     completed_at: Optional[str] = None
+
+
+class DeepAgentApprovalDecisionRequest(BaseModel):
+    decision: str = Field(..., description="'approved' or 'rejected'")
+    decided_by: str = Field("founder", description="Authenticated user/operator identifier")
+    note: str = Field("", description="Optional approval/rejection note")
 
 
 # ---- Frameworks (Tech Frameworks Directory) --------------------------

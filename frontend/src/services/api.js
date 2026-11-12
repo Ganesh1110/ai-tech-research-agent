@@ -224,7 +224,19 @@ export async function runOrchestrate({ objective, specialists, parallel, enableW
   })
 }
 
-export async function runDeepAgent({ objective, maxSteps, enableWebSearch = true, searchEngine = "all", provider, model, baseUrl }) {
+export async function runDeepAgent({
+  objective,
+  maxSteps,
+  resumeRunId,
+  approvalId,
+  requireApprovalFor,
+  permissionProfile = "full",
+  enableWebSearch = true,
+  searchEngine = "all",
+  provider,
+  model,
+  baseUrl,
+}) {
   return apiFetch("/deep-agent/run", {
     timeoutMs: 180000,
     method: "POST",
@@ -232,6 +244,10 @@ export async function runDeepAgent({ objective, maxSteps, enableWebSearch = true
     body: JSON.stringify({
       objective,
       max_steps: maxSteps,
+      resume_run_id: resumeRunId,
+      approval_id: approvalId,
+      require_approval_for: requireApprovalFor,
+      permission_profile: permissionProfile,
       enable_web_search: enableWebSearch,
       search_engine: searchEngine,
       provider,
@@ -243,6 +259,23 @@ export async function runDeepAgent({ objective, maxSteps, enableWebSearch = true
 
 export async function fetchDeepAgentRun(runId) {
   return apiFetch(`/deep-agent/runs/${encodeURIComponent(runId)}`)
+}
+
+export async function fetchDeepAgentApprovals(runId) {
+  const qs = runId ? `?run_id=${encodeURIComponent(runId)}` : ""
+  return apiFetch(`/deep-agent/approvals${qs}`)
+}
+
+export async function decideDeepAgentApproval(approvalId, decision, decidedBy = "founder", note = "") {
+  return apiFetch(`/deep-agent/approvals/${encodeURIComponent(approvalId)}/decide`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      decision,
+      decided_by: decidedBy,
+      note,
+    }),
+  })
 }
 
 export async function searchWeb({ query, engine = "all", limit = 6 }) {

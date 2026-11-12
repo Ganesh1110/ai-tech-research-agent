@@ -1325,6 +1325,62 @@ class DeepAgentTodo(Base):
     updated_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
+class DeepAgentApproval(Base):
+
+    """Persisted human-in-the-loop approval request bound to an exact tool + arguments hash."""
+
+    __tablename__ = "deep_agent_approvals"
+
+    __table_args__ = (
+        Index("idx_deep_agent_approvals_run_id", "run_id"),
+        Index("idx_deep_agent_approvals_status", "status"),
+    )
+
+    approval_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+    run_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("deep_agent_runs.run_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    tool_name: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    arguments_json: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    arguments_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    reason: Mapped[str] = mapped_column(Text, default="")
+
+    status: Mapped[str] = mapped_column(String(32), default="awaiting_approval")
+
+    requested_by: Mapped[str] = mapped_column(String(64), default="deep_agent")
+
+    decided_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    decided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    executed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
 __all__ = [
 
     "TechFramework",
@@ -1376,5 +1432,7 @@ __all__ = [
     "DeepAgentRun",
 
     "DeepAgentTodo",
+
+    "DeepAgentApproval",
 
 ]

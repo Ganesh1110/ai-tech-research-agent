@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
+from app.agent.deep_approvals import ApprovalPolicy, list_approvals
 from app.agent.deep_permissions import PermissionPolicy
 from app.agent.orchestration.shared_memory import SharedMemory
 from app.agent.schemas import AgentStatus, AgentStep
@@ -82,6 +83,7 @@ class DeepAgentResult(BaseModel):
     sub_agents: List[SubAgentRecord] = Field(default_factory=list)
     sources: List[Any] = Field(default_factory=list)
     workspace_artifacts: List[str] = Field(default_factory=list)
+    pending_approvals: List[Dict[str, Any]] = Field(default_factory=list)
     steps: List[AgentStep] = Field(default_factory=list)
     total_steps: int = 0
     completed_at: Optional[str] = None
@@ -101,6 +103,7 @@ class DeepAgentSession:
         search_engines: Optional[List[str]] = None,
         deadline: Optional[float] = None,
         permission_policy: Optional[PermissionPolicy] = None,
+        approval_policy: Optional[ApprovalPolicy] = None,
     ):
         self.run_id: str = f"deep-{uuid.uuid4().hex[:10]}"
         root = Path(workspace_root or settings.AGENT_WORKSPACE_DIR).expanduser().resolve()
@@ -114,6 +117,7 @@ class DeepAgentSession:
         self.search_engines = search_engines
         self.deadline = deadline
         self.permission_policy = permission_policy or PermissionPolicy(profile="full")
+        self.approval_policy = approval_policy or ApprovalPolicy()
 
         self.lock = threading.RLock()
         self.plan: Optional[ExecutionPlan] = None
@@ -266,6 +270,8 @@ def load_deep_agent_result(run_id: str) -> Optional[Dict[str, Any]]:
             "sub_agents": list(run_row.sub_agents_json or []),
             "sources": list(run_row.sources_json or []),
             "workspace_artifacts": list(run_row.workspace_artifacts_json or []),
+            "approvals": list_approvals(run_id=run_row.run_id),
+            "pending_approvals": list_approvals(run_id=run_row.run_id, status="awaiting_approval"),
             "completed_at": run_row.completed_at,
         }
 
