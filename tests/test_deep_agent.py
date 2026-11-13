@@ -420,6 +420,8 @@ class TestDeepAgentLoop(unittest.TestCase):
 
         # 1. Stale 'running' row should be marked 'interrupted'
         with db_module.SessionLocal() as db:
+            db.query(DeepAgentRun).filter(DeepAgentRun.run_id == "deep-stale-1").delete()
+            db.commit()
             stale = DeepAgentRun(
                 run_id="deep-stale-1",
                 objective="Interrupted research",

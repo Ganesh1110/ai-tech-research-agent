@@ -7,6 +7,7 @@ and evaluation as REST endpoints.
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -291,6 +292,30 @@ def stop_autonomous_runtime() -> None:
         _scheduler.stop()
     if _worker_manager is not None:
         _worker_manager.stop()
+
+
+@contextmanager
+def pause_background_tasks_for_brainstorm():
+    """Temporarily pause autonomous background tasks to free GPU, VRAM, and API resources during deep agent brainstorm."""
+    scheduler = _scheduler
+    was_scheduler_running = False
+    if scheduler is not None:
+        try:
+            if scheduler.is_running():
+                was_scheduler_running = True
+                logger.info("[AutoPause] Pausing autonomous scheduler during deep agent brainstorm")
+                scheduler.stop()
+        except Exception as e:
+            logger.debug("[AutoPause] Check scheduler running state failed: %s", e)
+    try:
+        yield
+    finally:
+        if was_scheduler_running and scheduler is not None:
+            try:
+                logger.info("[AutoPause] Resuming autonomous scheduler after deep agent brainstorm")
+                scheduler.start()
+            except Exception as e:
+                logger.warning("[AutoPause] Failed to resume autonomous scheduler: %s", e)
 
 
 def _get_worker() -> JobWorker:
@@ -1704,13 +1729,14 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         max_cost_usd=request.max_cost_usd,
     )
     try:
-        result = deep_agent.run(
-            objective=request.objective,
-            budget_seconds=3600.0,
-            resume_run_id=request.resume_run_id,
-            approval_id=request.approval_id,
-            project_id=request.project_id,
-        )
+        with pause_background_tasks_for_brainstorm():
+            result = deep_agent.run(
+                objective=request.objective,
+                budget_seconds=3600.0,
+                resume_run_id=request.resume_run_id,
+                approval_id=request.approval_id,
+                project_id=request.project_id,
+            )
     except httpx.ConnectError as exc:
         logger.error("Deep Agent connection error: %s", exc)
         raise HTTPException(
@@ -1817,14 +1843,15 @@ def stream_deep_agent(request: DeepAgentRunRequest) -> StreamingResponse:
     )
 
     def event_stream():
-        for chunk in deep_agent.run_stream(
-            objective=request.objective,
-            budget_seconds=3600.0,
-            resume_run_id=request.resume_run_id,
-            approval_id=request.approval_id,
-            project_id=request.project_id,
-        ):
-            yield chunk
+        with pause_background_tasks_for_brainstorm():
+            for chunk in deep_agent.run_stream(
+                objective=request.objective,
+                budget_seconds=3600.0,
+                resume_run_id=request.resume_run_id,
+                approval_id=request.approval_id,
+                project_id=request.project_id,
+            ):
+                yield chunk
 
     return StreamingResponse(
         event_stream(),

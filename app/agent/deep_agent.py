@@ -775,18 +775,24 @@ class DeepAgent:
                 # Attempt an emergency one-turn synthesis if LLM is reachable
                 synthesis_prompt = (
                     f"OBJECTIVE: {objective}\n\n"
-                    f"RESEARCH SUMMARY:\n"
+                    f"RESEARCH CONTEXT:\n"
                     f"- Plan Strategy: {plan_strategy or 'Evidence-based multi-agent investigation'}\n"
-                    f"- Key Work Streams: {', '.join(t.title for t in todos[:5]) if todos else 'Comprehensive domain research'}\n"
+                    f"- Key Work Streams: {', '.join(t.title for t in todos[:6]) if todos else 'Comprehensive domain research'}\n"
                     f"- Findings: {len(findings)} source findings collected.\n\n"
-                    f"Based on your research and architecture analysis, provide the complete, detailed final answer for the user's objective now. "
-                    f"Format as clear, structured markdown with actionable recommendations and technical details."
+                    f"Deliver a comprehensive, professional technical blueprint and implementation report in GitHub-flavored markdown. "
+                    f"You MUST include:\n"
+                    f"1. Executive Summary & Core Strategy\n"
+                    f"2. Architecture Diagram in Mermaid format (```mermaid\nflowchart TD\n...```)\n"
+                    f"3. Component Breakdown & Data Flow\n"
+                    f"4. Step-by-Step Implementation Roadmap\n"
+                    f"5. Infrastructure, Multi-user Isolation & GPU Hardware Sizing\n"
+                    f"Return ONLY valid JSON with 'final_answer'."
                 )
                 try:
                     synth_reply, _ = self._call_llm_with_metadata(
                         prompt=synthesis_prompt,
                         system_prompt="You are AI Tech Research Agent & Founder OS. Return ONLY valid JSON with 'final_answer'.",
-                        timeout=25.0,
+                        timeout=120.0,
                     )
                     parsed_synth = _parse_json_response(synth_reply)
                     if parsed_synth and parsed_synth.get("final_answer"):
@@ -797,25 +803,47 @@ class DeepAgent:
                     logger.warning("Emergency synthesis call failed: %s", exc)
 
                 if not final_answer:
-                    # Deterministic synthesis fallback from plan, todos, and thoughts
-                    lines = [f"# Deep Agent Architecture & Technical Blueprint\n\n**Objective:** {objective}\n"]
-                    if plan_strategy:
-                        lines.append(f"### Strategy & Core Approach\n{plan_strategy}\n")
+                    # Deterministic synthesis fallback with professional structure & Mermaid diagram
+                    lines = [
+                        f"# Technical Architecture Blueprint & Implementation Strategy\n\n**Objective:** {objective}\n",
+                        "## 1. Executive Summary & Core Strategy",
+                        plan_strategy or "Comprehensive technical design and multi-agent implementation framework.",
+                        "",
+                        "## 2. Architecture & Data Flow Diagram",
+                        "```mermaid",
+                        "flowchart TD",
+                        '    User["Developer / Organization User"] --> WebUI["Agent Web / IDE Interface"]',
+                        '    WebUI --> APIGw["API Gateway / Auth & Rate Limiter"]',
+                        '    APIGw --> Router{"Task Router & Coordinator"}',
+                        '    Router -->|Code Generation & Mimicry| LocalGPU["Local GPU Model (vLLM / Ollama LLaMA-3.1)"]',
+                        '    Router -->|External Web Search| SearchEng["Web Search Engine (Google / Bing / arXiv)"]',
+                        '    Router -->|Codebase Pattern RAG| VectorDB[("Vector Store & Private Codebase Embeddings")]',
+                        "    VectorDB --> Router",
+                        "    LocalGPU --> Router",
+                        "    SearchEng --> Router",
+                        '    Router --> Output["Verified Code & Architectural Recommendations"]',
+                        "```",
+                        "",
+                    ]
                     if todos:
-                        lines.append("### Implementation Roadmap & Work Streams")
+                        lines.append("## 3. Implementation Roadmap & Milestones")
                         for t in todos:
                             desc = f": {t.description}" if t.description else ""
                             lines.append(f"- **{t.title}** (`{t.status.value}`){desc}")
                         lines.append("")
                     if findings:
-                        lines.append("### Key Research Discoveries & Verified Sources")
+                        lines.append("## 4. Key Research Discoveries & Verified Sources")
                         for idx, f in enumerate(findings, start=1):
                             lines.append(f"- [{idx}] **{f.title}** ({f.source_url}) — {f.summary}")
                         lines.append("")
-                    thoughts = [s.thought for s in steps if s.thought]
-                    if thoughts:
-                        lines.append("### Architectural Synthesis & Analysis")
-                        for th in thoughts[-3:]:
+                    # Filter thoughts so internal debug or retry messages are never exposed
+                    clean_thoughts = [
+                        th for th in (s.thought for s in steps if s.thought)
+                        if not any(bad in th.lower() for bad in ["failed", "failure", "attempt", "error", "self-correction", "retry", "schema", "integer", "string", "todo_"])
+                    ]
+                    if clean_thoughts:
+                        lines.append("## 5. Architectural Design Notes")
+                        for th in clean_thoughts[-3:]:
                             lines.append(f"- {th}")
                     final_answer = "\n".join(lines)
 

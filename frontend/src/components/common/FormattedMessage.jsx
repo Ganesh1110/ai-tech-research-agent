@@ -1,5 +1,69 @@
-import React, { useState } from "react"
+import React, { useState, useEffect, useRef } from "react"
 import { CopyIcon, CheckCircleIcon, ExternalLinkIcon, GlobeIcon, ShieldCheckIcon } from "./Icons"
+
+function MermaidDiagram({ code }) {
+  const [svg, setSvg] = useState("")
+
+  useEffect(() => {
+    let isMounted = true
+    const render = async () => {
+      try {
+        if (!window.mermaid) {
+          const mod = await import(/* @vite-ignore */ "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs")
+          window.mermaid = mod.default || mod
+          window.mermaid.initialize({
+            startOnLoad: false,
+            theme: "dark",
+            securityLevel: "loose",
+            themeVariables: {
+              darkMode: true,
+              background: "#0b1220",
+              primaryColor: "#0284c7",
+              primaryTextColor: "#f1f5f9",
+              primaryBorderColor: "#38bdf8",
+              lineColor: "#64748b",
+            },
+          })
+        }
+        const id = `mermaid_${Math.random().toString(36).substr(2, 9)}`
+        const { svg: renderedSvg } = await window.mermaid.render(id, code)
+        if (isMounted) setSvg(renderedSvg)
+      } catch (_) {
+        // Fallback gracefully to codeblock view if offline or script unavailable
+      }
+    }
+    render()
+    return () => {
+      isMounted = false
+    }
+  }, [code])
+
+  if (svg) {
+    return (
+      <div
+        className="ui-fmt-mermaid-wrap"
+        dangerouslySetInnerHTML={{ __html: svg }}
+        style={{
+          margin: "18px 0",
+          background: "rgba(15, 23, 42, 0.75)",
+          border: "1px solid rgba(56, 189, 248, 0.2)",
+          borderRadius: "10px",
+          padding: "20px",
+          overflowX: "auto",
+          display: "flex",
+          justifyContent: "center",
+        }}
+      />
+    )
+  }
+
+  return (
+    <pre className="ui-fmt-codeblock">
+      <div className="ui-fmt-codeblock__lang">mermaid</div>
+      <code>{code}</code>
+    </pre>
+  )
+}
 
 function getShortDomain(url, domainHint, fallbackSource) {
   let host = domainHint || ""
@@ -233,12 +297,17 @@ export function FormattedMessage({
           codeLines.push(rawLines[i])
           i++
         }
-        blocks.push(
-          <pre key={`code-${i}`} className="ui-fmt-codeblock">
-            {lang && <div className="ui-fmt-codeblock__lang">{lang}</div>}
-            <code>{codeLines.join("\n")}</code>
-          </pre>
-        )
+        const codeContent = codeLines.join("\n")
+        if (lang.toLowerCase() === "mermaid") {
+          blocks.push(<MermaidDiagram key={`mermaid-${i}`} code={codeContent} />)
+        } else {
+          blocks.push(
+            <pre key={`code-${i}`} className="ui-fmt-codeblock">
+              {lang && <div className="ui-fmt-codeblock__lang">{lang}</div>}
+              <code>{codeContent}</code>
+            </pre>
+          )
+        }
         i++
         continue
       }

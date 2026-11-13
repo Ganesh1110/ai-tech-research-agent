@@ -48,12 +48,45 @@ class PlanningTools:
     @staticmethod
     def write_todos(
         session: DeepAgentSession,
-        todos: List[Dict[str, Any]],
+        todos: Optional[Any] = None,
+        tasks: Optional[Any] = None,
+        items: Optional[Any] = None,
         replace: bool = False,
+        **kwargs,
     ) -> ToolResult:
-        """Break work into structured todo tasks."""
-        if not isinstance(todos, list) or not todos:
-            return ToolResult(success=False, error="todos must be a non-empty list")
+        """Break work into structured todo tasks with fault-tolerant parsing."""
+        raw_list = todos if todos is not None else (tasks if tasks is not None else items)
+        if raw_list is None:
+            return ToolResult(success=False, error="write_todos requires a 'todos' list")
+        if isinstance(raw_list, dict):
+            raw_list = [raw_list]
+        elif not isinstance(raw_list, list):
+            raw_list = [raw_list]
+
+        if not raw_list:
+            return ToolResult(success=False, error="todos list cannot be empty")
+
+        def _parse_priority(raw_priority: Any) -> int:
+            if isinstance(raw_priority, (int, float)):
+                return int(raw_priority)
+            if isinstance(raw_priority, str):
+                val = raw_priority.strip().lower()
+                if val.isdigit():
+                    return int(val)
+                if any(w in val for w in ("high", "urgent", "p0", "p1")):
+                    return 1
+                if any(w in val for w in ("med", "p2")):
+                    return 2
+                if any(w in val for w in ("low", "p3")):
+                    return 3
+            return 1
+
+        def _parse_dependencies(raw_deps: Any) -> List[str]:
+            if isinstance(raw_deps, list):
+                return [str(d) for d in raw_deps if d is not None]
+            if isinstance(raw_deps, (str, int)):
+                return [str(raw_deps)]
+            return []
 
         with session.lock:
             if session.plan is None:
@@ -62,25 +95,25 @@ class PlanningTools:
             new_items: List[TodoItem] = []
             base_idx = 0 if replace else len(session.plan.todos)
 
-            for offset, raw in enumerate(todos, start=1):
+            for offset, raw in enumerate(raw_list, start=1):
                 if isinstance(raw, str):
                     item_data: Dict[str, Any] = {"title": raw}
                 elif isinstance(raw, dict):
                     item_data = raw
                 else:
-                    return ToolResult(
-                        success=False,
-                        error=f"Invalid todo entry at index {offset - 1}",
-                    )
+                    item_data = {"title": str(raw)}
 
-                title = str(item_data.get("title") or "").strip()
-                if not title:
-                    return ToolResult(
-                        success=False,
-                        error=f"Todo entry at index {offset - 1} is missing a title",
-                    )
+                title = str(
+                    item_data.get("title")
+                    or item_data.get("name")
+                    or item_data.get("task")
+                    or item_data.get("todo")
+                    or item_data.get("description")
+                    or f"Task {offset}"
+                ).strip()
 
-                todo_id = str(item_data.get("id") or f"todo-{base_idx + offset}")
+                raw_id = item_data.get("id")
+                todo_id = str(raw_id) if raw_id is not None and str(raw_id).strip() else f"todo-{base_idx + offset}"
                 raw_status = str(item_data.get("status") or TodoStatus.PENDING.value).lower()
                 try:
                     status = TodoStatus(raw_status)
@@ -93,9 +126,9 @@ class PlanningTools:
                         title=title,
                         description=str(item_data.get("description") or ""),
                         status=status,
-                        priority=int(item_data.get("priority") or 1),
+                        priority=_parse_priority(item_data.get("priority")),
                         assigned_agent_id=item_data.get("assigned_agent_id"),
-                        dependencies=list(item_data.get("dependencies") or []),
+                        dependencies=_parse_dependencies(item_data.get("dependencies")),
                         notes=str(item_data.get("notes") or ""),
                     )
                 )
@@ -137,36 +170,59 @@ class PlanningTools:
     @staticmethod
     def update_todo(
         session: DeepAgentSession,
-        todo_id: str,
+        todo_id: Optional[Any] = None,
+        id: Optional[Any] = None,
+        task_id: Optional[Any] = None,
         status: Optional[str] = None,
         notes: Optional[str] = None,
         assigned_agent_id: Optional[str] = None,
+        **kwargs,
     ) -> ToolResult:
-        """Update status, notes, or assignee for a specific todo item."""
+        """Update status, notes, or assignee for a specific todo item with tolerant ID matching."""
+        target_raw = todo_id if todo_id is not None else (id if id is not None else task_id)
+        if target_raw is None:
+            return ToolResult(success=False, error="update_todo requires 'todo_id'")
+        target = str(target_raw).strip()
+
         with session.lock:
             if session.plan is None or not session.plan.todos:
                 return ToolResult(success=False, error="No todos exist yet")
 
+            matched_todo = None
             for todo in session.plan.todos:
-                if todo.id == todo_id:
-                    if status is not None:
-                        try:
-                            todo.status = TodoStatus(status.lower())
-                        except ValueError:
-                            valid = ", ".join(s.value for s in TodoStatus)
-                            return ToolResult(
-                                success=False,
-                                error=f"Invalid status '{status}'. Valid: {valid}",
-                            )
-                    if notes is not None:
-                        todo.notes = notes
-                    if assigned_agent_id is not None:
-                        todo.assigned_agent_id = assigned_agent_id
-                    todo.updated_at = datetime.now().isoformat()
-                    session.plan.updated_at = todo.updated_at
-                    return ToolResult(success=True, data=todo.model_dump())
+                tid = str(todo.id).strip()
+                if tid == target or tid == f"todo-{target}" or target == f"todo-{tid}" or tid.endswith(f"-{target}"):
+                    matched_todo = todo
+                    break
 
-            return ToolResult(success=False, error=f"Todo '{todo_id}' not found")
+            if matched_todo is None and target.isdigit():
+                idx = int(target) - 1
+                if 0 <= idx < len(session.plan.todos):
+                    matched_todo = session.plan.todos[idx]
+
+            if matched_todo is None:
+                return ToolResult(success=False, error=f"Todo '{target}' not found")
+
+            todo = matched_todo
+            if status is not None:
+                status_str = str(status).strip().lower()
+                try:
+                    todo.status = TodoStatus(status_str)
+                except ValueError:
+                    if status_str in ("done", "finished", "success", "resolved"):
+                        todo.status = TodoStatus.COMPLETED
+                    elif status_str in ("doing", "working", "started", "active"):
+                        todo.status = TodoStatus.IN_PROGRESS
+                    else:
+                        todo.status = TodoStatus.PENDING
+
+            if notes is not None:
+                todo.notes = str(notes)
+            if assigned_agent_id is not None:
+                todo.assigned_agent_id = str(assigned_agent_id)
+            todo.updated_at = datetime.now().isoformat()
+            session.plan.updated_at = todo.updated_at
+            return ToolResult(success=True, data=todo.model_dump())
 
     @staticmethod
     def get_todos(
