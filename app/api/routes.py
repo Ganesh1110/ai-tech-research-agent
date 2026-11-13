@@ -10,6 +10,8 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+import httpx
+
 logger = logging.getLogger(__name__)
 
 from sqlalchemy import delete, select
@@ -1562,15 +1564,27 @@ def run_orchestrate(request: OrchestrateRunRequest) -> OrchestrateRunResponse:
         base_url=target_base,
     )
 
-    result = orchestrator.run(
-
-        objective=request.objective,
-
-        specialist_types=specialist_types,
-
-        parallel=request.parallel,
-
-    )
+    try:
+        result = orchestrator.run(
+            objective=request.objective,
+            specialist_types=specialist_types,
+            parallel=request.parallel,
+        )
+    except httpx.ConnectError as exc:
+        logger.error("Orchestrator connection error: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Cannot connect to {target_provider} AI runtime at {target_base} ([Errno 61] Connection refused). "
+                f"If using Local Ollama, please start the service ('ollama serve') or switch AI Provider to 'Infospica Cloud'."
+            ),
+        )
+    except Exception as exc:
+        logger.error("Orchestration error: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Multi-agent orchestration failed: {exc}",
+        )
 
     sources = list(result.all_sources or [])
     from app.services.search_engine import generate_followup_queries
@@ -1679,12 +1693,34 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         max_tokens=request.max_tokens,
         max_cost_usd=request.max_cost_usd,
     )
-    result = deep_agent.run(
-        objective=request.objective,
-        resume_run_id=request.resume_run_id,
-        approval_id=request.approval_id,
-        project_id=request.project_id,
-    )
+    try:
+        result = deep_agent.run(
+            objective=request.objective,
+            resume_run_id=request.resume_run_id,
+            approval_id=request.approval_id,
+            project_id=request.project_id,
+        )
+    except httpx.ConnectError as exc:
+        logger.error("Deep Agent connection error: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Cannot connect to {target_provider} AI runtime at {target_base} ([Errno 61] Connection refused). "
+                f"If using Local Ollama, please start the service ('ollama serve') or switch AI Provider to 'Infospica Cloud' in Settings or chat options."
+            ),
+        )
+    except httpx.TimeoutException as exc:
+        logger.error("Deep Agent timeout: %s", exc)
+        raise HTTPException(
+            status_code=504,
+            detail=f"Timed out communicating with {target_provider} AI runtime at {target_base}: {exc}",
+        )
+    except Exception as exc:
+        logger.error("Deep Agent execution failed: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Deep Agent execution failed: {exc}",
+        )
     persist_deep_agent_result(result)
     return DeepAgentRunResponse(
         run_id=result.run_id,

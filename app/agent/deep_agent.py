@@ -154,10 +154,17 @@ class DeepAgent:
         self.evaluator = evaluator or IndependentEvaluator()
         self._last_response_data: Optional[Dict[str, Any]] = None
         self.metrics = metrics_collector or MetricsCollector()
+        if "infospica" in self.base_url.lower() or "/v1" in self.base_url:
+            client_protocol = "openai"
+        elif "11434" in self.base_url or "localhost" in self.base_url or "127.0.0.1" in self.base_url:
+            client_protocol = "ollama"
+        else:
+            client_protocol = settings.LLM_PROTOCOL
+
         self.client = OllamaClient(
             model=self.model,
             base_url=self.base_url,
-            protocol=settings.LLM_PROTOCOL,
+            protocol=client_protocol,
         )
 
     def _call_llm_with_metadata(

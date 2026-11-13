@@ -6,7 +6,12 @@ from pathlib import Path
 from typing import Optional
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SYSTEM_PROMPT_PATH = _PROJECT_ROOT / "system_prompt.txt"
+SAFE_SYSTEM_PROMPT_PATH = _PROJECT_ROOT / "app" / "prompts" / "system_prompt.txt"
+DEFAULT_SYSTEM_PROMPT_PATH = (
+    SAFE_SYSTEM_PROMPT_PATH
+    if SAFE_SYSTEM_PROMPT_PATH.exists()
+    else (_PROJECT_ROOT / "system_prompt.txt")
+)
 
 DEEP_AGENT_TOOL_PROTOCOL = """
 <deep_agent_execution_protocol>
@@ -39,11 +44,20 @@ DEEP_AGENT_SYSTEM_PROMPT = (
 )
 
 
-def load_system_prompt(path: Optional[Path | str] = None) -> str:
-    """Load the base system prompt from system_prompt.txt and append the Deep Agent tool protocol."""
+def load_system_prompt(
+    path: Optional[Path | str] = None, max_chars: int = 4000
+) -> str:
+    """Load the base system prompt from app/prompts/system_prompt.txt and append the Deep Agent tool protocol."""
     target = Path(path) if path is not None else DEFAULT_SYSTEM_PROMPT_PATH
+    if not target.exists():
+        if SAFE_SYSTEM_PROMPT_PATH.exists():
+            target = SAFE_SYSTEM_PROMPT_PATH
+        elif (_PROJECT_ROOT / "system_prompt.txt").exists():
+            target = _PROJECT_ROOT / "system_prompt.txt"
     if target.exists() and target.is_file():
         base = target.read_text(encoding="utf-8").strip()
+        if len(base) > max_chars:
+            base = base[:max_chars].rsplit("\n", 1)[0]
         if base:
             return f"{base}\n\n{DEEP_AGENT_TOOL_PROTOCOL}"
     return DEEP_AGENT_SYSTEM_PROMPT

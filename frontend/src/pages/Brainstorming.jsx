@@ -9,13 +9,18 @@ import {
   ShieldCheckIcon,
   BrainIcon,
   XIcon,
+  PlusIcon,
+  TrashIcon,
+  ChatIcon,
+  SettingsIcon,
+  CopyIcon,
+  CheckCircleIcon,
+  GridIcon,
 } from "../components/common/Icons"
 import { runAgent, runOrchestrate, runDeepAgent, decideDeepAgentApproval, fetchConfig, fetchWebSourceContent } from "../services/api"
 import { FormattedMessage } from "../components/common/FormattedMessage"
-import { getSectionKicker } from "../components/layout/navigation"
+import { FeedbackButtons } from "../components/common/FeedbackButtons"
 import {
-  SectionHeader,
-  Card,
   Button,
   Pill,
   Skeleton,
@@ -33,6 +38,48 @@ const SUGGESTED_INQUIRIES = [
   "Search Google & Bing: DeepSeek-R1 local Ollama deployment benchmarks",
 ]
 
+const STORAGE_SESSIONS_KEY = "ag_brainstorm_sessions"
+
+function formatRelativeTime(ts) {
+  if (!ts) return ""
+  if (typeof ts === "string" && (ts.includes(":") || ts.includes("ago"))) return ts
+  const diffSec = Math.floor((Date.now() - Number(ts)) / 1000)
+  if (diffSec < 60) return "Just now"
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m`
+  const diffHours = Math.floor(diffMin / 60)
+  if (diffHours < 24) return `${diffHours}h`
+  const diffDays = Math.floor(diffHours / 24)
+  return `${diffDays}d`
+}
+
+function getInitialSessions(initialPrompt, initialProvider) {
+  try {
+    const raw = localStorage.getItem(STORAGE_SESSIONS_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed
+      }
+    }
+  } catch (_) {}
+  const id = "sess_" + Date.now()
+  return [
+    {
+      id,
+      title: initialPrompt ? initialPrompt.slice(0, 32) : "New Conversation",
+      updatedAt: Date.now(),
+      messages: [],
+      mode: "deep_agent",
+      searchMode: "standard",
+      sourceFocus: "all",
+      searchEngine: "all",
+      webSearchEnabled: true,
+      runtimeProvider: initialProvider || "hosted",
+    },
+  ]
+}
+
 export function Brainstorming({
   initialQuery = "",
   onGenerateFeasibility,
@@ -46,15 +93,29 @@ export function Brainstorming({
   const [isLoadingConfig, setIsLoadingConfig] = useState(true)
   const [configError, setConfigError] = useState(null)
   const [showAllMobilePrompts, setShowAllMobilePrompts] = useState(false)
-  const [messages, setMessages] = useState([])
+
+  // Antigravity 2-Sided Session State
+  const [sessions, setSessions] = useState(() => getInitialSessions(initialQuery, initialRuntimeProvider))
+  const [activeSessionId, setActiveSessionId] = useState(() => sessions[0]?.id || "sess_1")
+  const [sidebarTab, setSidebarTab] = useState("sessions") // "sessions" | "props"
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true)
+  const [copiedMsgId, setCopiedMsgId] = useState(null)
+  const [feedbackVotes, setFeedbackVotes] = useState({})
+
+  // Find active session
+  const activeSession = sessions.find((s) => s.id === activeSessionId) || sessions[0]
+
+  // Active session parameters
+  const [messages, setMessages] = useState(() => activeSession?.messages || [])
   const [input, setInput] = useState("")
   const [isSending, setIsSending] = useState(false)
-  const [mode, setMode] = useState("deep_agent")
-  const [searchMode, setSearchMode] = useState("standard") // "standard" | "pro" | "deep" | "internal"
-  const [sourceFocus, setSourceFocus] = useState("all") // "all" | "academic" | "code" | "government" | "internal"
-  const [runtimeProvider, setRuntimeProvider] = useState(initialRuntimeProvider)
-  const [webSearchEnabled, setWebSearchEnabled] = useState(true)
-  const [searchEngine, setSearchEngine] = useState("all") // "all" | "google" | "bing"
+  const [mode, setMode] = useState(() => activeSession?.mode || "deep_agent")
+  const [searchMode, setSearchMode] = useState(() => activeSession?.searchMode || "standard")
+  const [sourceFocus, setSourceFocus] = useState(() => activeSession?.sourceFocus || "all")
+  const [runtimeProvider, setRuntimeProvider] = useState(() => activeSession?.runtimeProvider || initialRuntimeProvider)
+  const [webSearchEnabled, setWebSearchEnabled] = useState(() => activeSession?.webSearchEnabled !== false)
+  const [searchEngine, setSearchEngine] = useState(() => activeSession?.searchEngine || "all")
+
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
   const [searchPhase, setSearchPhase] = useState(0)
@@ -186,9 +247,137 @@ export function Brainstorming({
   }, [initialQuery])
 
   useEffect(() => {
-    localStorage.setItem("ai_brainstorm_history", JSON.stringify(messages))
+    setSessions((prev) => {
+      const updated = prev.map((s) => {
+        if (s.id === activeSessionId) {
+          return {
+            ...s,
+            updatedAt: Date.now(),
+            messages,
+            mode,
+            searchMode,
+            sourceFocus,
+            searchEngine,
+            webSearchEnabled,
+            runtimeProvider,
+          }
+        }
+        return s
+      })
+      try {
+        localStorage.setItem(STORAGE_SESSIONS_KEY, JSON.stringify(updated))
+      } catch (_) {}
+      return updated
+    })
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
-  }, [messages])
+  }, [messages, mode, searchMode, sourceFocus, searchEngine, webSearchEnabled, runtimeProvider, activeSessionId])
+
+  const handleSwitchSession = (sess) => {
+    if (!sess || sess.id === activeSessionId) return
+    setActiveSessionId(sess.id)
+    setMessages(sess.messages || [])
+    setMode(sess.mode || "deep_agent")
+    setSearchMode(sess.searchMode || "standard")
+    setSourceFocus(sess.sourceFocus || "all")
+    setRuntimeProvider(sess.runtimeProvider || initialRuntimeProvider)
+    setWebSearchEnabled(sess.webSearchEnabled !== false)
+    setSearchEngine(sess.searchEngine || "all")
+    setSourcesDrawer((prev) => ({ ...prev, isOpen: false, selectedSource: null }))
+  }
+
+  const handleNewConversation = () => {
+    const id = "sess_" + Date.now()
+    const welcome =
+      config ||
+      "Hello! I am your AI Tech Research Agent. I continuously explore GitHub, arXiv, and developer ecosystems. Ask me to brainstorm new system architectures, evaluate MCP servers, analyze repository technical feasibility, or synthesize research discoveries."
+    const newSess = {
+      id,
+      title: "New Conversation",
+      updatedAt: Date.now(),
+      messages: [
+        {
+          id: 1,
+          role: "agent",
+          content: welcome,
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          citations: [],
+        },
+      ],
+      mode,
+      searchMode,
+      sourceFocus,
+      searchEngine,
+      webSearchEnabled,
+      runtimeProvider,
+    }
+    setSessions((prev) => [newSess, ...prev])
+    setActiveSessionId(id)
+    setMessages(newSess.messages)
+    setSourcesDrawer((prev) => ({ ...prev, isOpen: false, selectedSource: null }))
+  }
+
+  const handleDeleteSession = async (sessId, e) => {
+    e.stopPropagation()
+    const ok = await confirmDialog({
+      title: "Delete conversation",
+      description: "Permanently delete this research conversation from your history?",
+      confirmLabel: "Delete",
+      cancelLabel: "Cancel",
+      variant: "danger",
+    })
+    if (!ok) return
+
+    setSessions((prev) => {
+      const remaining = prev.filter((s) => s.id !== sessId)
+      if (remaining.length === 0) {
+        const freshId = "sess_" + Date.now()
+        const fresh = {
+          id: freshId,
+          title: "New Conversation",
+          updatedAt: Date.now(),
+          messages: [
+            {
+              id: 1,
+              role: "agent",
+              content:
+                config ||
+                "Hello! I am your AI Tech Research Agent. What technology, architecture, or repository should we explore next?",
+              timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            },
+          ],
+          mode,
+          searchMode,
+          sourceFocus,
+          searchEngine,
+          webSearchEnabled,
+          runtimeProvider,
+        }
+        setActiveSessionId(freshId)
+        setMessages(fresh.messages)
+        return [fresh]
+      }
+      if (sessId === activeSessionId) {
+        const next = remaining[0]
+        setActiveSessionId(next.id)
+        setMessages(next.messages || [])
+        setMode(next.mode || "deep_agent")
+        setSearchMode(next.searchMode || "standard")
+        setSourceFocus(next.sourceFocus || "all")
+        setRuntimeProvider(next.runtimeProvider || initialRuntimeProvider)
+        setWebSearchEnabled(next.webSearchEnabled !== false)
+        setSearchEngine(next.searchEngine || "all")
+      }
+      return remaining
+    })
+    toast.info("Conversation deleted.")
+  }
+
+  const handleCopyMessage = (m) => {
+    navigator.clipboard.writeText(m.content || "")
+    setCopiedMsgId(m.id)
+    toast.info("Response copied to clipboard.")
+    setTimeout(() => setCopiedMsgId(null), 2000)
+  }
 
   async function handleSend(textToSend) {
     const text = textToSend || input
@@ -304,10 +493,16 @@ export function Brainstorming({
         })
       }
     } catch (err) {
+      const errDetail = err.message || String(err)
+      const hasHelpfulDetail = errDetail.toLowerCase().includes("ollama") ||
+        errDetail.toLowerCase().includes("connection") ||
+        errDetail.toLowerCase().includes("cannot connect")
       const errorMsg = {
         id: Date.now() + 1,
         role: "agent",
-        content: `Error communicating with research agent: ${err.message || String(err)}. Check that the FastAPI backend and Ollama are reachable.`,
+        content: `Error communicating with research agent: ${errDetail}${
+          hasHelpfulDetail ? "" : ". Check that the FastAPI backend and Ollama or Infospica are reachable."
+        }`,
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         isError: true,
       }
@@ -491,29 +686,144 @@ export function Brainstorming({
   )
 
   return (
-    <div className="brain-shell">
-      <SectionHeader
-        kicker={getSectionKicker("brainstorming", "Research Dialogue")}
-        icon={<SparklesIcon size={22} color="var(--violet-soft)" />}
-        title="Interactive Research Brainstorming"
-        subtitle="Real-time technical dialogue powered by live Google & Bing search engines, repository intelligence, and multi-agent reasoning."
-        actions={
-          <div className="brain-toolbar">
-            {/* Live Search Engines Toolbar */}
-            <div className="brain-toolbar-group" role="group" aria-label="Web search engine controls">
-              <button
-                type="button"
-                onClick={() => setWebSearchEnabled((v) => !v)}
-                aria-pressed={webSearchEnabled}
-                title="Toggle Live Web Search on Google and Bing"
-                className={`brain-chip-btn ${webSearchEnabled ? "is-success" : ""}`.trim()}
-              >
-                <GlobeIcon size={14} color={webSearchEnabled ? "var(--success-text)" : "var(--text-faint)"} />
-                <span>Web Search: {webSearchEnabled ? "ON" : "OFF"}</span>
-              </button>
+    <div className="ag-shell">
+      {/* 1. LEFT SIDEBAR: Sessions History & Research Configuration */}
+      <aside
+        className={`ag-sidebar ${isSidebarOpen ? "is-open" : "is-collapsed"}`}
+        aria-label="Research sessions and configuration"
+      >
+        <div className="ag-sidebar__top">
+          <button
+            type="button"
+            className="ag-new-chat-btn"
+            onClick={handleNewConversation}
+            title="Start a new research conversation"
+          >
+            <PlusIcon size={14} />
+            <span>New Conversation</span>
+          </button>
 
+          <div className="ag-sidebar__nav" role="tablist" aria-label="Sidebar navigation">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === "sessions"}
+              className={`ag-sidebar__nav-btn ${sidebarTab === "sessions" ? "is-active" : ""}`}
+              onClick={() => setSidebarTab("sessions")}
+            >
+              <ChatIcon size={13} />
+              <span>Chats ({sessions.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === "props"}
+              className={`ag-sidebar__nav-btn ${sidebarTab === "props" ? "is-active" : ""}`}
+              onClick={() => setSidebarTab("props")}
+            >
+              <SettingsIcon size={13} />
+              <span>Options &amp; Props</span>
+            </button>
+          </div>
+        </div>
+
+        {sidebarTab === "sessions" ? (
+          <div className="ag-sidebar__sessions-list" role="list" aria-label="Conversation history">
+            {sessions.map((sess) => (
+              <div
+                key={sess.id}
+                role="button"
+                tabIndex={0}
+                className={`ag-session-item ${sess.id === activeSessionId ? "is-active" : ""}`}
+                onClick={() => handleSwitchSession(sess)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault()
+                    handleSwitchSession(sess)
+                  }
+                }}
+              >
+                <div className="ag-session-item__content">
+                  <span className="ag-session-item__title">{sess.title}</span>
+                  <span className="ag-session-item__time">{formatRelativeTime(sess.updatedAt)}</span>
+                </div>
+                <button
+                  type="button"
+                  className="ag-session-item__del"
+                  title="Delete conversation"
+                  aria-label={`Delete ${sess.title}`}
+                  onClick={(e) => handleDeleteSession(sess.id, e)}
+                >
+                  <TrashIcon size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="ag-sidebar__props" role="region" aria-label="Research properties configuration">
+            {/* AI Runtime */}
+            <div className="ag-prop-group">
+              <label className="ag-prop-label">AI Runtime &amp; Model</label>
+              <div className="ag-prop-options">
+                <button
+                  type="button"
+                  className={`ag-prop-chip is-violet ${runtimeProvider === "hosted" ? "is-active" : ""}`}
+                  onClick={() => setRuntimeProvider("hosted")}
+                >
+                  Infospica (Gemma 4)
+                </button>
+                <button
+                  type="button"
+                  className={`ag-prop-chip is-success ${runtimeProvider === "local" ? "is-active" : ""}`}
+                  onClick={() => setRuntimeProvider("local")}
+                >
+                  Local Ollama (Llama 3.1)
+                </button>
+              </div>
+            </div>
+
+            {/* Agent Mode */}
+            <div className="ag-prop-group">
+              <label className="ag-prop-label">Orchestration Mode</label>
+              <div className="ag-prop-options">
+                <button
+                  type="button"
+                  className={`ag-prop-chip ${mode === "deep_agent" ? "is-active" : ""}`}
+                  onClick={() => setMode("deep_agent")}
+                >
+                  Deep Agent (16-tool)
+                </button>
+                <button
+                  type="button"
+                  className={`ag-prop-chip ${mode === "agent" ? "is-active" : ""}`}
+                  onClick={() => setMode("agent")}
+                >
+                  Single Agent
+                </button>
+                <button
+                  type="button"
+                  className={`ag-prop-chip ${mode === "orchestrate" ? "is-active" : ""}`}
+                  onClick={() => setMode("orchestrate")}
+                >
+                  Multi-Specialist
+                </button>
+              </div>
+            </div>
+
+            {/* Web Search */}
+            <div className="ag-prop-group">
+              <label className="ag-prop-label">Live Web Search</label>
+              <div className="ag-prop-options">
+                <button
+                  type="button"
+                  className={`ag-prop-chip ${webSearchEnabled ? "is-active" : ""}`}
+                  onClick={() => setWebSearchEnabled((v) => !v)}
+                >
+                  Web Search: {webSearchEnabled ? "ON" : "OFF"}
+                </button>
+              </div>
               {webSearchEnabled && (
-                <div className="brain-toolbar-divider">
+                <div className="ag-prop-options" style={{ marginTop: "4px" }}>
                   {[
                     { id: "all", label: "Google + Bing" },
                     { id: "google", label: "Google" },
@@ -522,9 +832,8 @@ export function Brainstorming({
                     <button
                       key={eng.id}
                       type="button"
-                      aria-pressed={searchEngine === eng.id}
+                      className={`ag-prop-chip ${searchEngine === eng.id ? "is-active" : ""}`}
                       onClick={() => setSearchEngine(eng.id)}
-                      className={`brain-chip-btn ${searchEngine === eng.id ? "is-cyan" : ""}`.trim()}
                     >
                       {eng.label}
                     </button>
@@ -533,68 +842,101 @@ export function Brainstorming({
               )}
             </div>
 
-            {/* AI Runtime Selector */}
-            <div className="brain-toolbar-group" role="group" aria-label="AI runtime selector">
-              <span className="brain-toolbar-label">AI:</span>
-              <button
-                type="button"
-                aria-pressed={runtimeProvider === "hosted"}
-                onClick={() => setRuntimeProvider("hosted")}
-                title="Use Infospica Cloud AI"
-                className={`brain-chip-btn ${runtimeProvider === "hosted" ? "is-violet" : ""}`.trim()}
-              >
-                Infospica
-              </button>
-              <button
-                type="button"
-                aria-pressed={runtimeProvider === "local"}
-                onClick={() => setRuntimeProvider("local")}
-                title="Use Local System Ollama (http://localhost:11434)"
-                className={`brain-chip-btn ${runtimeProvider === "local" ? "is-success" : ""}`.trim()}
-              >
-                Local Ollama
-              </button>
+            {/* Search Depth */}
+            <div className="ag-prop-group">
+              <label className="ag-prop-label">Search Depth</label>
+              <div className="ag-prop-options">
+                {[
+                  { id: "standard", label: "Standard" },
+                  { id: "pro", label: "Pro Search" },
+                  { id: "deep", label: "Deep Research" },
+                  { id: "internal", label: "Internal KB" },
+                ].map((mOpt) => (
+                  <button
+                    key={mOpt.id}
+                    type="button"
+                    className={`ag-prop-chip ${searchMode === mOpt.id ? "is-active" : ""}`}
+                    onClick={() => setSearchMode(mOpt.id)}
+                  >
+                    {mOpt.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Mode Switcher */}
-            <div className="brain-toolbar-group" role="group" aria-label="Agent orchestration mode">
-              <button
-                type="button"
-                aria-pressed={mode === "deep_agent"}
-                onClick={() => setMode("deep_agent")}
-                className={`brain-mode-btn ${mode === "deep_agent" ? "is-active" : ""}`.trim()}
-              >
-                Deep Agent
-              </button>
-              <button
-                type="button"
-                aria-pressed={mode === "agent"}
-                onClick={() => setMode("agent")}
-                className={`brain-mode-btn ${mode === "agent" ? "is-active" : ""}`.trim()}
-              >
-                Single Agent
-              </button>
-              <button
-                type="button"
-                aria-pressed={mode === "orchestrate"}
-                onClick={() => setMode("orchestrate")}
-                className={`brain-mode-btn ${mode === "orchestrate" ? "is-active" : ""}`.trim()}
-              >
-                Multi-Specialist
-              </button>
+            {/* Source Focus */}
+            <div className="ag-prop-group">
+              <label className="ag-prop-label">Source Focus</label>
+              <div className="ag-prop-options">
+                {[
+                  { id: "all", label: "All Web" },
+                  { id: "academic", label: "Academic" },
+                  { id: "code", label: "Code & GitHub" },
+                  { id: "government", label: "Gov & Official" },
+                ].map((fOpt) => (
+                  <button
+                    key={fOpt.id}
+                    type="button"
+                    className={`ag-prop-chip is-violet ${sourceFocus === fOpt.id ? "is-active" : ""}`}
+                    onClick={() => setSourceFocus(fOpt.id)}
+                  >
+                    {fOpt.label}
+                  </button>
+                ))}
+              </div>
             </div>
+          </div>
+        )}
+      </aside>
 
-            <Button variant="ghost" size="sm" onClick={handleClear}>
-              New Chat
+      {/* 2. CENTER: FULL VIEW CHAT AREA */}
+      <main className="ag-main">
+        {/* Antigravity Minimal Header */}
+        <header className="ag-header">
+          <div className="ag-header__left">
+            <button
+              type="button"
+              className="ag-toggle-sidebar-btn"
+              onClick={() => setIsSidebarOpen((v) => !v)}
+              title={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              aria-label={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+            >
+              <GridIcon size={14} />
+            </button>
+            <div className="ag-header__breadcrumb">
+              <span>ai-tech-research-agent</span>
+              <span aria-hidden="true">/</span>
+              <span className="ag-header__title">{activeSession?.title || "Research Dialogue"}</span>
+            </div>
+          </div>
+
+          <div className="ag-header__right">
+            <span className="ag-header-pill">
+              {runtimeProvider === "hosted" ? "Infospica · gemma-4" : "Local · llama3.1"}
+            </span>
+            <span className="ag-header-pill">
+              {mode === "deep_agent" ? "Deep Agent" : mode === "orchestrate" ? "Multi-Specialist" : "Single Agent"}
+            </span>
+
+            {sourcesDrawer.sources?.length > 0 && (
+              <button
+                type="button"
+                className="ag-header-sources-btn"
+                onClick={() => setSourcesDrawer((prev) => ({ ...prev, isOpen: !prev.isOpen }))}
+              >
+                <GlobeIcon size={13} />
+                <span>Sources ({sourcesDrawer.sources.length})</span>
+              </button>
+            )}
+
+            <Button variant="ghost" size="sm" onClick={handleNewConversation} title="Start new conversation">
+              + New
             </Button>
           </div>
-        }
-      />
+        </header>
 
-      {/* Main Dual-Pane Workspace */}
-      <div className={`brain-workspace ${sourcesDrawer.isOpen ? "has-drawer" : ""}`.trim()}>
-        {/* Left/Center: Messages Scroll Area */}
-        <div className="brain-messages-pane">
+        {/* Scrollable Messages Stream */}
+        <div className="ag-messages-scroll">
           {isBackendOffline && messages.length === 0 ? (
             <ErrorState
               title="Brainstorming unavailable offline"
@@ -610,739 +952,804 @@ export function Brainstorming({
               <Skeleton variant="line" lines={2} />
             </div>
           ) : (
-            <>
-              <div className="ag-stream">
-                {configError && !isBackendOffline && (
-                  <div className="brain-inline-notice" role="status">
-                    <span>Welcome prompt config unavailable — ready for your research questions.</span>
-                    <Button variant="ghost" size="sm" onClick={loadConfig}>
-                      Retry
-                    </Button>
-                  </div>
-                )}
+            <div className="ag-stream">
+              {configError && !isBackendOffline && (
+                <div className="brain-inline-notice" role="status">
+                  <span>Welcome prompt config unavailable — ready for your research questions.</span>
+                  <Button variant="ghost" size="sm" onClick={loadConfig}>
+                    Retry
+                  </Button>
+                </div>
+              )}
 
-                {messages.length === 0 ? (
-                  <EmptyState
-                    icon={<BrainIcon size={24} />}
-                    title="Start a technical brainstorming session"
-                    description="Ask a question below or pick a suggested inquiry to search live web sources, GitHub, and internal KB."
-                  />
-                ) : (
-                  messages.map((m) => {
-                const isUser = m.role === "user"
-                const activeMsgTab = messageTabs[m.id] || "answer"
-                const msgSources = m.sourceItems || []
-                const hasThoughtData =
-                  !isUser &&
-                  !m.isError &&
-                  Boolean(
-                    (m.searchActivity && m.searchActivity.length > 0) ||
-                      (m.searchQueries && m.searchQueries.length > 0) ||
-                      m.deepAgentMeta
-                  )
-                const isThoughtExpanded = Boolean(expandedThoughts[m.id])
-                const thoughtStepCount =
-                  (m.deepAgentMeta?.totalSteps || 0) || (m.searchActivity?.length || 0)
+              {messages.length === 0 ? (
+                <EmptyState
+                  icon={<BrainIcon size={24} />}
+                  title="Start a technical brainstorming session"
+                  description="Ask a question below or pick a suggested inquiry to search live web sources, GitHub, and internal KB."
+                />
+              ) : (
+                messages.map((m) => {
+                  const isUser = m.role === "user"
+                  const activeMsgTab = messageTabs[m.id] || "answer"
+                  const msgSources = m.sourceItems || []
+                  const hasThoughtData =
+                    !isUser &&
+                    !m.isError &&
+                    Boolean(
+                      (m.searchActivity && m.searchActivity.length > 0) ||
+                        (m.searchQueries && m.searchQueries.length > 0) ||
+                        m.deepAgentMeta
+                    )
+                  const isThoughtExpanded = Boolean(expandedThoughts[m.id])
+                  const thoughtStepCount =
+                    (m.deepAgentMeta?.totalSteps || 0) || (m.searchActivity?.length || 0)
 
-                return (
-                  <div key={m.id} className={`brain-msg ${isUser ? "is-user" : "is-agent"}`}>
-                    <div className="brain-msg__meta">
-                      {!isUser && (
-                        <span className="ag-agent-avatar" aria-hidden="true">
-                          <SparklesIcon size={12} color="var(--cyan)" />
-                        </span>
-                      )}
-                      <span className="ag-msg-author">{isUser ? "You" : "AI Research Agent"}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{m.timestamp}</span>
+                  return (
+                    <div key={m.id} className={`brain-msg ${isUser ? "is-user" : "is-agent"}`}>
+                      <div className="brain-msg__meta">
+                        {!isUser && (
+                          <span className="ag-agent-avatar" aria-hidden="true">
+                            <SparklesIcon size={12} color="var(--cyan)" />
+                          </span>
+                        )}
+                        <span className="ag-msg-author">{isUser ? "You" : "AI Research Agent"}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{formatRelativeTime(m.timestamp) || m.timestamp}</span>
 
-                      {!isUser && (m.providerUsed || m.modelUsed) && (
-                        <Pill tone={m.providerUsed === "hosted" ? "violet" : "success"}>
-                          {m.providerUsed === "hosted" ? "Infospica" : "Local"}
-                          {m.modelUsed ? ` · ${m.modelUsed}` : ""}
-                        </Pill>
-                      )}
+                        {!isUser && (m.providerUsed || m.modelUsed) && (
+                          <Pill tone={m.providerUsed === "hosted" ? "violet" : "success"}>
+                            {m.providerUsed === "hosted" ? "Infospica" : "Local"}
+                            {m.modelUsed ? ` · ${m.modelUsed}` : ""}
+                          </Pill>
+                        )}
 
-                      {m.searchEngine && m.searchEngine !== "disabled" && (
-                        <Pill tone="cyan">
-                          {m.searchEngine === "google" ? "Google" : m.searchEngine === "bing" ? "Bing" : "Google & Bing"}
-                        </Pill>
-                      )}
+                        {m.searchEngine && m.searchEngine !== "disabled" && (
+                          <Pill tone="cyan">
+                            {m.searchEngine === "google" ? "Google" : m.searchEngine === "bing" ? "Bing" : "Google & Bing"}
+                          </Pill>
+                        )}
 
-                      {m.sourcesCount > 0 && (
-                        <button
-                          type="button"
-                          className="brain-sources-trigger"
-                          onClick={() =>
-                            handleOpenSourcesDrawer(msgSources, null, null, {
-                              searchQueries: m.searchQueries,
-                              searchActivity: m.searchActivity,
-                              searchEngine: m.searchEngine,
-                            })
-                          }
-                        >
-                          {m.sourcesCount} sources →
-                        </button>
-                      )}
-                    </div>
-
-                    <div
-                      className={`brain-bubble ${
-                        isUser ? "is-user" : m.isError ? "is-error" : "is-agent"
-                      }`}
-                    >
-                      {/* Antigravity-style Collapsible Thought & Execution Trace */}
-                      {hasThoughtData && (
-                        <div className={`ag-thought-card ${isThoughtExpanded ? "is-open" : ""}`}>
+                        {m.sourcesCount > 0 && (
                           <button
                             type="button"
-                            className="ag-thought-card__toggle"
-                            aria-expanded={isThoughtExpanded}
+                            className="brain-sources-trigger"
                             onClick={() =>
-                              setExpandedThoughts((prev) => ({
-                                ...prev,
-                                [m.id]: !prev[m.id],
-                              }))
+                              handleOpenSourcesDrawer(msgSources, null, null, {
+                                searchQueries: m.searchQueries,
+                                searchActivity: m.searchActivity,
+                                searchEngine: m.searchEngine,
+                              })
                             }
                           >
-                            <span className="ag-thought-card__dot" aria-hidden="true" />
-                            <span className="ag-thought-card__label">
-                              {m.deepAgentMeta
-                                ? `Deep Agent · ${m.deepAgentMeta.status || "done"}`
-                                : "Thought & Search Process"}
-                            </span>
-                            <span className="ag-thought-card__summary">
-                              {[
-                                thoughtStepCount > 0 ? `${thoughtStepCount} steps` : null,
-                                msgSources.length > 0 ? `${msgSources.length} sources` : null,
-                                m.deepAgentMeta?.usage?.total_tokens
-                                  ? `${Number(m.deepAgentMeta.usage.total_tokens).toLocaleString()} tok`
-                                  : null,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </span>
-                            <span className="ag-thought-card__chevron" aria-hidden="true">
-                              {isThoughtExpanded ? "▾" : "▸"}
-                            </span>
+                            {m.sourcesCount} sources →
                           </button>
+                        )}
+                      </div>
 
-                          {isThoughtExpanded && (
-                            <div className="ag-thought-card__body">
-                              {m.searchQueries && m.searchQueries.length > 0 && (
-                                <div className="ag-thought-section">
-                                  <div className="ag-thought-section__title">Search Queries</div>
-                                  <div className="brain-queries-row">
-                                    {m.searchQueries.map((q, qIdx) => (
-                                      <Pill key={qIdx} tone="cyan">
-                                        &quot;{q}&quot;
-                                      </Pill>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-
-                              {m.searchActivity && m.searchActivity.length > 0 && (
-                                <div className="ag-thought-section">
-                                  <div className="ag-thought-section__title">Execution Steps</div>
-                                  <div className="brain-steps-list">
-                                    {m.searchActivity.map((act, actIdx) => (
-                                      <div key={actIdx} className="brain-step-row">
-                                        <span className="brain-step-row__check" aria-hidden="true">✓</span>
-                                        <span className="brain-step-row__tag">{act.step.toUpperCase()}</span>
-                                        <span className="brain-step-row__title">{act.title}</span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-
-                              {m.deepAgentMeta && (
-                                <div className="ag-thought-section">
-                                  <div className="ag-thought-section__head">
-                                    <span className="ag-thought-section__title">
-                                      Deep Agent Run · <code>{m.deepAgentMeta.runId}</code>
-                                    </span>
-                                    <span className="ag-thought-section__meta">
-                                      {m.deepAgentMeta.totalSteps} steps · {m.deepAgentMeta.status}
-                                    </span>
-                                  </div>
-
-                                  {m.deepAgentMeta.plan?.strategy && (
-                                    <div className="ag-plan-box">
-                                      <strong>Plan (rev {m.deepAgentMeta.plan.revision || 1}):</strong>{" "}
-                                      {m.deepAgentMeta.plan.strategy}
-                                    </div>
-                                  )}
-
-                                  {m.deepAgentMeta.todos?.length > 0 && (
-                                    <ul className="ag-todo-list">
-                                      {m.deepAgentMeta.todos.map((t) => (
-                                        <li key={t.id} className={`ag-todo-item is-${t.status || "pending"}`}>
-                                          <span className="ag-todo-item__badge">{t.status}</span>
-                                          <span>{t.title}</span>
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  )}
-
-                                  {m.deepAgentMeta.subAgents?.length > 0 && (
-                                    <div className="ag-meta-line">
-                                      <strong>Sub-agents ({m.deepAgentMeta.subAgents.length}):</strong>{" "}
-                                      {m.deepAgentMeta.subAgents
-                                        .map((sa) => `${sa.role} (${sa.specialist_type}: ${sa.status})`)
-                                        .join(" · ")}
-                                    </div>
-                                  )}
-
-                                  {m.deepAgentMeta.workspaceArtifacts?.length > 0 && (
-                                    <div className="ag-meta-line">
-                                      <strong>Workspace Artifacts:</strong>{" "}
-                                      {m.deepAgentMeta.workspaceArtifacts.map((p) => (
-                                        <code key={p} className="ag-artifact-chip">{p}</code>
-                                      ))}
-                                    </div>
-                                  )}
-
-                                  {m.deepAgentMeta.selfCorrection?.total_failures > 0 && (
-                                    <div className="ag-meta-line">
-                                      <strong>Self-Correction:</strong>{" "}
-                                      {m.deepAgentMeta.selfCorrection.total_failures} failure(s),{" "}
-                                      {m.deepAgentMeta.selfCorrection.recoveries_succeeded} recovered,{" "}
-                                      {m.deepAgentMeta.selfCorrection.budget_remaining} budget left
-                                    </div>
-                                  )}
-
-                                  {m.deepAgentMeta.usage && (
-                                    <div className="ag-usage-bar">
-                                      <span>
-                                        {m.deepAgentMeta.usage.total_tokens} tokens ({m.deepAgentMeta.usage.llm_calls} LLM calls)
-                                      </span>
-                                      <span>
-                                        API: ${Number(m.deepAgentMeta.usage.actual_cost_usd || 0).toFixed(5)} · Est: $
-                                        {Number(m.deepAgentMeta.usage.estimated_cost_usd || 0).toFixed(5)}
-                                        {m.deepAgentMeta.usage.has_estimated_tokens ? " (estimated)" : ""}
-                                      </span>
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Pending Human Approval Card (always surfaced clearly) */}
-                      {!isUser && m.deepAgentMeta?.pendingApprovals?.length > 0 && (
-                        <div className="ag-approval-card" role="region" aria-label="Pending human approval">
-                          <div className="ag-approval-card__title">Human Approval Required</div>
-                          {m.deepAgentMeta.pendingApprovals.map((appr) => (
-                            <div key={appr.approval_id} className="ag-approval-card__row">
-                              <span className="ag-approval-card__info">
-                                <code>{appr.tool_name}</code> · <code>{appr.approval_id}</code>
+                      <div
+                        className={`brain-bubble ${
+                          isUser ? "is-user" : m.isError ? "is-error" : "is-agent"
+                        }`}
+                      >
+                        {/* Antigravity Collapsible Thought & Execution Trace */}
+                        {hasThoughtData && (
+                          <div className={`ag-thought-card ${isThoughtExpanded ? "is-open" : ""}`}>
+                            <button
+                              type="button"
+                              className="ag-thought-card__toggle"
+                              aria-expanded={isThoughtExpanded}
+                              onClick={() =>
+                                setExpandedThoughts((prev) => ({
+                                  ...prev,
+                                  [m.id]: !prev[m.id],
+                                }))
+                              }
+                            >
+                              <span className="ag-thought-card__dot" aria-hidden="true" />
+                              <span className="ag-thought-card__label">
+                                {m.deepAgentMeta
+                                  ? `Deep Agent · ${m.deepAgentMeta.status || "done"}`
+                                  : "Thought & Search Process"}
                               </span>
-                              <div className="ag-approval-card__actions">
+                              <span className="ag-thought-card__summary">
+                                {[
+                                  thoughtStepCount > 0 ? `${thoughtStepCount} steps` : null,
+                                  msgSources.length > 0 ? `${msgSources.length} sources` : null,
+                                  m.deepAgentMeta?.usage?.total_tokens
+                                    ? `${Number(m.deepAgentMeta.usage.total_tokens).toLocaleString()} tok`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                              <span className="ag-thought-card__chevron" aria-hidden="true">
+                                {isThoughtExpanded ? "▾" : "▸"}
+                              </span>
+                            </button>
+
+                            {isThoughtExpanded && (
+                              <div className="ag-thought-card__body">
+                                {m.searchQueries && m.searchQueries.length > 0 && (
+                                  <div className="ag-thought-section">
+                                    <div className="ag-thought-section__title">Search Queries</div>
+                                    <div className="brain-queries-row">
+                                      {m.searchQueries.map((q, qIdx) => (
+                                        <Pill key={qIdx} tone="cyan">
+                                          &quot;{q}&quot;
+                                        </Pill>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {m.searchActivity && m.searchActivity.length > 0 && (
+                                  <div className="ag-thought-section">
+                                    <div className="ag-thought-section__title">Execution Steps</div>
+                                    <div className="brain-steps-list">
+                                      {m.searchActivity.map((act, actIdx) => (
+                                        <div key={actIdx} className="brain-step-row">
+                                          <span className="brain-step-row__check" aria-hidden="true">✓</span>
+                                          <span className="brain-step-row__tag">{act.step.toUpperCase()}</span>
+                                          <span className="brain-step-row__title">{act.title}</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {m.deepAgentMeta && (
+                                  <div className="ag-thought-section">
+                                    <div className="ag-thought-section__head">
+                                      <span className="ag-thought-section__title">
+                                        Deep Agent Run · <code>{m.deepAgentMeta.runId}</code>
+                                      </span>
+                                      <span className="ag-thought-section__meta">
+                                        {m.deepAgentMeta.totalSteps} steps · {m.deepAgentMeta.status}
+                                      </span>
+                                    </div>
+
+                                    {m.deepAgentMeta.plan?.strategy && (
+                                      <div className="ag-plan-box">
+                                        <strong>Plan (rev {m.deepAgentMeta.plan.revision || 1}):</strong>{" "}
+                                        {m.deepAgentMeta.plan.strategy}
+                                      </div>
+                                    )}
+
+                                    {m.deepAgentMeta.todos?.length > 0 && (
+                                      <ul className="ag-todo-list">
+                                        {m.deepAgentMeta.todos.map((t) => (
+                                          <li key={t.id} className={`ag-todo-item is-${t.status || "pending"}`}>
+                                            <span className="ag-todo-item__badge">{t.status}</span>
+                                            <span>{t.title}</span>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    )}
+
+                                    {m.deepAgentMeta.subAgents?.length > 0 && (
+                                      <div className="ag-meta-line">
+                                        <strong>Sub-agents ({m.deepAgentMeta.subAgents.length}):</strong>{" "}
+                                        {m.deepAgentMeta.subAgents
+                                          .map((sa) => `${sa.role} (${sa.specialist_type}: ${sa.status})`)
+                                          .join(" · ")}
+                                      </div>
+                                    )}
+
+                                    {m.deepAgentMeta.workspaceArtifacts?.length > 0 && (
+                                      <div className="ag-meta-line">
+                                        <strong>Workspace Artifacts:</strong>{" "}
+                                        {m.deepAgentMeta.workspaceArtifacts.map((p) => (
+                                          <code key={p} className="ag-artifact-chip">{p}</code>
+                                        ))}
+                                      </div>
+                                    )}
+
+                                    {m.deepAgentMeta.selfCorrection?.total_failures > 0 && (
+                                      <div className="ag-meta-line">
+                                        <strong>Self-Correction:</strong>{" "}
+                                        {m.deepAgentMeta.selfCorrection.total_failures} failure(s),{" "}
+                                        {m.deepAgentMeta.selfCorrection.recoveries_succeeded} recovered,{" "}
+                                        {m.deepAgentMeta.selfCorrection.budget_remaining} budget left
+                                      </div>
+                                    )}
+
+                                    {m.deepAgentMeta.usage && (
+                                      <div className="ag-usage-bar">
+                                        <span>
+                                          {m.deepAgentMeta.usage.total_tokens} tokens ({m.deepAgentMeta.usage.llm_calls} LLM calls)
+                                        </span>
+                                        <span>
+                                          API: ${Number(m.deepAgentMeta.usage.actual_cost_usd || 0).toFixed(5)} · Est: $
+                                          {Number(m.deepAgentMeta.usage.estimated_cost_usd || 0).toFixed(5)}
+                                          {m.deepAgentMeta.usage.has_estimated_tokens ? " (estimated)" : ""}
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Pending Human Approval Card */}
+                        {!isUser && m.deepAgentMeta?.pendingApprovals?.length > 0 && (
+                          <div className="ag-approval-card" role="region" aria-label="Pending human approval">
+                            <div className="ag-approval-card__title">Human Approval Required</div>
+                            {m.deepAgentMeta.pendingApprovals.map((appr) => (
+                              <div key={appr.approval_id} className="ag-approval-card__row">
+                                <span className="ag-approval-card__info">
+                                  <code>{appr.tool_name}</code> · <code>{appr.approval_id}</code>
+                                </span>
+                                <div className="ag-approval-card__actions">
+                                  <Button
+                                    variant="primary"
+                                    size="sm"
+                                    disabled={isSending}
+                                    onClick={() => handleApprovalDecision(m, appr, "approved")}
+                                  >
+                                    Approve &amp; Resume
+                                  </Button>
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={isSending}
+                                    onClick={() => handleApprovalDecision(m, appr, "rejected")}
+                                  >
+                                    Reject
+                                  </Button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Tab Switcher: Answer vs Sources */}
+                        {!isUser && !m.isError && msgSources.length > 0 && (
+                          <div className="brain-msg-tabs-row">
+                            <div className="brain-msg-tabs" role="tablist" aria-label="Message response views">
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={activeMsgTab === "answer"}
+                                className={`brain-msg-tab ${activeMsgTab === "answer" ? "is-active" : ""}`.trim()}
+                                onClick={() => setMessageTabs((prev) => ({ ...prev, [m.id]: "answer" }))}
+                              >
+                                <SparklesIcon size={13} color={activeMsgTab === "answer" ? "var(--cyan)" : "currentColor"} />
+                                <span>Answer</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                role="tab"
+                                aria-selected={activeMsgTab === "links"}
+                                className={`brain-msg-tab ${activeMsgTab === "links" ? "is-active" : ""}`.trim()}
+                                onClick={() => setMessageTabs((prev) => ({ ...prev, [m.id]: "links" }))}
+                              >
+                                <GlobeIcon size={13} color={activeMsgTab === "links" ? "var(--cyan)" : "currentColor"} />
+                                <span>Sources ({msgSources.length})</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* TAB 1: ANSWER + CLICKABLE MINI SOURCES */}
+                        {activeMsgTab === "answer" && (
+                          <>
+                            {!isUser && msgSources.length > 0 && (
+                              <div className="brain-source-strip-wrap">
+                                <div className="brain-source-strip">
+                                  {msgSources.slice(0, 6).map((src, sIdx) => {
+                                    const domain = getDomain(src)
+                                    const isSelectedHere =
+                                      sourcesDrawer.isOpen && sourcesDrawer.selectedSource?.url === src.url
+                                    return (
+                                      <button
+                                        key={sIdx}
+                                        type="button"
+                                        className={`brain-source-mini ${isSelectedHere ? "is-selected" : ""}`.trim()}
+                                        onClick={() =>
+                                          handleOpenSourcesDrawer(msgSources, src, sIdx, {
+                                            searchQueries: m.searchQueries,
+                                            searchActivity: m.searchActivity,
+                                            searchEngine: m.searchEngine,
+                                          })
+                                        }
+                                      >
+                                        <div className="brain-source-mini__head">
+                                          {renderFavicon(src, "sm")}
+                                          <span className="brain-source-mini__domain">
+                                            {domain || src.source || "web"}
+                                          </span>
+                                          <span className="brain-source-mini__idx">{sIdx + 1}</span>
+                                        </div>
+                                        <div className="brain-source-mini__title">{src.title}</div>
+                                      </button>
+                                    )
+                                  })}
+                                </div>
+                              </div>
+                            )}
+
+                            <FormattedMessage
+                              content={m.content}
+                              isUser={isUser}
+                              hideActions={true}
+                              sources={msgSources}
+                              onFollowUp={(prompt) => handleSend(prompt)}
+                              onSelectSource={(src, idx) =>
+                                handleOpenSourcesDrawer(msgSources, src, idx, {
+                                  searchQueries: m.searchQueries,
+                                  searchActivity: m.searchActivity,
+                                  searchEngine: m.searchEngine,
+                                })
+                              }
+                              onOpenSourcesDrawer={(srcs, selected) =>
+                                handleOpenSourcesDrawer(srcs, selected || null, null, {
+                                  searchQueries: m.searchQueries,
+                                  searchActivity: m.searchActivity,
+                                  searchEngine: m.searchEngine,
+                                })
+                              }
+                            />
+
+                            {/* One-click Recovery for Connection / Runtime Errors */}
+                            {m.isError && (
+                              <div
+                                className="ag-error-actions"
+                                style={{
+                                  marginTop: "12px",
+                                  display: "flex",
+                                  gap: "8px",
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                }}
+                              >
                                 <Button
                                   variant="primary"
                                   size="sm"
-                                  disabled={isSending}
-                                  onClick={() => handleApprovalDecision(m, appr, "approved")}
+                                  onClick={() => {
+                                    setRuntimeProvider("hosted")
+                                    toast.success("Switched AI Provider to Infospica Cloud")
+                                    const lastUser = [...messages].reverse().find((item) => item.role === "user")
+                                    if (lastUser) {
+                                      handleSend(lastUser.content)
+                                    }
+                                  }}
                                 >
-                                  Approve &amp; Resume
+                                  ✦ Switch to Infospica Cloud &amp; Retry
                                 </Button>
                                 <Button
                                   variant="secondary"
                                   size="sm"
-                                  disabled={isSending}
-                                  onClick={() => handleApprovalDecision(m, appr, "rejected")}
+                                  onClick={() => {
+                                    const lastUser = [...messages].reverse().find((item) => item.role === "user")
+                                    if (lastUser) {
+                                      handleSend(lastUser.content)
+                                    }
+                                  }}
                                 >
-                                  Reject
+                                  ↺ Retry
                                 </Button>
                               </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                            )}
 
-                      {/* Compact Response Tabs (Answer | Links & Sources) */}
-                      {!isUser && !m.isError && msgSources.length > 0 && (
-                        <div className="brain-msg-tabs-row">
-                          <div className="brain-msg-tabs" role="tablist" aria-label="Message response views">
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={activeMsgTab === "answer"}
-                              className={`brain-msg-tab ${activeMsgTab === "answer" ? "is-active" : ""}`.trim()}
-                              onClick={() => setMessageTabs((prev) => ({ ...prev, [m.id]: "answer" }))}
-                            >
-                              <SparklesIcon size={13} color={activeMsgTab === "answer" ? "var(--cyan)" : "currentColor"} />
-                              <span>Answer</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={activeMsgTab === "links"}
-                              className={`brain-msg-tab ${activeMsgTab === "links" ? "is-active" : ""}`.trim()}
-                              onClick={() => setMessageTabs((prev) => ({ ...prev, [m.id]: "links" }))}
-                            >
-                              <GlobeIcon size={13} color={activeMsgTab === "links" ? "var(--cyan)" : "currentColor"} />
-                              <span>Sources ({msgSources.length})</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* TAB 1: ANSWER + COMPACT CLICKABLE SOURCE STRIP */}
-                      {activeMsgTab === "answer" && (
-                        <>
-                          {!isUser && msgSources.length > 0 && (
-                            <div className="brain-source-strip-wrap">
-                              <div className="brain-source-strip">
-                                {msgSources.slice(0, 6).map((src, sIdx) => {
-                                  const domain = getDomain(src)
-                                  const isSelectedHere =
-                                    sourcesDrawer.isOpen && sourcesDrawer.selectedSource?.url === src.url
-                                  return (
-                                    <button
-                                      key={sIdx}
-                                      type="button"
-                                      className={`brain-source-mini ${isSelectedHere ? "is-selected" : ""}`.trim()}
-                                      onClick={() =>
-                                        handleOpenSourcesDrawer(msgSources, src, sIdx, {
-                                          searchQueries: m.searchQueries,
-                                          searchActivity: m.searchActivity,
-                                          searchEngine: m.searchEngine,
-                                        })
-                                      }
-                                    >
-                                      <div className="brain-source-mini__head">
-                                        {renderFavicon(src, "sm")}
-                                        <span className="brain-source-mini__domain">
-                                          {domain || src.source || "web"}
-                                        </span>
-                                        <span className="brain-source-mini__idx">{sIdx + 1}</span>
-                                      </div>
-                                      <div className="brain-source-mini__title">{src.title}</div>
-                                    </button>
-                                  )
-                                })}
-                              </div>
-                            </div>
-                          )}
-
-                          <FormattedMessage
-                            content={m.content}
-                            isUser={isUser}
-                            hideActions={m.id === 1}
-                            sources={msgSources}
-                            onFollowUp={(prompt) => handleSend(prompt)}
-                            onSelectSource={(src, idx) =>
-                              handleOpenSourcesDrawer(msgSources, src, idx, {
-                                searchQueries: m.searchQueries,
-                                searchActivity: m.searchActivity,
-                                searchEngine: m.searchEngine,
-                              })
-                            }
-                            onOpenSourcesDrawer={(srcs, selected) =>
-                              handleOpenSourcesDrawer(srcs, selected || null, null, {
-                                searchQueries: m.searchQueries,
-                                searchActivity: m.searchActivity,
-                                searchEngine: m.searchEngine,
-                              })
-                            }
-                          />
-
-                          {!isUser && !m.isError && m.id !== 1 && (
-                            <div className="brain-assess-row">
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                className="assess-answer-button"
-                                onClick={() => onGenerateFeasibility?.(m.content)}
-                              >
-                                Assess this answer for feasibility
-                              </Button>
-                            </div>
-                          )}
-                        </>
-                      )}
-
-                      {/* TAB 2: LINKS & SOURCES FULL LIST */}
-                      {activeMsgTab === "links" && (
-                        <div className="brain-tab-stack">
-                          <div className="brain-tab-hint">
-                            Click any source below to view its extracted content &amp; full details in the Source Reader:
-                          </div>
-                          <div className="brain-links-grid">
-                            {msgSources.map((src, sIdx) => (
-                              <button
-                                key={sIdx}
-                                type="button"
-                                className="brain-link-card"
-                                onClick={() =>
-                                  handleOpenSourcesDrawer(msgSources, src, sIdx, {
-                                    searchQueries: m.searchQueries,
-                                    searchActivity: m.searchActivity,
-                                    searchEngine: m.searchEngine,
-                                  })
-                                }
-                              >
-                                <div className="brain-link-card__top">
-                                  <div className="brain-link-card__origin">
-                                    {renderFavicon(src, "sm")}
-                                    <span className="brain-link-card__domain">
-                                      {src.domain || src.source || "web"}
-                                    </span>
-                                    <ShieldCheckIcon size={12} color="var(--success-text)" />
-                                  </div>
-                                  <Pill tone="cyan">{src.source || src.engine || `#${sIdx + 1}`}</Pill>
-                                </div>
-                                <div className="brain-link-card__title">{src.title}</div>
-                                {(src.snippet || src.summary) && (
-                                  <div className="brain-link-card__snippet">
-                                    {src.snippet || src.summary}
-                                  </div>
+                            {/* Antigravity Actions Row Below Response */}
+                            {!isUser && !m.isError && m.id !== 1 && (
+                              <div className="ag-msg-actions-row">
+                                <span>{formatRelativeTime(m.timestamp) || m.timestamp}</span>
+                                <button
+                                  type="button"
+                                  className={`ag-msg-action-btn ${copiedMsgId === m.id ? "is-copied" : ""}`}
+                                  onClick={() => handleCopyMessage(m)}
+                                  title="Copy response"
+                                >
+                                  {copiedMsgId === m.id ? (
+                                    <CheckCircleIcon size={12} color="var(--success-text)" />
+                                  ) : (
+                                    <CopyIcon size={12} />
+                                  )}
+                                  <span>{copiedMsgId === m.id ? "Copied" : "Copy"}</span>
+                                </button>
+                                <FeedbackButtons
+                                  value={feedbackVotes[m.id]}
+                                  onVote={(vote) => {
+                                    setFeedbackVotes((prev) => ({ ...prev, [m.id]: vote }))
+                                    toast.info(vote === 1 ? "Marked as helpful" : "Feedback recorded")
+                                  }}
+                                  compact={true}
+                                />
+                                {onGenerateFeasibility && (
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    style={{ marginLeft: "auto", fontSize: "11px", padding: "2px 8px" }}
+                                    onClick={() => onGenerateFeasibility(m.content)}
+                                  >
+                                    Assess Feasibility →
+                                  </Button>
                                 )}
-                              </button>
-                            ))}
+                              </div>
+                            )}
+                          </>
+                        )}
+
+                        {/* TAB 2: FULL SOURCES LIST */}
+                        {activeMsgTab === "links" && (
+                          <div className="brain-tab-stack">
+                            <div className="brain-tab-hint">
+                              Click any source below to view extracted content &amp; full details:
+                            </div>
+                            <div className="brain-links-grid">
+                              {msgSources.map((src, sIdx) => (
+                                <button
+                                  key={sIdx}
+                                  type="button"
+                                  className="brain-link-card"
+                                  onClick={() =>
+                                    handleOpenSourcesDrawer(msgSources, src, sIdx, {
+                                      searchQueries: m.searchQueries,
+                                      searchActivity: m.searchActivity,
+                                      searchEngine: m.searchEngine,
+                                    })
+                                  }
+                                >
+                                  <div className="brain-link-card__top">
+                                    <div className="brain-link-card__origin">
+                                      {renderFavicon(src, "sm")}
+                                      <span className="brain-link-card__domain">
+                                        {src.domain || src.source || "web"}
+                                      </span>
+                                      <ShieldCheckIcon size={12} color="var(--success-text)" />
+                                    </div>
+                                    <Pill tone="cyan">{src.source || src.engine || `#${sIdx + 1}`}</Pill>
+                                  </div>
+                                  <div className="brain-link-card__title">{src.title}</div>
+                                  {(src.snippet || src.summary) && (
+                                    <div className="brain-link-card__snippet">
+                                      {src.snippet || src.summary}
+                                    </div>
+                                  )}
+                                </button>
+                              ))}
+                            </div>
                           </div>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })
+              )}
+
+              {isFreshChat && !isBackendOffline && renderSuggestedInquiries(true)}
+
+              {isSending && (
+                <div className="brain-sending-box" role="status" aria-live="polite">
+                  <RefreshIcon size={16} spinning={true} color="var(--cyan)" />
+                  <div className="brain-sending-box__text">
+                    <span className="brain-sending-box__title">
+                      {webSearchEnabled
+                        ? searchPhaseMessages[searchPhase]
+                        : "AI Research Agent analyzing database and reasoning..."}
+                    </span>
+                    <span className="brain-sending-box__sub">
+                      {webSearchEnabled
+                        ? `Real-time search across ${engineLabel} & developer ecosystems`
+                        : "Querying local repository vector indexes"}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div ref={messagesEndRef} />
+            </div>
+          )}
+        </div>
+
+        {/* Floating Composer */}
+        <div className="ag-composer-wrap">
+          <form
+            className="brain-input-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              handleSend()
+            }}
+          >
+            {isBackendOffline && (
+              <div className="brain-offline-note" role="status">
+                Backend offline — Send is disabled until the server on :8000 responds.
+              </div>
+            )}
+            <div className="brain-input-form__row">
+              <div className={`brain-input-form__icon ${webSearchEnabled ? "is-active" : ""}`.trim()}>
+                <SparklesIcon size={16} />
+              </div>
+
+              <label htmlFor="brain-query-input" className="sr-only">
+                Ask a research question
+              </label>
+              <textarea
+                ref={textareaRef}
+                id="brain-query-input"
+                rows={1}
+                className="brain-input-form__field brain-input-form__textarea"
+                value={input}
+                onChange={(e) => {
+                  setInput(e.target.value)
+                  e.target.style.height = "auto"
+                  e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault()
+                    if (!isSending && !isBackendOffline && input.trim()) {
+                      handleSend()
+                      if (textareaRef.current) textareaRef.current.style.height = "auto"
+                    }
+                  }
+                }}
+                placeholder={
+                  isBackendOffline
+                    ? "Backend offline — reconnect to send research queries…"
+                    : `Ask anything, @ to mention, / for actions... (${webSearchEnabled ? engineLabel : "local KB"})`
+                }
+                disabled={isSending || isBackendOffline}
+              />
+
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                className="ag-send-btn"
+                disabled={isSending || isBackendOffline || !input.trim()}
+                title={isBackendOffline ? "Send disabled while backend is offline" : "Send"}
+                aria-label="Send message"
+              >
+                <SendIcon size={14} />
+              </Button>
+            </div>
+
+            {/* Antigravity Composer Status Bar */}
+            <div className="ag-composer-bar">
+              <div className="ag-composer-pills">
+                <button
+                  type="button"
+                  className="ag-composer-pill"
+                  onClick={() => setRuntimeProvider((p) => (p === "hosted" ? "local" : "hosted"))}
+                  title="Toggle active AI provider"
+                >
+                  <SparklesIcon size={11} color="var(--violet-soft)" />
+                  <span>{runtimeProvider === "hosted" ? "Infospica · gemma-4" : "Local · llama3.1"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`ag-composer-pill ${webSearchEnabled ? "is-active" : ""}`}
+                  onClick={() => setWebSearchEnabled((v) => !v)}
+                  title="Toggle live web search"
+                >
+                  <GlobeIcon size={11} color={webSearchEnabled ? "var(--cyan)" : "currentColor"} />
+                  <span>{webSearchEnabled ? `Web ON (${engineLabel})` : "Web OFF"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="ag-composer-pill"
+                  onClick={() =>
+                    setMode((m) =>
+                      m === "deep_agent" ? "agent" : m === "agent" ? "orchestrate" : "deep_agent"
+                    )
+                  }
+                  title="Cycle orchestration mode"
+                >
+                  <span>
+                    {mode === "deep_agent"
+                      ? "⚡ Deep Agent"
+                      : mode === "orchestrate"
+                      ? "👥 Multi-Specialist"
+                      : "Single Agent"}
+                  </span>
+                </button>
+              </div>
+
+              <span style={{ fontSize: "11px", color: "var(--text-faint)", marginLeft: "auto" }}>
+                Enter to send · Shift+Enter newline
+              </span>
+            </div>
+          </form>
+        </div>
+      </main>
+
+      {/* 3. RIGHT SIDEBAR: Sources & Data Reader Panel */}
+      {sourcesDrawer.isOpen && (
+        <aside className="ag-sources-panel" aria-label="Sources & data reader">
+          <div className="brain-sources-aside__head">
+            {sourcesDrawer.selectedSource ? (
+              <button
+                type="button"
+                className="brain-sources-back"
+                onClick={() =>
+                  setSourcesDrawer((prev) => ({
+                    ...prev,
+                    selectedSource: null,
+                    selectedIndex: null,
+                  }))
+                }
+              >
+                ← All {sourcesDrawer.sources.length} Sources
+              </button>
+            ) : (
+              <div className="brain-sources-aside__title-row">
+                <GlobeIcon size={15} color="var(--cyan)" />
+                <span className="brain-sources-aside__title">
+                  Sources ({sourcesDrawer.sources.length})
+                </span>
+              </div>
+            )}
+
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setSourcesDrawer((prev) => ({ ...prev, isOpen: false }))}
+              aria-label="Close sources panel"
+            >
+              <XIcon size={14} />
+            </Button>
+          </div>
+
+          <div className="brain-sources-aside__body">
+            {sourcesDrawer.selectedSource ? (
+              (() => {
+                const src = sourcesDrawer.selectedSource
+                const cached = fetchedContentCache[src.url] || {}
+                const fullContent = src.content || cached.content || ""
+                const isLoadingContent = cached.loading
+                const fetchError = cached.error
+                const domain = getDomain(src)
+
+                return (
+                  <div className="brain-reader">
+                    <div className="brain-reader__origin-row">
+                      <div className="brain-reader__origin">
+                        {renderFavicon(src, "lg")}
+                        <span className="brain-reader__domain">{domain}</span>
+                        <ShieldCheckIcon size={14} color="var(--success-text)" />
+                      </div>
+                      <Pill tone="cyan">via {src.source || src.engine || "Web Search"}</Pill>
+                    </div>
+
+                    <div>
+                      <h3 className="brain-reader__title">{src.title}</h3>
+                      {src.url && (
+                        <div className="brain-reader__link-row">
+                          <a
+                            href={src.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="brain-reader__open-link"
+                          >
+                            <span>Open Original Page</span>
+                            <ExternalLinkIcon size={12} />
+                          </a>
+                          {src.relevance_score && (
+                            <span className="brain-reader__relevance">
+                              {src.relevance_score}% relevance
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {(src.snippet || src.summary) && (
+                      <div className="brain-reader__snippet-box">
+                        <div className="brain-reader__box-kicker">Search Snippet</div>
+                        <div className="brain-reader__snippet-text">
+                          {src.snippet || src.summary}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="brain-reader__content-box">
+                      <div className="brain-reader__content-head">
+                        <span className="brain-reader__content-kicker">Extracted Page Data</span>
+                        {!fullContent && !isLoadingContent && src.url && (
+                          <button
+                            type="button"
+                            className="brain-reader__reload-btn"
+                            onClick={() => loadSourceContent(src)}
+                          >
+                            ↻ Reload Content
+                          </button>
+                        )}
+                      </div>
+
+                      {isLoadingContent ? (
+                        <div className="brain-reader__loading">
+                          <RefreshIcon size={14} spinning={true} color="var(--cyan)" />
+                          <span>Fetching readable text from {domain}...</span>
+                        </div>
+                      ) : fullContent ? (
+                        <div className="brain-reader__full-text">{fullContent}</div>
+                      ) : (
+                        <div className="brain-reader__fallback">
+                          {fetchError
+                            ? `Direct page fetch note: ${fetchError}. Use "Open Original Page" above to view in your browser.`
+                            : "Summary snippet displayed above. Click 'Open Original Page' to view full media/interactive content."}
                         </div>
                       )}
                     </div>
                   </div>
                 )
-              })
-                )}
-
-                {isFreshChat && !isBackendOffline && renderSuggestedInquiries(true)}
-
-                {isSending && (
-                  <div className="brain-sending-box" role="status" aria-live="polite">
-                    <RefreshIcon size={16} spinning={true} color="var(--cyan)" />
-                    <div className="brain-sending-box__text">
-                      <span className="brain-sending-box__title">
-                        {webSearchEnabled
-                          ? searchPhaseMessages[searchPhase]
-                          : "AI Research Agent analyzing database and reasoning..."}
-                      </span>
-                      <span className="brain-sending-box__sub">
-                        {webSearchEnabled
-                          ? `Real-time search across ${engineLabel} & developer ecosystems`
-                          : "Querying local repository vector indexes"}
-                      </span>
+              })()
+            ) : (
+              <>
+                {sourcesDrawer.searchQueries && sourcesDrawer.searchQueries.length > 0 && (
+                  <div className="brain-drawer-query-box">
+                    <span className="brain-drawer-query-box__label">Searched via: </span>
+                    <span>
+                      {sourcesDrawer.searchEngine === "google"
+                        ? "Google"
+                        : sourcesDrawer.searchEngine === "bing"
+                        ? "Bing"
+                        : "Google & Bing"}
+                    </span>
+                    <div className="brain-drawer-query-box__q">
+                      &quot;{sourcesDrawer.searchQueries[0]}&quot;
                     </div>
                   </div>
                 )}
 
-                <div ref={messagesEndRef} />
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Right Side Panel: Sources & Data Reader */}
-        {sourcesDrawer.isOpen && (
-          <aside className="brain-sources-aside" aria-label="Sources & data reader">
-            <div className="brain-sources-aside__head">
-              {sourcesDrawer.selectedSource ? (
-                <button
-                  type="button"
-                  className="brain-sources-back"
-                  onClick={() =>
-                    setSourcesDrawer((prev) => ({
-                      ...prev,
-                      selectedSource: null,
-                      selectedIndex: null,
-                    }))
-                  }
-                >
-                  ← All {sourcesDrawer.sources.length} Sources
-                </button>
-              ) : (
-                <div className="brain-sources-aside__title-row">
-                  <GlobeIcon size={15} color="var(--cyan)" />
-                  <span className="brain-sources-aside__title">
-                    Sources ({sourcesDrawer.sources.length})
-                  </span>
-                </div>
-              )}
-
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setSourcesDrawer((prev) => ({ ...prev, isOpen: false }))}
-                aria-label="Close sources panel"
-              >
-                <XIcon size={14} />
-              </Button>
-            </div>
-
-            <div className="brain-sources-aside__body">
-              {sourcesDrawer.selectedSource ? (
-                (() => {
-                  const src = sourcesDrawer.selectedSource
-                  const cached = fetchedContentCache[src.url] || {}
-                  const fullContent = src.content || cached.content || ""
-                  const isLoadingContent = cached.loading
-                  const fetchError = cached.error
+                {sourcesDrawer.sources.map((src, sIdx) => {
                   const domain = getDomain(src)
-
                   return (
-                    <div className="brain-reader">
-                      <div className="brain-reader__origin-row">
-                        <div className="brain-reader__origin">
-                          {renderFavicon(src, "lg")}
-                          <span className="brain-reader__domain">{domain}</span>
-                          <ShieldCheckIcon size={14} color="var(--success-text)" />
-                        </div>
-                        <Pill tone="cyan">via {src.source || src.engine || "Web Search"}</Pill>
-                      </div>
-
-                      <div>
-                        <h3 className="brain-reader__title">{src.title}</h3>
-                        {src.url && (
-                          <div className="brain-reader__link-row">
-                            <a
-                              href={src.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="brain-reader__open-link"
-                            >
-                              <span>Open Original Page</span>
-                              <ExternalLinkIcon size={12} />
-                            </a>
-                            {src.relevance_score && (
-                              <span className="brain-reader__relevance">
-                                {src.relevance_score}% relevance
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {(src.snippet || src.summary) && (
-                        <div className="brain-reader__snippet-box">
-                          <div className="brain-reader__box-kicker">Search Snippet</div>
-                          <div className="brain-reader__snippet-text">
-                            {src.snippet || src.summary}
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="brain-reader__content-box">
-                        <div className="brain-reader__content-head">
-                          <span className="brain-reader__content-kicker">Extracted Page Data</span>
-                          {!fullContent && !isLoadingContent && src.url && (
-                            <button
-                              type="button"
-                              className="brain-reader__reload-btn"
-                              onClick={() => loadSourceContent(src)}
-                            >
-                              ↻ Reload Content
-                            </button>
+                    <button
+                      key={sIdx}
+                      type="button"
+                      className="brain-drawer-source-item"
+                      onClick={() => {
+                        setSourcesDrawer((prev) => ({
+                          ...prev,
+                          selectedSource: src,
+                          selectedIndex: sIdx,
+                        }))
+                        loadSourceContent(src)
+                      }}
+                    >
+                      <div className="brain-drawer-source-item__top">
+                        <div className="brain-drawer-source-item__origin">
+                          {renderFavicon(src, "sm")}
+                          <span className="brain-drawer-source-item__domain">
+                            {domain || src.source || "web"}
+                          </span>
+                          <ShieldCheckIcon size={12} color="var(--success-text)" />
+                          {src.source_label && src.source_label !== "Web" && (
+                            <Pill tone={getSourceLabelTone(src.source_label)}>
+                              {src.source_label}
+                            </Pill>
                           )}
                         </div>
-
-                        {isLoadingContent ? (
-                          <div className="brain-reader__loading">
-                            <RefreshIcon size={14} spinning={true} color="var(--cyan)" />
-                            <span>Fetching readable text from {domain}...</span>
-                          </div>
-                        ) : fullContent ? (
-                          <div className="brain-reader__full-text">{fullContent}</div>
-                        ) : (
-                          <div className="brain-reader__fallback">
-                            {fetchError
-                              ? `Direct page fetch note: ${fetchError}. Use "Open Original Page" above to view in your browser.`
-                              : "Summary snippet displayed above. Click 'Open Original Page' to view full media/interactive content."}
-                          </div>
-                        )}
+                        <span className="brain-drawer-source-item__src">
+                          {src.source || `#${sIdx + 1}`}
+                        </span>
                       </div>
-                    </div>
+                      <div className="brain-drawer-source-item__title">{src.title}</div>
+                      {(src.snippet || src.summary) && (
+                        <div className="brain-drawer-source-item__snippet">
+                          {src.snippet || src.summary}
+                        </div>
+                      )}
+                      <div className="brain-drawer-source-item__cta">
+                        Click to read full source data →
+                      </div>
+                    </button>
                   )
-                })()
-              ) : (
-                <>
-                  {sourcesDrawer.searchQueries && sourcesDrawer.searchQueries.length > 0 && (
-                    <div className="brain-drawer-query-box">
-                      <span className="brain-drawer-query-box__label">Searched via: </span>
-                      <span>
-                        {sourcesDrawer.searchEngine === "google"
-                          ? "Google"
-                          : sourcesDrawer.searchEngine === "bing"
-                          ? "Bing"
-                          : "Google & Bing"}
-                      </span>
-                      <div className="brain-drawer-query-box__q">
-                        &quot;{sourcesDrawer.searchQueries[0]}&quot;
-                      </div>
-                    </div>
-                  )}
-
-                  {sourcesDrawer.sources.map((src, sIdx) => {
-                    const domain = getDomain(src)
-                    return (
-                      <button
-                        key={sIdx}
-                        type="button"
-                        className="brain-drawer-source-item"
-                        onClick={() => {
-                          setSourcesDrawer((prev) => ({
-                            ...prev,
-                            selectedSource: src,
-                            selectedIndex: sIdx,
-                          }))
-                          loadSourceContent(src)
-                        }}
-                      >
-                        <div className="brain-drawer-source-item__top">
-                          <div className="brain-drawer-source-item__origin">
-                            {renderFavicon(src, "sm")}
-                            <span className="brain-drawer-source-item__domain">
-                              {domain || src.source || "web"}
-                            </span>
-                            <ShieldCheckIcon size={12} color="var(--success-text)" />
-                            {src.source_label && src.source_label !== "Web" && (
-                              <Pill tone={getSourceLabelTone(src.source_label)}>
-                                {src.source_label}
-                              </Pill>
-                            )}
-                          </div>
-                          <span className="brain-drawer-source-item__src">
-                            {src.source || `#${sIdx + 1}`}
-                          </span>
-                        </div>
-                        <div className="brain-drawer-source-item__title">{src.title}</div>
-                        {(src.snippet || src.summary) && (
-                          <div className="brain-drawer-source-item__snippet">
-                            {src.snippet || src.summary}
-                          </div>
-                        )}
-                        <div className="brain-drawer-source-item__cta">
-                          Click to read full source data →
-                        </div>
-                      </button>
-                    )
-                  })}
-                </>
-              )}
-            </div>
-          </aside>
-        )}
-      </div>
-
-      {/* Quick Prompts Bar (compact below chat once conversation starts) */}
-      {!isFreshChat && !isBackendOffline && renderSuggestedInquiries(false)}
-
-      {/* Prompt Input Form */}
-      <form
-        className="brain-input-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          handleSend()
-        }}
-      >
-        {isBackendOffline && (
-          <div className="brain-offline-note" role="status">
-            Backend offline — Send is disabled until the server on :8000 responds.
+                })}
+              </>
+            )}
           </div>
-        )}
-        <div className="brain-input-form__row">
-          <div className={`brain-input-form__icon ${webSearchEnabled ? "is-active" : ""}`.trim()}>
-            <SparklesIcon size={16} />
-          </div>
-
-          <label htmlFor="brain-query-input" className="sr-only">
-            Ask a research question
-          </label>
-          <textarea
-            ref={textareaRef}
-            id="brain-query-input"
-            rows={1}
-            className="brain-input-form__field brain-input-form__textarea"
-            value={input}
-            onChange={(e) => {
-              setInput(e.target.value)
-              e.target.style.height = "auto"
-              e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault()
-                if (!isSending && !isBackendOffline && input.trim()) {
-                  handleSend()
-                  if (textareaRef.current) textareaRef.current.style.height = "auto"
-                }
-              }
-            }}
-            placeholder={
-              isBackendOffline
-                ? "Backend offline — reconnect to send research queries…"
-                : `Ask anything across ${
-                    webSearchEnabled
-                      ? engineLabel + (sourceFocus !== "all" ? ` (${sourceFocus})` : "")
-                      : "local knowledge base"
-                  }…`
-            }
-            disabled={isSending || isBackendOffline}
-          />
-
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            className="ag-send-btn"
-            disabled={isSending || isBackendOffline || !input.trim()}
-            title={isBackendOffline ? "Send disabled while backend is offline" : "Send"}
-            aria-label="Send message"
-          >
-            <SendIcon size={14} />
-          </Button>
-        </div>
-
-        <div className="brain-input-form__footer">
-          <div className="brain-pill-group" role="group" aria-label="Search depth mode">
-            <span className="brain-pill-group__label">Mode:</span>
-            {[
-              { id: "standard", label: "Standard" },
-              { id: "pro", label: "Pro Search" },
-              { id: "deep", label: "Deep Research" },
-              { id: "internal", label: "Internal KB" },
-            ].map((mOpt) => (
-              <button
-                key={mOpt.id}
-                type="button"
-                aria-pressed={searchMode === mOpt.id}
-                onClick={() => setSearchMode(mOpt.id)}
-                className={`brain-pill-btn ${searchMode === mOpt.id ? "is-cyan" : ""}`.trim()}
-              >
-                {mOpt.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="brain-pill-group" role="group" aria-label="Source focus">
-            <span className="brain-pill-group__label">Focus:</span>
-            {[
-              { id: "all", label: "All Web" },
-              { id: "academic", label: "Academic" },
-              { id: "code", label: "Code & GitHub" },
-              { id: "government", label: "Gov & Official" },
-            ].map((fOpt) => (
-              <button
-                key={fOpt.id}
-                type="button"
-                aria-pressed={sourceFocus === fOpt.id}
-                onClick={() => setSourceFocus(fOpt.id)}
-                className={`brain-pill-btn ${sourceFocus === fOpt.id ? "is-violet" : ""}`.trim()}
-              >
-                {fOpt.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </form>
+        </aside>
+      )}
     </div>
   )
 }
