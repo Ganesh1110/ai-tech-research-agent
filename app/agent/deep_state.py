@@ -129,6 +129,8 @@ class DeepAgentSession:
         approval_policy: Optional[ApprovalPolicy] = None,
         project_id: str = "default",
         memory_context: str = "",
+        subagent_model: Optional[str] = None,
+        subagent_base_url: Optional[str] = None,
     ):
         self.run_id: str = f"deep-{uuid.uuid4().hex[:10]}"
         root = Path(workspace_root or settings.AGENT_WORKSPACE_DIR).expanduser().resolve()
@@ -140,6 +142,8 @@ class DeepAgentSession:
         self.max_concurrent_subagents: int = min(self.max_subagents, 4)
         self.model = model
         self.base_url = base_url
+        self.subagent_model = subagent_model or model
+        self.subagent_base_url = subagent_base_url or base_url
         self.enable_web_search = enable_web_search
         self.search_engines = search_engines
         self.deadline = deadline
@@ -193,9 +197,9 @@ class DeepAgentSession:
             findings = self.shared_memory.all_findings()
             if findings:
                 lines.append(f"SHARED MEMORY FINDINGS: {len(findings)} collected")
-                for idx, f in enumerate(findings[:10], start=1):
+                for idx, f in enumerate(findings[-5:], start=1):
                     lines.append(
-                        f"  [{idx}] {redact_text(f.title)} ({redact_url(f.source_url)})"
+                        f"  [{idx}] {redact_text(f.title)[:50]} ({redact_url(f.source_url)[:35]})"
                     )
 
             if self.artifacts_written:

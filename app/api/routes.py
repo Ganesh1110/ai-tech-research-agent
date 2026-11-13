@@ -18,6 +18,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 
 from app.agent.agent import AutonomousAgent
 from app.agent.deep_agent import DeepAgent
@@ -1648,23 +1649,30 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         else [request.search_engine]
     )
     target_provider = request.provider or settings.LLM_PROVIDER
-    if target_provider not in ("hosted", "local", "custom"):
-        raise HTTPException(status_code=400, detail="provider must be hosted, local, or custom")
+    if target_provider not in ("hosted", "local", "custom", "hybrid"):
+        raise HTTPException(status_code=400, detail="provider must be hosted, local, custom, or hybrid")
     if request.base_url:
         raise HTTPException(
             status_code=400,
             detail="Per-request base_url overrides are disabled; configure a trusted profile in the environment",
         )
+    subagent_base = None
+    subagent_model = None
+
     if target_provider == "hosted":
         target_base = settings.HOSTED_OLLAMA_BASE_URL
     elif target_provider == "local":
         target_base = settings.LOCAL_OLLAMA_BASE_URL
+    elif target_provider == "hybrid":
+        target_base = settings.HOSTED_OLLAMA_BASE_URL
+        subagent_base = settings.LOCAL_OLLAMA_BASE_URL
+        subagent_model = settings.LOCAL_OLLAMA_MODEL
     else:
         target_base = settings.OLLAMA_BASE_URL
 
     if request.model:
         target_model = request.model
-    elif target_provider == "hosted":
+    elif target_provider in ("hosted", "hybrid"):
         target_model = settings.HOSTED_OLLAMA_MODEL
     elif target_provider == "local":
         target_model = settings.LOCAL_OLLAMA_MODEL
@@ -1683,6 +1691,8 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
     deep_agent = DeepAgent(
         model=target_model,
         base_url=target_base,
+        subagent_model=subagent_model,
+        subagent_base_url=subagent_base,
         max_steps=request.max_steps,
         enable_web_search=request.enable_web_search,
         search_engines=engines,
@@ -1696,6 +1706,7 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
     try:
         result = deep_agent.run(
             objective=request.objective,
+            budget_seconds=3600.0,
             resume_run_id=request.resume_run_id,
             approval_id=request.approval_id,
             project_id=request.project_id,
@@ -1739,6 +1750,90 @@ def run_deep_agent(request: DeepAgentRunRequest) -> DeepAgentRunResponse:
         usage=(result.metrics or {}).get("usage"),
         evaluation=(result.metrics or {}).get("evaluation"),
         completed_at=result.completed_at,
+    )
+
+
+@router.post("/deep-agent/stream")
+def stream_deep_agent(request: DeepAgentRunRequest) -> StreamingResponse:
+    engines = (
+        ["google", "bing"]
+        if (request.search_engine or "all") == "all"
+        else [request.search_engine]
+    )
+    target_provider = request.provider or settings.LLM_PROVIDER
+    if target_provider not in ("hosted", "local", "custom", "hybrid"):
+        raise HTTPException(status_code=400, detail="provider must be hosted, local, custom, or hybrid")
+    if request.base_url:
+        raise HTTPException(
+            status_code=400,
+            detail="Per-request base_url overrides are disabled; configure a trusted profile in the environment",
+        )
+    subagent_base = None
+    subagent_model = None
+
+    if target_provider == "hosted":
+        target_base = settings.HOSTED_OLLAMA_BASE_URL
+    elif target_provider == "local":
+        target_base = settings.LOCAL_OLLAMA_BASE_URL
+    elif target_provider == "hybrid":
+        target_base = settings.HOSTED_OLLAMA_BASE_URL
+        subagent_base = settings.LOCAL_OLLAMA_BASE_URL
+        subagent_model = settings.LOCAL_OLLAMA_MODEL
+    else:
+        target_base = settings.OLLAMA_BASE_URL
+
+    if request.model:
+        target_model = request.model
+    elif target_provider in ("hosted", "hybrid"):
+        target_model = settings.HOSTED_OLLAMA_MODEL
+    elif target_provider == "local":
+        target_model = settings.LOCAL_OLLAMA_MODEL
+    else:
+        target_model = settings.OLLAMA_MODEL
+
+    from app.agent.deep_approvals import ApprovalPolicy
+    from app.agent.deep_permissions import PERMISSION_PROFILES, PermissionPolicy
+
+    if request.permission_profile not in PERMISSION_PROFILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"permission_profile must be one of: {', '.join(sorted(PERMISSION_PROFILES))}",
+        )
+
+    deep_agent = DeepAgent(
+        model=target_model,
+        base_url=target_base,
+        subagent_model=subagent_model,
+        subagent_base_url=subagent_base,
+        max_steps=request.max_steps,
+        enable_web_search=request.enable_web_search,
+        search_engines=engines,
+        permission_policy=PermissionPolicy(profile=request.permission_profile),
+        approval_policy=ApprovalPolicy(
+            require_approval_for=set(request.require_approval_for or [])
+        ),
+        max_tokens=request.max_tokens,
+        max_cost_usd=request.max_cost_usd,
+    )
+
+    def event_stream():
+        for chunk in deep_agent.run_stream(
+            objective=request.objective,
+            budget_seconds=3600.0,
+            resume_run_id=request.resume_run_id,
+            approval_id=request.approval_id,
+            project_id=request.project_id,
+        ):
+            yield chunk
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

@@ -13,72 +13,24 @@ from app.agent.tools import ToolResult
 
 _TOOL_DESCRIPTIONS: Dict[str, str] = {
     # 1. Planning tools (5)
-    "create_plan": (
-        "Create the execution strategy for the objective. "
-        "Arguments: objective (str), strategy (str, optional), success_criteria (str, optional)"
-    ),
-    "write_todos": (
-        "Break work into structured tasks. "
-        "Arguments: todos (list of {id?, title, description?, priority?, dependencies?}), replace (bool, default false)"
-    ),
-    "update_todo": (
-        "Update progress or notes on a task. "
-        "Arguments: todo_id (str), status ('pending'|'in_progress'|'completed'|'blocked'|'cancelled'), notes (str, optional), assigned_agent_id (str, optional)"
-    ),
-    "get_todos": (
-        "Retrieve current task list and status counts. "
-        "Arguments: status_filter (str, optional)"
-    ),
-    "revise_plan": (
-        "Adapt the execution plan when conditions or findings change. "
-        "Arguments: reason (str), updated_strategy (str, optional), updated_success_criteria (str, optional), add_todos (list, optional), cancel_todo_ids (list[str], optional)"
-    ),
+    "create_plan": "Create execution strategy. Args: objective, strategy?, success_criteria?",
+    "write_todos": "Break work into tasks. Args: todos (list of {id, title, priority, dependencies}), replace=false",
+    "update_todo": "Update task progress. Args: todo_id, status ('pending'|'in_progress'|'completed'), notes?",
+    "get_todos": "Retrieve task list and status counts. Args: status_filter?",
+    "revise_plan": "Adapt plan. Args: reason, updated_strategy?, add_todos?, cancel_todo_ids?",
     # 2. Sub-agent tools (5)
-    "spawn_agent": (
-        "Create a specialist sub-agent (ai_llm, agentic_ai, react_native, developer_tools, open_source, general). "
-        "Arguments: role (str), specialist_type (str, default 'general'), instructions (str, optional)"
-    ),
-    "delegate_task": (
-        "Assign a research or analysis objective to a spawned sub-agent (runs asynchronously). "
-        "Arguments: agent_id (str), objective (str), context (dict, optional)"
-    ),
-    "check_agent_status": (
-        "Non-blocking check of a sub-agent's progress. "
-        "Arguments: agent_id (str)"
-    ),
-    "wait_for_agent": (
-        "Wait for one or more delegated sub-agents to finish. "
-        "Arguments: agent_id (str, optional), agent_ids (list[str], optional), timeout_seconds (float, default 60)"
-    ),
-    "collect_agent_result": (
-        "Collect, validate, and consolidate a completed sub-agent's findings into SharedMemory. "
-        "Arguments: agent_id (str), validate_evidence (bool, default true)"
-    ),
+    "spawn_agent": "Create specialist sub-agent (ai_llm, agentic_ai, developer_tools, open_source, general). Args: role, specialist_type, instructions?",
+    "delegate_task": "Assign objective to spawned sub-agent. Args: agent_id, objective, context?",
+    "check_agent_status": "Check sub-agent progress. Args: agent_id",
+    "wait_for_agent": "Wait for delegated sub-agents to finish. Args: agent_id?, timeout_seconds=60",
+    "collect_agent_result": "Collect and consolidate findings into SharedMemory. Args: agent_id, validate_evidence=true",
     # 3. Filesystem tools (6)
-    "ls": (
-        "List files and directories in the agent workspace. "
-        "Arguments: path (str, default '.'), depth (int, default 1)"
-    ),
-    "read_file": (
-        "Read line-bounded contents of a workspace file. "
-        "Arguments: path (str), start_line (int, default 1), end_line (int, default 200)"
-    ),
-    "write_file": (
-        "Create a new file (or overwrite when overwrite=true) in the workspace. "
-        "Arguments: path (str), content (str), overwrite (bool, default false)"
-    ),
-    "edit_file": (
-        "Modify an existing workspace file via exact-match replacement. "
-        "Arguments: path (str), target (str), replacement (str)"
-    ),
-    "glob": (
-        "Find workspace files matching a glob pattern (e.g. '**/*.md'). "
-        "Arguments: pattern (str), base_path (str, default '.')"
-    ),
-    "grep": (
-        "Search text or regex patterns across workspace files. "
-        "Arguments: pattern (str), path (str, default '.'), glob_filter (str, optional), max_matches (int, default 50)"
-    ),
+    "ls": "List files/directories. Args: path='.', depth=1",
+    "read_file": "Read workspace file contents. Args: path, start_line=1, end_line=200",
+    "write_file": "Write file in workspace. Args: path, content, overwrite=false",
+    "edit_file": "Edit workspace file. Args: path, target, replacement",
+    "glob": "Find files matching pattern. Args: pattern, base_path='.'",
+    "grep": "Search text/regex patterns. Args: pattern, path='.', glob_filter?, max_matches=50",
 }
 
 

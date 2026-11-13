@@ -5,7 +5,7 @@ import threading
 from queue import Empty, Queue
 from typing import Optional
 
-DEFAULT_EXECUTION_BUDGET_SECONDS = 120.0
+DEFAULT_EXECUTION_BUDGET_SECONDS = 3600.0
 
 
 def new_deadline(seconds: float = DEFAULT_EXECUTION_BUDGET_SECONDS) -> float:

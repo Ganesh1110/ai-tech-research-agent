@@ -59,7 +59,7 @@ async function handleResponse(res) {
 
 // Centralized authenticated request dispatcher
 async function apiFetch(path, options = {}) {
-  const { timeoutMs = 30000, signal: callerSignal, ...fetchOptions } = options
+  const { timeoutMs = 0, signal: callerSignal, ...fetchOptions } = options
   const headers = new Headers(options.headers || {})
   const apiKey = getStoredApiKey()
   if (apiKey && !headers.has("X-API-Key") && !headers.has("Authorization")) {
@@ -68,10 +68,13 @@ async function apiFetch(path, options = {}) {
 
   const controller = new AbortController()
   let timedOut = false
-  const timeout = setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, timeoutMs)
+  let timeout = null
+  if (timeoutMs && timeoutMs > 0) {
+    timeout = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, timeoutMs)
+  }
   const relayAbort = () => controller.abort()
   if (callerSignal?.aborted) relayAbort()
   else callerSignal?.addEventListener("abort", relayAbort, { once: true })
@@ -94,7 +97,7 @@ async function apiFetch(path, options = {}) {
     }
     throw error
   } finally {
-    clearTimeout(timeout)
+    if (timeout) clearTimeout(timeout)
     callerSignal?.removeEventListener("abort", relayAbort)
   }
 }
@@ -181,7 +184,7 @@ export async function autonomousCycles(limit = 20, options = {}) {
 export async function runAgent(objective, options = {}) {
   const payload = typeof objective === "object" ? objective : { objective, ...options }
   return apiFetch("/agent/run", {
-    timeoutMs: 135000,
+    timeoutMs: 0,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -199,7 +202,7 @@ export async function runAgent(objective, options = {}) {
 
 export async function runWorkflow({ workflowType, objective, criteria }) {
   return apiFetch("/workflow/run", {
-    timeoutMs: 135000,
+    timeoutMs: 0,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ workflow_type: workflowType, objective, criteria }),
@@ -208,7 +211,7 @@ export async function runWorkflow({ workflowType, objective, criteria }) {
 
 export async function runOrchestrate({ objective, specialists, parallel, enableWebSearch = true, searchEngine = "all", provider, model, baseUrl }) {
   return apiFetch("/orchestrate/run", {
-    timeoutMs: 135000,
+    timeoutMs: 0,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -238,7 +241,7 @@ export async function runDeepAgent({
   baseUrl,
 }) {
   return apiFetch("/deep-agent/run", {
-    timeoutMs: 180000,
+    timeoutMs: 0,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -255,6 +258,84 @@ export async function runDeepAgent({
       base_url: baseUrl,
     }),
   })
+}
+
+export async function streamDeepAgent({
+  objective,
+  maxSteps,
+  resumeRunId,
+  approvalId,
+  requireApprovalFor,
+  permissionProfile = "full",
+  enableWebSearch = true,
+  searchEngine = "all",
+  provider,
+  model,
+  baseUrl,
+}, onEvent) {
+  const apiKey = getStoredApiKey()
+  const headers = { "Content-Type": "application/json" }
+  if (apiKey) headers["X-API-Key"] = apiKey
+
+  const res = await fetch(`${API_BASE}/deep-agent/stream`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      objective,
+      max_steps: maxSteps,
+      resume_run_id: resumeRunId,
+      approval_id: approvalId,
+      require_approval_for: requireApprovalFor,
+      permission_profile: permissionProfile,
+      enable_web_search: enableWebSearch,
+      search_engine: searchEngine,
+      provider,
+      model,
+      base_url: baseUrl,
+    }),
+  })
+
+  if (!res.ok) {
+    const errorText = await res.text()
+    let errorDetail = `Request failed: ${res.status}`
+    try {
+      const json = JSON.parse(errorText)
+      if (json.detail) errorDetail = typeof json.detail === "string" ? json.detail : JSON.stringify(json.detail)
+    } catch {}
+    throw new Error(errorDetail)
+  }
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder("utf-8")
+  let buffer = ""
+  let completedData = null
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split("\n\n")
+    buffer = lines.pop() || ""
+
+    for (const chunk of lines) {
+      const trimmed = chunk.trim()
+      if (trimmed.startsWith("data: ")) {
+        try {
+          const payload = JSON.parse(trimmed.slice(6))
+          if (payload.type === "completed" || payload.type === "done") {
+            completedData = payload
+          }
+          if (typeof onEvent === "function") {
+            onEvent(payload)
+          }
+        } catch (e) {
+          console.warn("SSE parsing notice", trimmed)
+        }
+      }
+    }
+  }
+
+  return completedData
 }
 
 export async function fetchDeepAgentRun(runId) {

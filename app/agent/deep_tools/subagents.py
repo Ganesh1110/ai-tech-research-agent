@@ -378,8 +378,8 @@ class SubAgentTools:
                     agent_factory()
                     if agent_factory is not None
                     else AutonomousAgent(
-                        model=session.model,
-                        base_url=session.base_url,
+                        model=getattr(session, "subagent_model", session.model),
+                        base_url=getattr(session, "subagent_base_url", session.base_url),
                         enable_web_search=session.enable_web_search,
                         search_engines=session.search_engines,
                         permission_policy=effective_policy,

@@ -17,7 +17,7 @@ import {
   CheckCircleIcon,
   GridIcon,
 } from "../components/common/Icons"
-import { runAgent, runOrchestrate, runDeepAgent, decideDeepAgentApproval, fetchConfig, fetchWebSourceContent } from "../services/api"
+import { runAgent, runOrchestrate, runDeepAgent, streamDeepAgent, decideDeepAgentApproval, fetchConfig, fetchWebSourceContent } from "../services/api"
 import { FormattedMessage } from "../components/common/FormattedMessage"
 import { FeedbackButtons } from "../components/common/FeedbackButtons"
 import {
@@ -119,6 +119,7 @@ export function Brainstorming({
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
   const [searchPhase, setSearchPhase] = useState(0)
+  const [liveProgress, setLiveProgress] = useState("")
   const [messageTabs, setMessageTabs] = useState({}) // msgId -> "answer" | "links"
   const [expandedThoughts, setExpandedThoughts] = useState({}) // msgId -> boolean
   const [failedFavicons, setFailedFavicons] = useState({})
@@ -393,6 +394,7 @@ export function Brainstorming({
     setMessages((prev) => [...prev, userMsg])
     if (!textToSend) setInput("")
     setIsSending(true)
+    setLiveProgress("")
 
     try {
       let responseText = ""
@@ -407,12 +409,35 @@ export function Brainstorming({
       let deepAgentMeta = null
 
       if (mode === "deep_agent") {
-        const data = await runDeepAgent({
+        let streamedResult = null
+        try {
+          streamedResult = await streamDeepAgent(
+            {
+              objective: text.trim(),
+              enableWebSearch: webSearchEnabled,
+              searchEngine,
+              provider: runtimeProvider,
+            },
+            (evt) => {
+              if (evt.type === "step_start") {
+                setLiveProgress(`Executing Step ${evt.step} of ${evt.max_steps}... (stateless context flushed)`)
+              } else if (evt.type === "thought" && evt.thought) {
+                setLiveProgress(`Reasoning: ${evt.thought.slice(0, 90)}...`)
+              } else if (evt.type === "tool_executed") {
+                setLiveProgress(`Tool ${evt.tool}: ${evt.summary || "done"}`)
+              }
+            }
+          )
+        } catch (streamErr) {
+          console.warn("Deep Agent stream fallback to sync run", streamErr)
+        }
+
+        const data = streamedResult || (await runDeepAgent({
           objective: text.trim(),
           enableWebSearch: webSearchEnabled,
           searchEngine,
           provider: runtimeProvider,
-        })
+        }))
         responseText = data.final_answer || "Deep Agent execution complete."
         sourceItems = data.sources || []
         sourcesCount = sourceItems.length
@@ -765,6 +790,14 @@ export function Brainstorming({
             <div className="ag-prop-group">
               <label className="ag-prop-label">AI Runtime &amp; Model</label>
               <div className="ag-prop-options">
+                <button
+                  type="button"
+                  className={`ag-prop-chip is-violet ${runtimeProvider === "hybrid" ? "is-active" : ""}`}
+                  onClick={() => setRuntimeProvider("hybrid")}
+                  title="Cloud Infospica coordinates & synthesizes, Local Ollama executes fast parallel sub-agents"
+                >
+                  ⚡ Hybrid (Cloud + Local Llama)
+                </button>
                 <button
                   type="button"
                   className={`ag-prop-chip is-violet ${runtimeProvider === "hosted" ? "is-active" : ""}`}
@@ -1429,9 +1462,9 @@ export function Brainstorming({
                   <RefreshIcon size={16} spinning={true} color="var(--cyan)" />
                   <div className="brain-sending-box__text">
                     <span className="brain-sending-box__title">
-                      {webSearchEnabled
+                      {liveProgress || (webSearchEnabled
                         ? searchPhaseMessages[searchPhase]
-                        : "AI Research Agent analyzing database and reasoning..."}
+                        : "AI Research Agent analyzing database and reasoning...")}
                     </span>
                     <span className="brain-sending-box__sub">
                       {webSearchEnabled

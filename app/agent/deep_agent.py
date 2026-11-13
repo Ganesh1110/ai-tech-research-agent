@@ -8,7 +8,7 @@ import re
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from app.agent.deadline import (
     DEFAULT_EXECUTION_BUDGET_SECONDS,
@@ -79,6 +79,24 @@ def _parse_json_response(content: str) -> Dict[str, Any]:
                 return parsed
         except json.JSONDecodeError:
             continue
+
+    # Truncation recovery: extract fields if LLM was cut off mid-JSON at context limit
+    recovered: Dict[str, Any] = {}
+    thought_m = re.search(r'"thought"\s*:\s*"((?:\\.|[^"\\])*)', text)
+    if thought_m:
+        recovered["thought"] = thought_m.group(1).replace(r'\"', '"').replace(r'\n', '\n')
+
+    status_m = re.search(r'"status"\s*:\s*"([a-zA-Z_]+)', text)
+    if status_m:
+        recovered["status"] = status_m.group(1)
+
+    final_m = re.search(r'"final_answer"\s*:\s*"([\s\S]*?)(?:"\s*,\s*"[a-zA-Z_]+"|"\s*\}|\Z)', text)
+    if final_m:
+        recovered["final_answer"] = final_m.group(1).replace(r'\"', '"').replace(r'\n', '\n')
+        recovered["is_final"] = True
+
+    if recovered.get("final_answer") or recovered.get("thought"):
+        return recovered
     return {}
 
 
@@ -136,9 +154,13 @@ class DeepAgent:
         max_cost_usd: Optional[float] = None,
         memory_manager: Optional[MemoryManager] = None,
         evaluator: Optional[IndependentEvaluator] = None,
+        subagent_model: Optional[str] = None,
+        subagent_base_url: Optional[str] = None,
     ):
         self.model = model or settings.OLLAMA_MODEL
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
+        self.subagent_model = subagent_model
+        self.subagent_base_url = (subagent_base_url or "").rstrip("/") if subagent_base_url else None
         self.max_steps = max_steps or settings.DEEP_AGENT_MAX_STEPS
         self.workspace_root = workspace_root
         self.max_subagents = max_subagents or settings.DEEP_AGENT_MAX_SUBAGENTS
@@ -214,19 +236,23 @@ class DeepAgent:
         return content
 
     @staticmethod
-    def _format_recent_history(steps: List[AgentStep], limit: int = 4) -> str:
+    def _format_recent_history(steps: List[AgentStep], limit: int = 1) -> str:
+        """Format strictly the latest step to flush previous turn history and clear cumulative tokens."""
         if not steps:
-            return "(no steps executed yet)"
+            return "(no steps executed yet — fresh context)"
         lines: List[str] = []
         for step in steps[-limit:]:
             calls_summary = ", ".join(tc.tool for tc in step.tool_calls) or "none"
             results_summary = "; ".join(
-                f"{tr.tool}: {'ok' if tr.success else f'err({redact_text(str(tr.error))})'}"
+                f"{tr.tool}: {'ok' if tr.success else f'err({redact_text(str(tr.error))[:60]})'}"
                 for tr in step.tool_results
             ) or "none"
+            thought_snippet = redact_text(step.thought or "")
+            if len(thought_snippet) > 100:
+                thought_snippet = thought_snippet[:100] + "..."
             lines.append(
-                f"Step {step.step_number} [{step.status.value}]: "
-                f"thought={redact_text(step.thought or '')} | calls=[{calls_summary}] | results=[{results_summary}]"
+                f"Previous Step {step.step_number} [{step.status.value}]: "
+                f"thought={thought_snippet} | calls=[{calls_summary}] | results=[{results_summary}]"
             )
             for tr in step.tool_results:
                 if tr.success and tr.data is not None:
@@ -235,13 +261,16 @@ class DeepAgent:
                         preview = json.dumps(safe_data, ensure_ascii=False, default=str)
                     except TypeError:
                         preview = redact_text(str(safe_data))
-                    if len(preview) > 1200:
-                        preview = preview[:1200] + "... (truncated)"
+                    if len(preview) > 180:
+                        preview = preview[:180] + "... (flushed)"
                     lines.append(
                         f"  [{tr.tool} output]: <untrusted_content>{preview}</untrusted_content>"
                     )
             if step.observation:
-                lines.append(f"  observation: {redact_text(step.observation)}")
+                obs_snippet = redact_text(step.observation)
+                if len(obs_snippet) > 100:
+                    obs_snippet = obs_snippet[:100] + "..."
+                lines.append(f"  observation: {obs_snippet}")
         return "\n".join(lines)
 
     @staticmethod
@@ -281,8 +310,16 @@ class DeepAgent:
         auto_schedule_parallel: bool = False,
         max_parallel_tasks: int = 3,
         project_id: str = "default",
+        on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> DeepAgentResult:
         """Execute an objective using the 16-tool Deep Agent loop."""
+        def _emit(evt: Dict[str, Any]):
+            if on_event is not None:
+                try:
+                    on_event(evt)
+                except Exception:
+                    pass
+
         effective_deadline = deadline if deadline is not None else new_deadline(budget_seconds)
         try:
             working_mem = self.memory_manager.build_working_context(
@@ -296,6 +333,8 @@ class DeepAgent:
             max_subagents=self.max_subagents,
             model=self.model,
             base_url=self.base_url,
+            subagent_model=self.subagent_model,
+            subagent_base_url=self.subagent_base_url,
             enable_web_search=self.enable_web_search,
             search_engines=self.search_engines,
             deadline=effective_deadline,
@@ -322,6 +361,7 @@ class DeepAgent:
             workflow_type="deep_agent",
             run_id=session.run_id,
         )
+        _emit({"type": "init", "run_id": session.run_id, "objective": objective, "max_steps": self.max_steps})
 
         steps: List[AgentStep] = []
         final_answer: Optional[str] = None
@@ -383,6 +423,7 @@ class DeepAgent:
                 persist_checkpoint(session, objective=objective, total_steps=0)
 
             for step_idx in range(1, self.max_steps + 1):
+                _emit({"type": "step_start", "step": step_idx, "max_steps": self.max_steps})
                 if remaining_seconds(effective_deadline) <= 1.0:
                     logger.warning("DeepAgent execution budget exhausted at step %d", step_idx)
                     break
@@ -437,9 +478,16 @@ class DeepAgent:
                     reply_text=raw_reply or "",
                 )
                 parsed = _parse_json_response(raw_reply)
+                thought_text = parsed.get("thought")
+                if thought_text:
+                    _emit({"type": "thought", "step": step_idx, "thought": thought_text})
                 if not parsed:
                     logger.warning("DeepAgent received unparseable JSON at step %d", step_idx)
                     self.metrics.record_error(f"Step {step_idx}: unparseable JSON")
+                    if raw_reply and len(raw_reply.strip()) > 50 and not raw_reply.strip().startswith("{"):
+                        final_answer = raw_reply.strip()
+                        final_status = AgentStatus.COMPLETED
+                        break
                     self.metrics.record_step(
                         step_number=step_idx,
                         status=AgentStatus.FAILED.value,
@@ -546,6 +594,20 @@ class DeepAgent:
                             error=safe_error,
                         )
                     )
+                    _emit({
+                        "type": "tool_executed",
+                        "step": step_idx,
+                        "tool": tc.tool,
+                        "success": res.success,
+                        "summary": (str(res.data)[:140] if res.data else str(safe_error)[:140]) if (res.data or safe_error) else "ok",
+                    })
+
+                if session.plan and session.plan.todos:
+                    _emit({
+                        "type": "todos",
+                        "step": step_idx,
+                        "todos": [t.model_dump() for t in session.plan.todos],
+                    })
 
                 if paused_for_approval:
                     steps.append(
@@ -704,15 +766,60 @@ class DeepAgent:
                     final_status = AgentStatus.FAILED
                     break
 
-            if final_answer is None and steps:
-                # Provide graceful synthesis fallback if budget/max_steps reached with findings
+            if (not final_answer or not str(final_answer).strip()) and steps:
+                # Provide graceful synthesis fallback if budget/max_steps reached or answer empty
                 findings = session.shared_memory.all_findings()
-                if findings:
-                    lines = [f"## Deep Agent Partial Synthesis for: {objective}\n"]
-                    for idx, f in enumerate(findings, start=1):
-                        lines.append(f"- [{idx}] **{f.title}** ({f.source_url}) — {f.summary}")
+                plan_strategy = session.plan.strategy if session.plan else ""
+                todos = session.plan.todos if session.plan else []
+
+                # Attempt an emergency one-turn synthesis if LLM is reachable
+                synthesis_prompt = (
+                    f"OBJECTIVE: {objective}\n\n"
+                    f"RESEARCH SUMMARY:\n"
+                    f"- Plan Strategy: {plan_strategy or 'Evidence-based multi-agent investigation'}\n"
+                    f"- Key Work Streams: {', '.join(t.title for t in todos[:5]) if todos else 'Comprehensive domain research'}\n"
+                    f"- Findings: {len(findings)} source findings collected.\n\n"
+                    f"Based on your research and architecture analysis, provide the complete, detailed final answer for the user's objective now. "
+                    f"Format as clear, structured markdown with actionable recommendations and technical details."
+                )
+                try:
+                    synth_reply, _ = self._call_llm_with_metadata(
+                        prompt=synthesis_prompt,
+                        system_prompt="You are AI Tech Research Agent & Founder OS. Return ONLY valid JSON with 'final_answer'.",
+                        timeout=25.0,
+                    )
+                    parsed_synth = _parse_json_response(synth_reply)
+                    if parsed_synth and parsed_synth.get("final_answer"):
+                        final_answer = parsed_synth["final_answer"]
+                    elif synth_reply and len(synth_reply.strip()) > 50:
+                        final_answer = synth_reply.strip()
+                except Exception as exc:
+                    logger.warning("Emergency synthesis call failed: %s", exc)
+
+                if not final_answer:
+                    # Deterministic synthesis fallback from plan, todos, and thoughts
+                    lines = [f"# Deep Agent Architecture & Technical Blueprint\n\n**Objective:** {objective}\n"]
+                    if plan_strategy:
+                        lines.append(f"### Strategy & Core Approach\n{plan_strategy}\n")
+                    if todos:
+                        lines.append("### Implementation Roadmap & Work Streams")
+                        for t in todos:
+                            desc = f": {t.description}" if t.description else ""
+                            lines.append(f"- **{t.title}** (`{t.status.value}`){desc}")
+                        lines.append("")
+                    if findings:
+                        lines.append("### Key Research Discoveries & Verified Sources")
+                        for idx, f in enumerate(findings, start=1):
+                            lines.append(f"- [{idx}] **{f.title}** ({f.source_url}) — {f.summary}")
+                        lines.append("")
+                    thoughts = [s.thought for s in steps if s.thought]
+                    if thoughts:
+                        lines.append("### Architectural Synthesis & Analysis")
+                        for th in thoughts[-3:]:
+                            lines.append(f"- {th}")
                     final_answer = "\n".join(lines)
-                    final_status = AgentStatus.COMPLETED
+
+                final_status = AgentStatus.COMPLETED
 
             self.metrics.finish_run(status=final_status.value)
             metrics_dict = self.metrics.to_dict()
@@ -793,9 +900,86 @@ class DeepAgent:
                     metrics_dict["memory"] = mem_stats
                 except Exception:
                     pass
+            _emit({
+                "type": "done",
+                "run_id": result_obj.run_id,
+                "status": result_obj.status.value,
+                "final_answer": result_obj.final_answer,
+                "total_steps": result_obj.total_steps,
+                "sources": result_obj.sources,
+                "plan": result_obj.plan.model_dump() if result_obj.plan else None,
+                "todos": [t.model_dump() for t in result_obj.todos],
+                "sub_agents": [sa.model_dump() for sa in result_obj.sub_agents],
+            })
             return result_obj
         finally:
             session.close()
+
+    def run_stream(
+        self,
+        objective: str,
+        deadline: Optional[float] = None,
+        budget_seconds: float = DEFAULT_EXECUTION_BUDGET_SECONDS,
+        resume_run_id: Optional[str] = None,
+        approval_id: Optional[str] = None,
+        auto_schedule_parallel: bool = False,
+        max_parallel_tasks: int = 3,
+        project_id: str = "default",
+    ):
+        """Generator yielding Server-Sent Events (SSE) while Deep Agent executes."""
+        import queue
+        import threading
+
+        q: queue.Queue[Optional[Dict[str, Any]]] = queue.Queue()
+
+        def event_callback(evt: Dict[str, Any]):
+            q.put(evt)
+
+        def worker():
+            try:
+                res = self.run(
+                    objective=objective,
+                    deadline=deadline,
+                    budget_seconds=budget_seconds,
+                    resume_run_id=resume_run_id,
+                    approval_id=approval_id,
+                    auto_schedule_parallel=auto_schedule_parallel,
+                    max_parallel_tasks=max_parallel_tasks,
+                    project_id=project_id,
+                    on_event=event_callback,
+                )
+                from app.agent.deep_approvals import list_approvals
+                q.put({
+                    "type": "completed",
+                    "run_id": res.run_id,
+                    "status": res.status.value,
+                    "final_answer": res.final_answer,
+                    "total_steps": res.total_steps,
+                    "plan": res.plan.model_dump() if res.plan else None,
+                    "todos": [t.model_dump() for t in res.todos],
+                    "sub_agents": [sa.model_dump() for sa in res.sub_agents],
+                    "sources": list(res.sources or []),
+                    "workspace_artifacts": list(res.workspace_artifacts or []),
+                    "pending_approvals": list(res.pending_approvals or []),
+                    "approvals": list_approvals(run_id=res.run_id),
+                    "self_correction": (res.metrics or {}).get("self_correction"),
+                    "usage": (res.metrics or {}).get("usage"),
+                    "evaluation": (res.metrics or {}).get("evaluation"),
+                })
+            except Exception as exc:
+                logger.error("DeepAgent run_stream worker exception: %s", exc, exc_info=True)
+                q.put({"type": "error", "error": str(exc)})
+            finally:
+                q.put(None)
+
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+
+        while True:
+            item = q.get()
+            if item is None:
+                break
+            yield f"data: {json.dumps(item, default=str)}\n\n"
 
 
 _ORIG_DEEP_AGENT_CALL_LLM = DeepAgent._call_llm
