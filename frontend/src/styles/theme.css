@@ -9438,13 +9438,47 @@ textarea:focus-visible,
 }
 
 .feasibility-shell {
-  max-width: 900px;
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+.feasibility-layout {
+  display: grid;
+  grid-template-columns: minmax(360px, 440px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  width: 100%;
+}
+
+.feasibility-layout__left {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.feasibility-layout__right {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (max-width: 1080px) {
+  .feasibility-layout {
+    grid-template-columns: 1fr;
+  }
+  .feasibility-layout__left {
+    position: static;
+  }
 }
 
 .feasibility-form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .feasibility-field {
@@ -9462,11 +9496,172 @@ textarea:focus-visible,
 .feasibility-field__hint {
   font-size: 11px;
   color: var(--text-faint);
+  line-height: 1.4;
+  margin-top: 6px;
+}
+
+.feasibility-idea__textarea {
+  min-height: 110px;
+  max-height: 240px;
+  resize: vertical;
+  line-height: 1.5;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.feasibility-specialists-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.feasibility-spec-pill {
+  border-radius: 14px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+.feasibility-spec-pill.is-active {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid var(--cyan, #38bdf8);
+  color: var(--cyan, #38bdf8);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.15);
+}
+
+.feasibility-spec-pill:not(.is-active) {
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-muted, #94a3b8);
+}
+
+.feasibility-spec-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(56, 189, 248, 0.4);
 }
 
 .feasibility-form__actions {
   display: flex;
-  justify-content: flex-start;
+  width: 100%;
+}
+
+.feasibility-sidebar-card {
+  padding: 16px;
+  border-radius: var(--radius-control, 12px);
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.feasibility-sidebar-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.feasibility-sidebar-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.feasibility-sidebar-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.feasibility-sidebar-list li strong {
+  color: var(--text);
+}
+
+.feasibility-loading-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px;
+}
+
+.feasibility-loading-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 12px;
+}
+
+.feasibility-loading-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2.5px solid rgba(56, 189, 248, 0.25);
+  border-top-color: var(--cyan, #38bdf8);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+.feasibility-empty-card {
+  padding: 32px 28px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-card, 16px);
+  background: rgba(15, 23, 42, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.feasibility-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.feasibility-preview-item {
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.feasibility-preview-item__icon {
+  font-size: 20px;
+  margin-bottom: 2px;
+}
+
+.feasibility-preview-item__title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.feasibility-preview-item__desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-faint);
 }
 
 .feasibility-report-card {
@@ -9480,19 +9675,27 @@ textarea:focus-visible,
   align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 14px;
+}
+
+.feasibility-report__actions-cluster {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .feasibility-report__title {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--text);
+  line-height: 1.4;
 }
 
 .feasibility-report__sub {
   font-size: 12px;
   color: var(--text-faint);
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
 .feasibility-report__stats {
@@ -9509,21 +9712,21 @@ textarea:focus-visible,
 }
 
 .feasibility-report__label {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-faint);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
+  font-weight: 700;
 }
 
 .feasibility-report__body {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(255, 255, 255, 0.02);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
-  padding: 16px;
-  font-size: 13px;
+  padding: 20px;
+  font-size: 13.5px;
   line-height: 1.6;
   color: var(--text);
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 

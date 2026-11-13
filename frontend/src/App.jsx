@@ -89,6 +89,7 @@ export default function App() {
   const [brainstormPrompt, setBrainstormPrompt] = useState("")
   const [discoverySearch, setDiscoverySearch] = useState("")
   const [feasibilityIdea, setFeasibilityIdea] = useState("")
+  const [feasibilitySpecialists, setFeasibilitySpecialists] = useState("")
   const [trendingTab, setTrendingTab] = useState("frameworks")
   const [backendReachable, setBackendReachable] = useState(null)
   const [schedulerStartError, setSchedulerStartError] = useState(null)
@@ -627,11 +628,20 @@ export default function App() {
               initialRuntimeProvider={healthData?.llm_provider || "hosted"}
               backendReachable={backendReachable}
               onRetry={() => loadInitialData()}
-              onGenerateFeasibility={(topic) => { setFeasibilityIdea(topic); navigateToTab("feasibility") }}
+              onGenerateFeasibility={(topic, specialists) => {
+                setFeasibilityIdea(topic)
+                if (specialists) setFeasibilitySpecialists(specialists)
+                navigateToTab("feasibility")
+              }}
             />
           )}
 
-          {activeTab === "feasibility" && <Feasibility initialIdea={feasibilityIdea} />}
+          {activeTab === "feasibility" && (
+            <Feasibility
+              initialIdea={feasibilityIdea}
+              initialSpecialists={feasibilitySpecialists}
+            />
+          )}
 
           {activeTab === "graph" && (
             <KnowledgeGraph

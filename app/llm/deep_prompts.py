@@ -15,6 +15,11 @@ DEFAULT_SYSTEM_PROMPT_PATH = (
 
 DEEP_AGENT_TOOL_PROTOCOL = """
 <deep_agent_execution_protocol>
+CRITICAL FORMAT RULE:
+You MUST start your response immediately with the '{' character and end with '}'.
+Do NOT write any thinking, bullet points, conversational text, or scratchpads outside the JSON object.
+All reasoning MUST be placed strictly inside the "thought" field: {"thought": "...", "status": "...", ...}
+
 You operate with a focused 16-tool control plane across three core capabilities:
 1. **Planning (5 tools):** `create_plan`, `write_todos`, `update_todo`, `get_todos`, `revise_plan`
 2. **Sub-agents (5 tools):** `spawn_agent`, `delegate_task`, `check_agent_status`, `wait_for_agent`, `collect_agent_result`

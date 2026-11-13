@@ -95,9 +95,55 @@ def _parse_json_response(content: str) -> Dict[str, Any]:
         recovered["final_answer"] = final_m.group(1).replace(r'\"', '"').replace(r'\n', '\n')
         recovered["is_final"] = True
 
-    if recovered.get("final_answer") or recovered.get("thought"):
+    # Recover tool_calls if model placed JSON or tool call array at the bottom of its scratchpad
+    tc_match = re.search(r'"tool_calls"\s*:\s*(\[[\s\S]*?\])', text)
+    if tc_match:
+        try:
+            parsed_tc = json.loads(tc_match.group(1), strict=False)
+            if isinstance(parsed_tc, list) and parsed_tc:
+                recovered["tool_calls"] = parsed_tc
+                recovered["status"] = recovered.get("status") or "executing"
+        except Exception:
+            pass
+
+    if recovered.get("final_answer") or recovered.get("thought") or recovered.get("tool_calls"):
         return recovered
     return {}
+
+
+def _is_internal_scratchpad(text: Optional[str]) -> bool:
+    """Detect if text is a raw chain-of-thought, reasoning scratchpad, or internal delegation log."""
+    if not text:
+        return True
+    lower = text.lower()
+    scratchpad_indicators = [
+        "json structure",
+        "delegate_task",
+        "spawn_agent",
+        "tool_calls",
+        "the previous step",
+        "i need to execute those delegations",
+        "i will delegate these tasks",
+        "wait, i should check",
+        "let's double check",
+        "the prompt says",
+        "`thought`:",
+        '"thought":',
+        "`status`:",
+        "`tool_calls`:",
+        "sub-agents spawned:",
+        "(agent-2 is running)",
+        "(agent-3 is idle)",
+        "(agent-4 is idle)",
+        "agent-3 task:",
+        "agent-4 task:",
+    ]
+    matches = sum(1 for ind in scratchpad_indicators if ind in lower)
+    if matches >= 2:
+        return True
+    if '{"tool":' in text and not text.strip().endswith("}"):
+        return True
+    return False
 
 
 def _clean_markdown_answer(raw: Optional[str]) -> str:
@@ -105,6 +151,8 @@ def _clean_markdown_answer(raw: Optional[str]) -> str:
     if not raw:
         return ""
     text = str(raw).strip()
+    if _is_internal_scratchpad(text):
+        return ""
     if text.startswith("{") and '"final_answer"' in text:
         try:
             parsed = json.loads(text, strict=False)
@@ -137,7 +185,8 @@ def _clean_markdown_answer(raw: Optional[str]) -> str:
             "integer ids for each todo",
         ])
     ]
-    return "\n".join(cleaned_lines).strip()
+    cleaned = "\n".join(cleaned_lines).strip()
+    return "" if _is_internal_scratchpad(cleaned) else cleaned
 
 
 def build_production_blueprint(
@@ -672,8 +721,15 @@ class DeepAgent:
                 if not parsed:
                     logger.warning("DeepAgent received unparseable JSON at step %d", step_idx)
                     self.metrics.record_error(f"Step {step_idx}: unparseable JSON")
-                    if raw_reply and len(raw_reply.strip()) > 50 and not raw_reply.strip().startswith("{"):
-                        final_answer = raw_reply.strip()
+                    cleaned_candidate = _clean_markdown_answer(raw_reply)
+                    if (
+                        cleaned_candidate
+                        and len(cleaned_candidate) > 200
+                        and not cleaned_candidate.startswith("{")
+                        and not _is_internal_scratchpad(cleaned_candidate)
+                        and ("#" in cleaned_candidate or "executive summary" in cleaned_candidate.lower())
+                    ):
+                        final_answer = cleaned_candidate
                         final_status = AgentStatus.COMPLETED
                         break
                     self.metrics.record_step(
@@ -996,7 +1052,7 @@ class DeepAgent:
 
                     # Guaranteed production-grade blueprint fallback if LLM timed out or returned thin output
                     final_answer = _clean_markdown_answer(final_answer)
-                    if not final_answer or len(final_answer) < 300:
+                    if not final_answer or _is_internal_scratchpad(final_answer):
                         final_answer = build_production_blueprint(
                             objective=objective,
                             plan_strategy=plan_strategy,
@@ -1007,6 +1063,16 @@ class DeepAgent:
                     final_status = AgentStatus.COMPLETED
                 elif final_answer:
                     final_status = AgentStatus.COMPLETED
+
+            # Final safety invariant: never allow empty answers or internal scratchpads into the presentation layer
+            if not paused_for_approval and (not final_answer or not str(final_answer).strip() or _is_internal_scratchpad(final_answer)):
+                final_answer = build_production_blueprint(
+                    objective=objective,
+                    plan_strategy=session.plan.strategy if session.plan else "",
+                    todos=session.plan.todos if session.plan else [],
+                    findings=session.shared_memory.all_findings(),
+                )
+                final_status = AgentStatus.COMPLETED
 
             self.metrics.finish_run(status=final_status.value)
             metrics_dict = self.metrics.to_dict()

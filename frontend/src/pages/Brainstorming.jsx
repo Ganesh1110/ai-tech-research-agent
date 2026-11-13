@@ -20,6 +20,7 @@ import {
 import { runAgent, runOrchestrate, runDeepAgent, streamDeepAgent, decideDeepAgentApproval, fetchConfig, fetchWebSourceContent } from "../services/api"
 import { FormattedMessage } from "../components/common/FormattedMessage"
 import { FeedbackButtons } from "../components/common/FeedbackButtons"
+import { detectSuitableSpecialists } from "./Feasibility"
 import {
   Button,
   Pill,
@@ -53,13 +54,94 @@ function formatRelativeTime(ts) {
   return `${diffDays}d`
 }
 
+function extractCleanTopicOrTitle(content) {
+  if (!content || typeof content !== "string") return ""
+  const titleMatch = content.match(/^#+\s+(?:Executive\s+Technical\s+Architecture:\s*)?["'“”]?([^"\n\r#]+)["'“”]?/m)
+  const objMatch = content.match(/\*\*Project Objective:\*\*\s*([^\n\r]+)/i) || content.match(/\*\*Objective:\*\*\s*([^\n\r]+)/i)
+
+  const title = titleMatch ? titleMatch[1].trim() : ""
+  const objective = objMatch ? objMatch[1].trim() : ""
+
+  if (title && objective) {
+    return `${title} — ${objective}`
+  }
+  if (title) return title
+  if (objective) return objective
+  return content.slice(0, 160)
+}
+
+function generateTopicTitle(userText, responseText = "") {
+  if (!userText || typeof userText !== "string") return "New Conversation"
+
+  // 1. If response text contains an architecture title like "# Executive Technical Architecture: CodexMirror...", extract it
+  if (responseText && typeof responseText === "string") {
+    const archMatch = responseText.match(/#+\s+(?:Executive\s+Technical\s+Architecture:\s*)?["'“”]?([^"\n\r#—–-]+)["'“”]?(?:\s*[-–—]\s*([^"\n\r#]+))?/i)
+    if (archMatch) {
+      const brand = (archMatch[1] || "").trim()
+      const desc = (archMatch[2] || "").trim()
+      if (brand && brand.toLowerCase() !== "executive technical architecture" && brand.length <= 26) {
+        if (desc && brand.length + desc.length <= 32) {
+          return `${brand}: ${desc.replace(/private|enterprise|agent/gi, "").trim() || desc}`.slice(0, 32)
+        }
+        return brand
+      }
+    }
+  }
+
+  // 2. Antigravity-style smart topic classification
+  const lower = userText.toLowerCase()
+  if (lower.includes("coding agent") && (lower.includes("gpu") || lower.includes("organisation") || lower.includes("organization"))) {
+    return "Enterprise Coding Agent & GPU"
+  }
+  if (lower.includes("coding agent") || lower.includes("coding style") || lower.includes("pattern which i code")) {
+    return "Style-Aware Coding Agent"
+  }
+  if (lower.includes("rag") || lower.includes("codebase")) {
+    return "Private Codebase RAG"
+  }
+  if (lower.includes("mcp") || lower.includes("skills")) {
+    return "MCP & Skills Research"
+  }
+  if (lower.includes("vllm") || lower.includes("ollama")) {
+    return "GPU Inference Serving"
+  }
+  if (lower.includes("compare") || lower.includes("vs")) {
+    return "Architecture Comparison"
+  }
+  if (lower.includes("vectordb") || lower.includes("vector db") || lower.includes("qdrant") || lower.includes("chroma")) {
+    return "Vector DB Evaluation"
+  }
+
+  // 3. Fallback: Concise sentence extraction
+  const clean = userText
+    .replace(/^(i wanted to|i want to|can you|how to|build a|create a|design a|develop a|please|suggest a|recommend a)\s+/i, "")
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+  if (!clean) return "New Conversation"
+  const words = clean.split(/\s+/).slice(0, 4).join(" ")
+  const formatted = words.charAt(0).toUpperCase() + words.slice(1)
+  return formatted.length > 30 ? formatted.slice(0, 28).trim() + "…" : formatted
+}
+
 function getInitialSessions(initialPrompt, initialProvider) {
   try {
     const raw = localStorage.getItem(STORAGE_SESSIONS_KEY)
     if (raw) {
       const parsed = JSON.parse(raw)
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed
+        return parsed.map((s) => {
+          if (!s.title || s.title === "New Conversation") {
+            const firstUser = (s.messages || []).find((m) => m.role === "user")
+            const firstAgent = (s.messages || []).find((m) => m.role === "agent" && m.id !== 1 && !m.isError)
+            if (firstUser) {
+              return {
+                ...s,
+                title: generateTopicTitle(firstUser.content, firstAgent?.content || ""),
+              }
+            }
+          }
+          return s
+        })
       }
     }
   } catch (_) {}
@@ -67,7 +149,7 @@ function getInitialSessions(initialPrompt, initialProvider) {
   return [
     {
       id,
-      title: initialPrompt ? initialPrompt.slice(0, 32) : "New Conversation",
+      title: initialPrompt ? generateTopicTitle(initialPrompt) : "New Conversation",
       updatedAt: Date.now(),
       messages: [],
       mode: "deep_agent",
@@ -251,8 +333,21 @@ export function Brainstorming({
     setSessions((prev) => {
       const updated = prev.map((s) => {
         if (s.id === activeSessionId) {
+          let title = s.title
+          const firstUser = (messages || []).find((m) => m.role === "user")
+          const firstAgent = (messages || []).find((m) => m.role === "agent" && m.id !== 1 && !m.isError)
+          if ((!title || title === "New Conversation" || title.startsWith("sess_")) && firstUser) {
+            title = generateTopicTitle(firstUser.content, firstAgent?.content || "")
+          } else if (firstAgent && firstAgent.content && (!title || title === "New Conversation" || title.length > 25)) {
+            const refined = generateTopicTitle(firstUser?.content || "", firstAgent.content)
+            if (refined && refined !== "New Conversation") {
+              title = refined
+            }
+          }
+
           return {
             ...s,
+            title,
             updatedAt: Date.now(),
             messages,
             mode,
@@ -392,6 +487,15 @@ export function Brainstorming({
     }
 
     setMessages((prev) => [...prev, userMsg])
+    const immediateTitle = generateTopicTitle(text.trim())
+    setSessions((prev) =>
+      prev.map((s) => {
+        if (s.id === activeSessionId && (!s.title || s.title === "New Conversation")) {
+          return { ...s, title: immediateTitle }
+        }
+        return s
+      })
+    )
     if (!textToSend) setInput("")
     setIsSending(true)
     setLiveProgress("")
@@ -506,6 +610,13 @@ export function Brainstorming({
       }
 
       setMessages((prev) => [...prev, agentMsg])
+
+      const refinedTitle = generateTopicTitle(text.trim(), responseText)
+      if (refinedTitle && refinedTitle !== "New Conversation") {
+        setSessions((prev) =>
+          prev.map((s) => (s.id === activeSessionId ? { ...s, title: refinedTitle } : s))
+        )
+      }
       if (sourceItems && sourceItems.length > 0) {
         setSourcesDrawer({
           isOpen: true,
@@ -1398,7 +1509,11 @@ export function Brainstorming({
                                     variant="secondary"
                                     size="sm"
                                     style={{ marginLeft: "auto", fontSize: "11px", padding: "2px 8px" }}
-                                    onClick={() => onGenerateFeasibility(m.content)}
+                                    onClick={() => {
+                                      const cleanIdea = extractCleanTopicOrTitle(m.content) || m.content
+                                      const suitableSpecs = detectSuitableSpecialists(m.content)
+                                      onGenerateFeasibility(cleanIdea, suitableSpecs)
+                                    }}
                                   >
                                     Assess Feasibility →
                                   </Button>
