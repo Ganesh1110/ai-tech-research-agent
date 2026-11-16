@@ -332,6 +332,75 @@ class LLMSwitchRequest(BaseModel):
     base_url: Optional[str] = None
 
 
+class LLMRunningModelInfo(BaseModel):
+    name: str
+    model: str
+    size_bytes: int = 0
+    size_vram_bytes: int = 0
+    size_vram_mb: float = 0.0
+    format: str = "gguf"
+    family: str = ""
+    parameter_size: str = ""
+    quantization_level: str = "Unknown"
+    expires_at: Optional[str] = None
+
+
+class LLMTelemetryResponse(BaseModel):
+    active_provider: str
+    base_url: str
+    active_model: str
+    protocol: Optional[str] = "ollama"
+    is_available: bool
+    loaded_models: List[LLMRunningModelInfo] = Field(default_factory=list)
+    installed_models: List[Dict[str, Any]] = Field(default_factory=list)
+    total_vram_mb: float = 0.0
+    total_ram_mb: float = 0.0
+    hardware: Dict[str, Any] = Field(default_factory=dict)
+
+
+class LLMBenchmarkRequest(BaseModel):
+    model: Optional[str] = None
+
+
+class LLMBenchmarkResponse(BaseModel):
+    success: bool
+    model: str
+    tokens_per_second: float
+    eval_tokens: int
+    prompt_tokens: int
+    total_duration_ms: float
+    eval_duration_ms: float
+    message: str
+
+
+class DeepRepoAnalysisRequest(BaseModel):
+    repo: str
+    discovery_id: Optional[int] = None
+    cached_readme: Optional[str] = None
+    cached_meta: Optional[Dict[str, Any]] = None
+
+
+class DeepRepoAnalysisResponse(BaseModel):
+    repo_name: str
+    owner: str
+    full_name: str
+    html_url: str
+    description: str
+    stars: int
+    forks: int
+    open_issues: int
+    primary_language: str
+    license_spdx: Optional[str] = "None specified"
+    topics: List[str] = Field(default_factory=list)
+    architecture_blueprint: Dict[str, Any] = Field(default_factory=dict)
+    dependency_audit: Dict[str, Any] = Field(default_factory=dict)
+    production_readiness: Dict[str, Any] = Field(default_factory=dict)
+    integration_guide: Dict[str, Any] = Field(default_factory=dict)
+    mvp_blueprint_recommendation: Dict[str, Any] = Field(default_factory=dict)
+    analyzed_at: str
+
+
+
 # ---- Autonomous ------------------------------------------------------
 
 class AutonomousStartResponse(BaseModel):
@@ -404,6 +473,7 @@ class DiscoveryItemResponse(BaseModel):
 class DiscoveriesResponse(BaseModel):
     items: List[DiscoveryItemResponse]
     count: int
+    total_count: Optional[int] = None
 
 
 class RecommendationItemResponse(BaseModel):
@@ -623,6 +693,31 @@ class CreateProductBlueprintRequest(BaseModel):
     architecture_summary: Optional[str] = ""
     tech_stack: Optional[Dict[str, Any]] = None
     mvp_roadmap: Optional[List[str]] = None
+
+
+class UpdateProductBlueprintRequest(BaseModel):
+    name: Optional[str] = None
+    tagline: Optional[str] = None
+    architecture_summary: Optional[str] = None
+    tech_stack: Optional[Dict[str, Any]] = None
+    system_components: Optional[List[Dict[str, Any]]] = None
+    api_spec_outline: Optional[List[Dict[str, Any]]] = None
+    mvp_roadmap: Optional[List[str]] = None
+    status: Optional[str] = None
+    metadata_json: Optional[Dict[str, Any]] = None
+
+
+class AIBlueprintAssistRequest(BaseModel):
+    action: str = Field(..., description="'expand_architecture' | 'generate_api' | 'generate_docker' | 'generate_test_plan' | 'custom'")
+    instruction: Optional[str] = None
+
+
+class AIBlueprintAssistResponse(BaseModel):
+    action: str
+    generated_text: str
+    updated_blueprint: Optional[ProductBlueprintResponse] = None
+    message: str
+
 
 
 class FounderProfileResponse(BaseModel):
@@ -947,6 +1042,22 @@ __all__ = [
     "ProductBlueprintListResponse",
 
     "CreateProductBlueprintRequest",
+
+    "UpdateProductBlueprintRequest",
+
+    "AIBlueprintAssistRequest",
+
+    "AIBlueprintAssistResponse",
+
+    "LLMTelemetryResponse",
+
+    "LLMBenchmarkRequest",
+
+    "LLMBenchmarkResponse",
+
+    "DeepRepoAnalysisRequest",
+
+    "DeepRepoAnalysisResponse",
 
     "FounderProfileResponse",
 

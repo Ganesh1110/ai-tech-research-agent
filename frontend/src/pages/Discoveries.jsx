@@ -50,6 +50,9 @@ const CATEGORY_LABELS = {
   mobile_react_native: "Mobile & React Native",
   innovative_apps: "Innovative Apps",
   emerging_experimental: "Emerging & Experimental",
+  web_application_tools: "Web Application Tools",
+  ui_ux_tools: "UI / UX Tools",
+  frameworks_runtimes: "Frameworks (JS, TS, PHP)",
 }
 
 export function formatCategoryLabel(raw) {
@@ -63,6 +66,7 @@ export function formatCategoryLabel(raw) {
 
 export function Discoveries({
   discoveries = [],
+  totalCount = null,
   rawItems = [],
   isLoading = false,
   backendReachable = true,
@@ -358,13 +362,13 @@ export function Discoveries({
       {/* 2. Top Metrics Overview Banner */}
       <div className="kpi-grid">
         <KpiTile
-          label="Loaded Discoveries"
-          value={kpiUnknown ? "—" : metrics.total >= 50 ? `${metrics.total}+` : metrics.total}
+          label="Indexed Discoveries"
+          value={kpiUnknown ? "—" : totalCount ? totalCount.toLocaleString() : metrics.total.toLocaleString()}
           note={
             isOfflineError
               ? "Unavailable"
-              : metrics.total >= 50
-              ? `Showing latest ${metrics.total} loaded`
+              : totalCount
+              ? `Top ${metrics.total} active in view · Live radar`
               : "Indexed in workspace feed"
           }
           accent="cyan"
@@ -376,7 +380,7 @@ export function Discoveries({
           note={
             isOfflineError
               ? "Unavailable"
-              : `${metrics.highImpact} high impact (≥80)${metrics.total >= 50 ? ` in latest ${metrics.total}` : ""}`
+              : `${metrics.highImpact} high impact (≥80)`
           }
           accent="violet"
           loading={showInitialSkeleton}

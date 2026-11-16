@@ -417,6 +417,205 @@ class OllamaClient:
             processed_at=data.get("created_at", ""),
         )
 
+    def get_hardware_profile(self) -> Dict[str, Any]:
+        """Detect local host hardware (OS, Apple Silicon/x86, total RAM) and recommend matching open-weights models."""
+        import os
+        import platform
+
+        system = platform.system()
+        machine = platform.machine()
+        processor = platform.processor() or machine
+
+        total_ram_gb = 16.0
+        try:
+            total_ram_bytes = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+            total_ram_gb = round(total_ram_bytes / (1024 ** 3), 1)
+        except Exception:
+            pass
+
+        is_apple_silicon = system == "Darwin" and ("arm" in machine.lower() or "arm" in processor.lower())
+
+        if total_ram_gb >= 32:
+            recommended = [
+                {"role": "Code Synthesis & DevTools", "model": "qwen2.5-coder:14b", "vram_est": "9.5 GB", "quant": "Q4_K_M"},
+                {"role": "Deep Reasoning & Architecture", "model": "deepseek-r1:14b", "vram_est": "10.0 GB", "quant": "Q4_K_M"},
+                {"role": "Fast Discovery Analysis", "model": "llama3.1:8b", "vram_est": "4.9 GB", "quant": "Q4_K_M"},
+                {"role": "Local Semantic Embeddings", "model": "nomic-embed-text", "vram_est": "0.3 GB", "quant": "FP16"},
+            ]
+            tier = f"High-End Unified Memory ({total_ram_gb} GB)"
+        elif total_ram_gb >= 16:
+            recommended = [
+                {"role": "Code Synthesis & DevTools", "model": "qwen2.5-coder:7b", "vram_est": "5.5 GB", "quant": "Q4_K_M"},
+                {"role": "Deep Reasoning & Planning", "model": "deepseek-r1:8b", "vram_est": "5.2 GB", "quant": "Q4_K_M"},
+                {"role": "Fast Discovery Analysis", "model": "llama3.1:8b", "vram_est": "4.9 GB", "quant": "Q4_K_M"},
+                {"role": "Local Semantic Embeddings", "model": "nomic-embed-text", "vram_est": "0.3 GB", "quant": "FP16"},
+            ]
+            tier = f"Standard Apple Silicon / Host ({total_ram_gb} GB Unified RAM)"
+        else:
+            recommended = [
+                {"role": "Fast Code Generation", "model": "qwen2.5-coder:3b", "vram_est": "2.2 GB", "quant": "Q4_K_M"},
+                {"role": "Efficient Reasoning", "model": "llama3.2:3b", "vram_est": "2.0 GB", "quant": "Q4_K_M"},
+                {"role": "Ultra-lightweight Assistant", "model": "smollm2:1.7b", "vram_est": "1.1 GB", "quant": "Q4_K_M"},
+            ]
+            tier = f"Compact Memory ({total_ram_gb} GB)"
+
+        return {
+            "os": system,
+            "machine": machine,
+            "processor": "Apple Silicon (Metal Accelerated)" if is_apple_silicon else processor,
+            "is_apple_silicon": is_apple_silicon,
+            "total_ram_gb": total_ram_gb,
+            "tier": tier,
+            "recommended_models": recommended,
+        }
+
+    def get_telemetry(self) -> Dict[str, Any]:
+        """Fetch real-time Ollama runtime telemetry (active loaded models, VRAM usage, tags)."""
+        hardware = self.get_hardware_profile()
+        is_openai = (self.protocol == "openai") or ("infospica" in self.base_url.lower()) or ("/v1" in self.base_url)
+
+        loaded_models: List[Dict[str, Any]] = []
+        installed_models: List[Dict[str, Any]] = []
+        total_vram_bytes = 0
+        total_size_bytes = 0
+
+        if not is_openai:
+            # 1. Query /api/ps for currently running models loaded in memory/VRAM
+            try:
+                with httpx.Client(timeout=4) as client:
+                    api_key = settings.ollama_api_key_for(self.base_url)
+                    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+                    ps_res = client.get(f"{self.base_url}/api/ps", headers=headers)
+                    if ps_res.status_code == 200:
+                        ps_data = ps_res.json()
+                        for m in ps_data.get("models", []):
+                            vram = m.get("size_vram", 0)
+                            size = m.get("size", 0)
+                            total_vram_bytes += vram
+                            total_size_bytes += size
+                            details = m.get("details", {}) or {}
+                            loaded_models.append({
+                                "name": m.get("name") or m.get("model", ""),
+                                "model": m.get("model", ""),
+                                "size_bytes": size,
+                                "size_vram_bytes": vram,
+                                "size_vram_mb": round(vram / (1024 * 1024), 1),
+                                "format": details.get("format", "gguf"),
+                                "family": details.get("family", ""),
+                                "parameter_size": details.get("parameter_size", ""),
+                                "quantization_level": details.get("quantization_level", "Unknown"),
+                                "expires_at": m.get("expires_at"),
+                            })
+            except Exception as e:
+                logger.debug("Failed to query /api/ps: %s", e)
+
+            # 2. Query /api/tags for installed models catalog
+            try:
+                with httpx.Client(timeout=4) as client:
+                    api_key = settings.ollama_api_key_for(self.base_url)
+                    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+                    tags_res = client.get(f"{self.base_url}/api/tags", headers=headers)
+                    if tags_res.status_code == 200:
+                        tags_data = tags_res.json()
+                        for m in tags_data.get("models", []):
+                            details = m.get("details", {}) or {}
+                            installed_models.append({
+                                "name": m.get("name", ""),
+                                "size_mb": round(m.get("size", 0) / (1024 * 1024), 1),
+                                "format": details.get("format", "gguf"),
+                                "family": details.get("family", ""),
+                                "parameter_size": details.get("parameter_size", ""),
+                                "quantization_level": details.get("quantization_level", "Unknown"),
+                                "modified_at": m.get("modified_at"),
+                            })
+            except Exception as e:
+                logger.debug("Failed to query /api/tags: %s", e)
+        else:
+            # Hosted / OpenAI provider
+            loaded_models.append({
+                "name": self.model,
+                "model": self.model,
+                "size_bytes": 0,
+                "size_vram_bytes": 0,
+                "size_vram_mb": 0,
+                "format": "hosted",
+                "family": "hosted-cloud",
+                "parameter_size": "Remote Cloud",
+                "quantization_level": "Cloud FP16/BF16",
+                "expires_at": None,
+            })
+
+        return {
+            "active_provider": "hosted" if is_openai else "local",
+            "base_url": self.base_url,
+            "active_model": self.model,
+            "protocol": self.protocol,
+            "is_available": self.is_available(),
+            "loaded_models": loaded_models,
+            "installed_models": installed_models,
+            "total_vram_mb": round(total_vram_bytes / (1024 * 1024), 1),
+            "total_ram_mb": round(total_size_bytes / (1024 * 1024), 1),
+            "hardware": hardware,
+        }
+
+    def run_speed_benchmark(self, model: Optional[str] = None) -> Dict[str, Any]:
+        """Run an active speed benchmark measuring prompt evaluation and generation tokens per second."""
+        target_model = model or self.model
+        prompt = "Explain in three concise bullet points the architectural advantage of the Model Context Protocol (MCP)."
+        payload = {
+            "model": target_model,
+            "messages": [
+                {"role": "system", "content": "You are a concise benchmarking assistant."},
+                {"role": "user", "content": prompt},
+            ],
+            "stream": False,
+        }
+
+        start_time = time.monotonic()
+        try:
+            res = self._post("/api/chat", payload, timeout=45)
+            elapsed_sec = max(time.monotonic() - start_time, 0.001)
+            data = res.json()
+
+            # Ollama native stats
+            eval_count = data.get("eval_count")
+            eval_duration_ns = data.get("eval_duration")
+            prompt_eval_count = data.get("prompt_eval_count", 0)
+            prompt_eval_duration_ns = data.get("prompt_eval_duration", 0)
+
+            if eval_count and eval_duration_ns:
+                eval_duration_sec = eval_duration_ns / 1e9
+                tok_per_sec = round(eval_count / max(eval_duration_sec, 0.001), 1)
+            else:
+                usage = data.get("usage", {})
+                completion_tokens = usage.get("completion_tokens") or (len(data.get("message", {}).get("content", "").split()) * 1.3)
+                eval_count = int(completion_tokens)
+                prompt_eval_count = usage.get("prompt_tokens", len(prompt.split()))
+                tok_per_sec = round(eval_count / elapsed_sec, 1)
+
+            return {
+                "success": True,
+                "model": target_model,
+                "tokens_per_second": tok_per_sec,
+                "eval_tokens": eval_count,
+                "prompt_tokens": prompt_eval_count,
+                "total_duration_ms": round(elapsed_sec * 1000, 1),
+                "eval_duration_ms": round((eval_duration_ns / 1e6) if eval_duration_ns else elapsed_sec * 1000, 1),
+                "message": f"Benchmark on {target_model}: {tok_per_sec} tok/s ({eval_count} tokens in {round(elapsed_sec, 2)}s)",
+            }
+        except Exception as e:
+            elapsed_sec = round(time.monotonic() - start_time, 2)
+            return {
+                "success": False,
+                "model": target_model,
+                "tokens_per_second": 0.0,
+                "eval_tokens": 0,
+                "prompt_tokens": 0,
+                "total_duration_ms": round(elapsed_sec * 1000, 1),
+                "eval_duration_ms": 0,
+                "message": f"Benchmark failed on {target_model}: {str(e)}",
+            }
+
     def generate_json(
         self,
         prompt: str,

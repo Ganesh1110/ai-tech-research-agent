@@ -78,6 +78,7 @@ export default function App() {
   const [healthData, setHealthData] = useState(null)
   const [schedulerStatus, setSchedulerStatus] = useState(null)
   const [discoveries, setDiscoveries] = useState([])
+  const [totalDiscoveriesCount, setTotalDiscoveriesCount] = useState(0)
   const [recommendations, setRecommendations] = useState([])
   const [recommendationsError, setRecommendationsError] = useState(null)
   const [cycles, setCycles] = useState([])
@@ -144,9 +145,10 @@ export default function App() {
       if (signal?.aborted) return
       setSchedulerStatus(s || null)
 
-      const d = await autonomousDiscoveries(50, 0.0, options).catch(() => ({ items: [] }))
+      const d = await autonomousDiscoveries(50, 0.0, options).catch(() => ({ items: [], total_count: 0 }))
       if (signal?.aborted) return
       if (d && d.items) setDiscoveries(d.items)
+      if (d && d.total_count != null) setTotalDiscoveriesCount(d.total_count)
 
       // Fetch qualifying recommendation levels in parallel to avoid low_priority crowding them out
       const recResults = await Promise.allSettled([
@@ -256,9 +258,12 @@ export default function App() {
                   if (!refreshController.signal.aborted && res?.cycles) setCycles(res.cycles)
                 })
                 .catch(() => {}),
-              autonomousDiscoveries(20, 0.0, options)
+              autonomousDiscoveries(50, 0.0, options)
                 .then((res) => {
-                  if (!refreshController.signal.aborted && res?.items) setDiscoveries(res.items)
+                  if (!refreshController.signal.aborted && res?.items) {
+                    setDiscoveries(res.items)
+                    if (res.total_count != null) setTotalDiscoveriesCount(res.total_count)
+                  }
                 })
                 .catch(() => {}),
             ]).finally(() => {
@@ -583,6 +588,7 @@ export default function App() {
           {activeTab === "discoveries" && (
             <Discoveries
               discoveries={discoveries}
+              totalCount={totalDiscoveriesCount}
               initialSearch={discoverySearch}
               rawItems={kbDocs}
               isLoading={initialLoading}
