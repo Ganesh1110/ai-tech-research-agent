@@ -13,7 +13,10 @@ import {
   GlobeIcon,
   FlameIcon,
   XIcon,
+  ShieldCheckIcon,
+  BlueprintIcon,
 } from "../components/common/Icons"
+import { runDeepRepoAnalysis, createProductBlueprint } from "../services/api"
 import { FeedbackButtons } from "../components/common/FeedbackButtons"
 import { getSectionKicker } from "../components/layout/navigation"
 import { parseUtcDate, formatUtcDate } from "../utils/date"
@@ -53,6 +56,7 @@ const CATEGORY_LABELS = {
   web_application_tools: "Web Application Tools",
   ui_ux_tools: "UI / UX Tools",
   frameworks_runtimes: "Frameworks (JS, TS, PHP)",
+  qa_testing_tools: "QA & Testing Tools",
 }
 
 export function formatCategoryLabel(raw) {
@@ -90,10 +94,22 @@ export function Discoveries({
   const [copiedId, setCopiedId] = useState(null)
   const [feedbackBusyId, setFeedbackBusyId] = useState(null)
 
-  // Close modal on Escape key
+  // Deep Repo Investigation Dossier state
+  const [dossierModalItem, setDossierModalItem] = useState(null)
+  const [dossierData, setDossierData] = useState(null)
+  const [isDossierLoading, setIsDossierLoading] = useState(false)
+  const [dossierError, setDossierError] = useState(null)
+  const [dossierActiveTab, setDossierActiveTab] = useState("architecture")
+  const [isPromoting, setIsPromoting] = useState(false)
+  const [copiedCodeSnippet, setCopiedCodeSnippet] = useState(false)
+
+  // Close modals on Escape key
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === "Escape") setSelectedItem(null)
+      if (e.key === "Escape") {
+        setSelectedItem(null)
+        setDossierModalItem(null)
+      }
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
@@ -282,6 +298,68 @@ export function Discoveries({
     if (onNavigateToBrainstorm) {
       const prompt = `Brainstorm practical architecture, tech stack, and execution roadmap for: ${item.title}. Context: ${item.description}`
       onNavigateToBrainstorm(prompt)
+    }
+  }
+
+  const handleDeepInvestigation = async (item, e) => {
+    if (e) e.stopPropagation()
+    setDossierModalItem(item)
+    setDossierData(null)
+    setDossierError(null)
+    setDossierActiveTab("architecture")
+    setIsDossierLoading(true)
+
+    try {
+      const slug = item.url
+        ? item.url.replace(/https?:\/\/(www\.)?github\.com\//, "").split("/").slice(0, 2).join("/")
+        : item.title
+      const res = await runDeepRepoAnalysis({
+        repo: slug,
+        discoveryId: item.id,
+        cachedReadme: item.description,
+        cachedMeta: item.metadata,
+      })
+      setDossierData(res)
+    } catch (err) {
+      setDossierError(err.message || "Failed to complete deep repository investigation.")
+    } finally {
+      setIsDossierLoading(false)
+    }
+  }
+
+  const handlePromoteToBlueprint = async (dossier) => {
+    if (!dossier) return
+    setIsPromoting(true)
+    try {
+      const rec = dossier.mvp_blueprint_recommendation || {}
+      const created = await createProductBlueprint({
+        name: rec.name || `${dossier.repo_name} MVP Platform`,
+        tagline: rec.tagline || dossier.description,
+        architecture_summary: rec.architecture_summary || dossier.architecture_blueprint?.summary || "",
+        tech_stack: rec.tech_stack || { frontend: "React + Vite", backend: "FastAPI" },
+        mvp_roadmap: rec.mvp_roadmap || [
+          "Phase 1: Core domain schema and models",
+          "Phase 2: FastAPI integration endpoints",
+          "Phase 3: Interactive user interface prototype",
+          "Phase 4: Automated evaluation and release",
+        ],
+      })
+      toast.success(`Promoted to Product Blueprint: "${created.name}"! Open Product Lab to inspect.`)
+    } catch (err) {
+      toast.error(`Promotion failed: ${err.message}`)
+    } finally {
+      setIsPromoting(false)
+    }
+  }
+
+  const handleCopyCodeSnippet = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedCodeSnippet(true)
+      toast.success("Code snippet copied to clipboard.")
+      setTimeout(() => setCopiedCodeSnippet(false), 2000)
+    } catch {
+      toast.error("Could not copy code snippet.")
     }
   }
 
@@ -693,6 +771,17 @@ export function Discoveries({
                         onVote={(vote) => handleFeedback(item, vote)}
                       />
                     )}
+                    {item.isRepo && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={(e) => handleDeepInvestigation(item, e)}
+                        title="Run Deep Repo Investigation & Technical Dossier"
+                      >
+                        <SparklesIcon size={12} color="var(--cyan)" />
+                        <span>Investigate</span>
+                      </Button>
+                    )}
                     {onNavigateToBrainstorm && (
                       <Button
                         variant="ghost"
@@ -803,6 +892,17 @@ export function Discoveries({
                               compact
                               onVote={(vote) => handleFeedback(item, vote)}
                             />
+                          )}
+                          {item.isRepo && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={(e) => handleDeepInvestigation(item, e)}
+                              title="Deep Repo Dossier"
+                            >
+                              <SparklesIcon size={12} color="var(--cyan)" />
+                              <span>Dossier</span>
+                            </Button>
                           )}
                           {onNavigateToBrainstorm && (
                             <Button
@@ -1007,6 +1107,20 @@ export function Discoveries({
               </Button>
 
               <div className="disc-modal__footer-right">
+                {selectedItem.isRepo && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      const itm = selectedItem
+                      handleDeepInvestigation(itm)
+                    }}
+                  >
+                    <SparklesIcon size={14} color="var(--cyan)" />
+                    <span>Deep Technical Dossier</span>
+                  </Button>
+                )}
+
                 {onNavigateToBrainstorm && (
                   <Button
                     variant="primary"
@@ -1035,6 +1149,294 @@ export function Discoveries({
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8. Deep Technical Dossier Modal */}
+      {dossierModalItem && (
+        <div
+          className="lab-modal-backdrop"
+          onClick={() => setDossierModalItem(null)}
+        >
+          <div
+            className="lab-modal disc-modal disc-modal--dossier"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dossier-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 880, maxHeight: "90vh", overflowY: "auto" }}
+          >
+            <div className="disc-modal__top">
+              <div className="disc-modal__badges">
+                <Pill tone="cyan">
+                  <GithubIcon size={13} />
+                  <span>Deep Repository Dossier</span>
+                </Pill>
+                {dossierData && (
+                  <Pill tone={dossierData.production_readiness?.readiness_score >= 80 ? "success" : "warning"}>
+                    <ShieldCheckIcon size={13} />
+                    <span>Readiness: {dossierData.production_readiness?.readiness_score}/100</span>
+                  </Pill>
+                )}
+                {dossierData?.dependency_audit?.is_zero_dependency && (
+                  <Pill tone="success">Zero Dependencies</Pill>
+                )}
+              </div>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                pill
+                onClick={() => setDossierModalItem(null)}
+                aria-label="Close dossier"
+              >
+                <XIcon size={16} />
+              </Button>
+            </div>
+
+            <h2 id="dossier-modal-title" className="disc-modal__title" style={{ marginTop: 8 }}>
+              {dossierData ? dossierData.full_name : dossierModalItem.title}
+            </h2>
+            <p className="disc-modal__summary">
+              {dossierData ? dossierData.description : dossierModalItem.description}
+            </p>
+
+            {isDossierLoading && (
+              <div style={{ padding: "36px 0", textAlign: "center" }}>
+                <Skeleton variant="card" lines={7} />
+                <p style={{ marginTop: 12, color: "var(--muted)", fontSize: 13 }}>
+                  Investigating manifests, dependencies, test suites, and synthesizing architecture blueprint...
+                </p>
+              </div>
+            )}
+
+            {dossierError && (
+              <ErrorState
+                title="Investigation Failed"
+                message={dossierError}
+                actionLabel="Retry Analysis"
+                onAction={() => handleDeepInvestigation(dossierModalItem)}
+              />
+            )}
+
+            {dossierData && !isDossierLoading && (
+              <>
+                {/* Dossier Tabs */}
+                <div style={{ display: "flex", gap: 8, margin: "16px 0", borderBottom: "1px solid var(--border)", paddingBottom: 8, flexWrap: "wrap" }}>
+                  {[
+                    { id: "architecture", label: "Architecture & Blueprint" },
+                    { id: "dependencies", label: `Dependencies (${dossierData.dependency_audit?.total_direct_dependencies || 0})` },
+                    { id: "readiness", label: "Production Readiness" },
+                    { id: "integration", label: "Integration Guide" },
+                  ].map((tab) => (
+                    <Button
+                      key={tab.id}
+                      variant={dossierActiveTab === tab.id ? "primary" : "ghost"}
+                      size="sm"
+                      onClick={() => setDossierActiveTab(tab.id)}
+                    >
+                      {tab.label}
+                    </Button>
+                  ))}
+                </div>
+
+                {/* Tab 1: Architecture & Data Flow */}
+                {dossierActiveTab === "architecture" && (
+                  <div className="dossier-panel">
+                    <div style={{ background: "var(--surface-raised)", padding: 14, borderRadius: 8, marginBottom: 14 }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: "var(--cyan-soft)", marginBottom: 4 }}>
+                        Pattern: {dossierData.architecture_blueprint?.pattern}
+                      </div>
+                      <p style={{ fontSize: 13, lineHeight: 1.5, color: "var(--foreground)" }}>
+                        {dossierData.architecture_blueprint?.summary}
+                      </p>
+                    </div>
+
+                    <div style={{ fontSize: 12, fontWeight: 600, color: "var(--muted)", marginBottom: 6 }}>
+                      Mermaid Architectural Component Graph
+                    </div>
+                    <pre style={{
+                      background: "var(--bg-elevated)",
+                      padding: 12,
+                      borderRadius: 8,
+                      fontSize: 12,
+                      fontFamily: "var(--font-mono, monospace)",
+                      overflowX: "auto",
+                      border: "1px solid var(--border)",
+                      color: "var(--violet-soft)",
+                    }}>
+                      {dossierData.architecture_blueprint?.mermaid_diagram}
+                    </pre>
+
+                    {dossierData.architecture_blueprint?.key_modules?.length > 0 && (
+                      <div style={{ marginTop: 14 }}>
+                        <div style={{ fontSize: 12, fontWeight: 600, color: "var(--muted)", marginBottom: 6 }}>
+                          Identified Structural Modules
+                        </div>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          {dossierData.architecture_blueprint.key_modules.map((m) => (
+                            <Pill key={m} tone="neutral"><code>{m}</code></Pill>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Tab 2: Dependency Audit */}
+                {dossierActiveTab === "dependencies" && (
+                  <div className="dossier-panel">
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginBottom: 14 }}>
+                      <div style={{ background: "var(--surface-raised)", padding: 12, borderRadius: 8 }}>
+                        <div style={{ fontSize: 11, color: "var(--muted)", textTransform: "uppercase" }}>Manifest Detected</div>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--foreground)" }}>
+                          {dossierData.dependency_audit?.manifest_detected}
+                        </div>
+                      </div>
+                      <div style={{ background: "var(--surface-raised)", padding: 12, borderRadius: 8 }}>
+                        <div style={{ fontSize: 11, color: "var(--muted)", textTransform: "uppercase" }}>Surface Risk Tier</div>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--cyan-soft)" }}>
+                          {dossierData.dependency_audit?.risk_level}
+                        </div>
+                      </div>
+                    </div>
+
+                    <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 12 }}>
+                      {dossierData.dependency_audit?.audit_summary}
+                    </p>
+
+                    {dossierData.dependency_audit?.direct_dependencies?.length > 0 ? (
+                      <table className="disc-table" style={{ width: "100%", fontSize: 12 }}>
+                        <thead>
+                          <tr>
+                            <th>Dependency</th>
+                            <th>Version</th>
+                            <th>Role / Category</th>
+                            <th>Risk Tier</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {dossierData.dependency_audit.direct_dependencies.map((dep, idx) => (
+                            <tr key={idx}>
+                              <td><strong>{dep.name}</strong></td>
+                              <td><code>{dep.version}</code></td>
+                              <td><Pill tone="neutral">{dep.category}</Pill></td>
+                              <td><Pill tone="success">{dep.risk_tier}</Pill></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <div style={{ padding: 16, background: "var(--surface-raised)", borderRadius: 8, textAlign: "center", color: "var(--success-text)" }}>
+                        ✓ Zero runtime dependencies required. Standalone library.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Tab 3: Production Readiness */}
+                {dossierActiveTab === "readiness" && (
+                  <div className="dossier-panel">
+                    <div style={{ background: "var(--surface-raised)", padding: 14, borderRadius: 8, marginBottom: 14, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <div>
+                        <div style={{ fontSize: 16, fontWeight: 700, color: "var(--foreground)" }}>
+                          {dossierData.production_readiness?.verdict}
+                        </div>
+                        <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                          License: {dossierData.production_readiness?.license_spdx} ({dossierData.production_readiness?.license_permissive ? "Commercial Friendly" : "Restricted"})
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 24, fontWeight: 800, color: dossierData.production_readiness?.readiness_score >= 80 ? "var(--success-text)" : "var(--warning-text)" }}>
+                        {dossierData.production_readiness?.readiness_score}/100
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {(dossierData.production_readiness?.checklist || []).map((chk, idx) => (
+                        <div key={idx} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", background: "var(--bg-elevated)", borderRadius: 6 }}>
+                          <span style={{ fontSize: 13 }}>{chk.item}</span>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <span style={{ fontSize: 11, color: "var(--muted)" }}>{chk.detail}</span>
+                            <Pill tone={chk.passed ? "success" : "neutral"}>
+                              {chk.passed ? "✓ Passed" : "— Missing"}
+                            </Pill>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Tab 4: Integration Guide */}
+                {dossierActiveTab === "integration" && (
+                  <div className="dossier-panel">
+                    <div style={{ fontSize: 12, fontWeight: 600, color: "var(--muted)", marginBottom: 4 }}>
+                      Quickstart Installation
+                    </div>
+                    <pre style={{ background: "var(--bg-elevated)", padding: 10, borderRadius: 6, fontSize: 12, fontFamily: "monospace", color: "var(--cyan-soft)", marginBottom: 12 }}>
+                      {dossierData.integration_guide?.install_cmd}
+                    </pre>
+
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
+                        Starter Integration Code ({dossierData.integration_guide?.snippet_lang})
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => handleCopyCodeSnippet(dossierData.integration_guide?.snippet)}
+                      >
+                        {copiedCodeSnippet ? <CheckCircleIcon size={12} color="var(--success-text)" /> : <CopyIcon size={12} />}
+                        <span>{copiedCodeSnippet ? "Copied" : "Copy Code"}</span>
+                      </Button>
+                    </div>
+                    <pre style={{ background: "var(--bg-elevated)", padding: 12, borderRadius: 6, fontSize: 12, fontFamily: "monospace", overflowX: "auto", border: "1px solid var(--border)", color: "var(--foreground)" }}>
+                      {dossierData.integration_guide?.snippet}
+                    </pre>
+                  </div>
+                )}
+
+                {/* Dossier Footer Actions */}
+                <div className="disc-modal__footer" style={{ marginTop: 20 }}>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={isPromoting}
+                    onClick={() => handlePromoteToBlueprint(dossierData)}
+                  >
+                    <BlueprintIcon size={14} />
+                    <span>{isPromoting ? "Promoting..." : "⚡ Promote to Product Blueprint"}</span>
+                  </Button>
+
+                  <div className="disc-modal__footer-right">
+                    {onNavigateToBrainstorm && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          const title = dossierData.full_name
+                          setDossierModalItem(null)
+                          onNavigateToBrainstorm(`Deep architecture brainstorm for ${title}: ${dossierData.architecture_blueprint?.summary}`)
+                        }}
+                      >
+                        <BrainIcon size={14} />
+                        <span>Brainstorm with AI</span>
+                      </Button>
+                    )}
+                    <a
+                      href={dossierData.html_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="ui-btn ui-btn--ghost ui-btn--sm"
+                    >
+                      <GithubIcon size={14} />
+                      <span>GitHub</span>
+                    </a>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

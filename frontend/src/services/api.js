@@ -124,6 +124,31 @@ export async function switchLLMProfile({ provider, model, baseUrl } = {}) {
   })
 }
 
+export async function getLLMTelemetry() {
+  return apiFetch("/llm/telemetry")
+}
+
+export async function runLLMBenchmark(model = null) {
+  return apiFetch("/llm/benchmark", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model }),
+  })
+}
+
+export async function runDeepRepoAnalysis({ repo, discoveryId, cachedReadme, cachedMeta } = {}) {
+  return apiFetch("/agent/deep-repo-analysis", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      repo,
+      discovery_id: discoveryId,
+      cached_readme: cachedReadme,
+      cached_meta: cachedMeta,
+    }),
+  })
+}
+
 // Autonomous Engine
 export async function autonomousStatus(options = {}) {
   return apiFetch("/autonomous/status", { timeoutMs: 12000, ...options })
@@ -501,6 +526,32 @@ export async function createProductBlueprint(blueprintData) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(blueprintData),
   })
+}
+
+export async function updateProductBlueprint(blueprintId, blueprintData) {
+  return apiFetch(`/product/blueprints/${blueprintId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(blueprintData),
+  })
+}
+
+export async function deleteProductBlueprint(blueprintId) {
+  return apiFetch(`/product/blueprints/${blueprintId}`, {
+    method: "DELETE",
+  })
+}
+
+export async function aiAssistProductBlueprint(blueprintId, action, instruction = null) {
+  return apiFetch(`/product/blueprints/${blueprintId}/ai-assist`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, instruction }),
+  })
+}
+
+export function getExportScaffoldZipUrl(blueprintId) {
+  return `/api/product/blueprints/${blueprintId}/export-zip`
 }
 
 export async function getFounderProfile() {

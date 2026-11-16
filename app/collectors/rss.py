@@ -18,6 +18,13 @@ RSS_FEEDS = {
 
     "ai-llm": [
         "https://huggingface.co/blog/feed.xml",
+        "https://www.marktechpost.com/feed/",
+        "https://the-decoder.com/feed/",
+    ],
+
+    "ai-news": [
+        "https://www.marktechpost.com/feed/",
+        "https://the-decoder.com/feed/",
     ],
 
     "agentic-ai": [],

@@ -9,6 +9,8 @@ import {
   BrainIcon,
   CopyIcon,
   AlertCircleIcon,
+  BoltIcon,
+  SparklesIcon,
 } from "../components/common/Icons"
 import { getSectionKicker } from "../components/layout/navigation"
 import { getWorkerStateMeta, formatUtcShortTime } from "../utils/worker"
@@ -20,6 +22,8 @@ import {
   setStoredApiKey,
   getLLMStatus,
   switchLLMProfile,
+  getLLMTelemetry,
+  runLLMBenchmark,
 } from "../services/api"
 import {
   SectionHeader,
@@ -63,6 +67,42 @@ export function Settings({
   const [selectedHostedModel, setSelectedHostedModel] = useState("qwen2.5:14b")
   const [selectedLocalModel, setSelectedLocalModel] = useState("llama3.1:8b")
 
+  // Telemetry & Hardware state
+  const [telemetry, setTelemetry] = useState(null)
+  const [isTelemetryLoading, setIsTelemetryLoading] = useState(false)
+  const [benchmarkResult, setBenchmarkResult] = useState(null)
+  const [isBenchmarking, setIsBenchmarking] = useState(false)
+
+  const refreshTelemetry = useCallback(async () => {
+    setIsTelemetryLoading(true)
+    try {
+      const res = await getLLMTelemetry()
+      if (res) setTelemetry(res)
+    } catch {
+      // Endpoint may be offline
+    } finally {
+      setIsTelemetryLoading(false)
+    }
+  }, [])
+
+  const handleRunBenchmark = async (modelToTest) => {
+    setIsBenchmarking(true)
+    setBenchmarkResult(null)
+    try {
+      const res = await runLLMBenchmark(modelToTest)
+      setBenchmarkResult(res)
+      if (res.success) {
+        toast.success(`Speed test complete: ${res.tokens_per_second} tok/s!`)
+      } else {
+        toast.error(res.message || "Benchmark failed.")
+      }
+    } catch (err) {
+      toast.error(`Benchmark failed: ${err.message}`)
+    } finally {
+      setIsBenchmarking(false)
+    }
+  }
+
   const refreshLLMInfo = useCallback(async () => {
     setIsLlmLoading(true)
     setLlmError(null)
@@ -85,7 +125,8 @@ export function Settings({
 
   useEffect(() => {
     refreshLLMInfo()
-  }, [refreshLLMInfo])
+    refreshTelemetry()
+  }, [refreshLLMInfo, refreshTelemetry])
 
   async function handleSwitchProvider(provider, modelOverride, baseOverride) {
     setIsSwitchingLlm(true)
@@ -742,6 +783,186 @@ export function Settings({
                   </div>
                 )}
               </>
+            )}
+          </Card>
+
+          {/* Local Hardware & Ollama Telemetry Card */}
+          <Card variant="glass" className="settings-card">
+            <div className="settings-card__header">
+              <div className="settings-card__heading">
+                <h3 className="settings-card__title">
+                  <SparklesIcon size={18} color="var(--cyan)" />
+                  <span>Hardware &amp; Local Model Telemetry</span>
+                </h3>
+                <p className="settings-card__sub">
+                  Live VRAM monitoring, active memory-resident models, compute speed benchmarking, and hardware-aware open-weights recommendations.
+                </p>
+              </div>
+
+              <div className="settings-header-actions">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  pill
+                  onClick={refreshTelemetry}
+                  disabled={isTelemetryLoading}
+                >
+                  <RefreshIcon size={13} spinning={isTelemetryLoading} />
+                  <span>Refresh Telemetry</span>
+                </Button>
+              </div>
+            </div>
+
+            {/* Hardware Profile Banner */}
+            {telemetry?.hardware && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, marginBottom: 16 }}>
+                <div style={{ background: "var(--surface-raised)", padding: 12, borderRadius: 8, border: "1px solid var(--border)" }}>
+                  <div style={{ fontSize: 11, color: "var(--muted)", textTransform: "uppercase" }}>Hardware Platform</div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--cyan-soft)", marginTop: 2 }}>
+                    {telemetry.hardware.processor || "Apple Silicon (Metal)"}
+                  </div>
+                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                    OS: {telemetry.hardware.os} ({telemetry.hardware.machine})
+                  </div>
+                </div>
+
+                <div style={{ background: "var(--surface-raised)", padding: 12, borderRadius: 8, border: "1px solid var(--border)" }}>
+                  <div style={{ fontSize: 11, color: "var(--muted)", textTransform: "uppercase" }}>Unified Memory / RAM</div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--foreground)", marginTop: 2 }}>
+                    {telemetry.hardware.total_ram_gb} GB Unified RAM
+                  </div>
+                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                    Tier: {telemetry.hardware.tier}
+                  </div>
+                </div>
+
+                <div style={{ background: "var(--surface-raised)", padding: 12, borderRadius: 8, border: "1px solid var(--border)" }}>
+                  <div style={{ fontSize: 11, color: "var(--muted)", textTransform: "uppercase" }}>Active VRAM Allocation</div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: telemetry.total_vram_mb > 0 ? "var(--success-text)" : "var(--muted)", marginTop: 2 }}>
+                    {telemetry.total_vram_mb > 0 ? `${(telemetry.total_vram_mb / 1024).toFixed(1)} GB in VRAM` : "0 MB (Idle / On-Demand)"}
+                  </div>
+                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                    {telemetry.loaded_models?.length || 0} models currently in memory
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Currently Loaded Models in Memory */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span>Loaded Models in VRAM/RAM</span>
+                <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)" }}>
+                  via Ollama <code>/api/ps</code>
+                </span>
+              </div>
+
+              {telemetry?.loaded_models && telemetry.loaded_models.length > 0 ? (
+                <div style={{ overflowX: "auto" }}>
+                  <table className="disc-table" style={{ width: "100%", fontSize: 12 }}>
+                    <thead>
+                      <tr>
+                        <th>Model Tag</th>
+                        <th>Format</th>
+                        <th>Quantization</th>
+                        <th>VRAM Usage</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {telemetry.loaded_models.map((m, idx) => (
+                        <tr key={idx}>
+                          <td><strong>{m.name || m.model}</strong></td>
+                          <td><code>{m.format}</code></td>
+                          <td><Pill tone="cyan">{m.quantization_level}</Pill></td>
+                          <td>
+                            {m.size_vram_mb > 0 ? `${m.size_vram_mb} MB` : `${(m.size_bytes / (1024*1024)).toFixed(0)} MB`}
+                          </td>
+                          <td><Pill tone="success">Active in Memory</Pill></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div style={{ padding: 14, background: "var(--surface-raised)", borderRadius: 8, fontSize: 12, color: "var(--muted)" }}>
+                  No models currently resident in VRAM (Ollama unloads idle models after timeout to conserve unified memory).
+                </div>
+              )}
+            </div>
+
+            {/* Live Compute Speed Benchmark */}
+            <div style={{ background: "var(--surface-raised)", padding: 16, borderRadius: 8, marginBottom: 18, border: "1px solid var(--border)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--foreground)" }}>
+                    1-Click Compute Speed Benchmark (tok/s)
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                    Execute a real prompt through active model <code>{activeModelDisplay}</code> to benchmark token throughput.
+                  </div>
+                </div>
+
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={isBenchmarking || (!runtimeAvailable && !healthData)}
+                  onClick={() => handleRunBenchmark(activeModelDisplay)}
+                >
+                  <BoltIcon size={14} />
+                  <span>{isBenchmarking ? "Benchmarking..." : "Run Speed Test"}</span>
+                </Button>
+              </div>
+
+              {benchmarkResult && (
+                <div style={{ marginTop: 12, padding: 12, background: "var(--bg-elevated)", borderRadius: 6, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 11, color: "var(--muted)" }}>Speed Throughput</div>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: "var(--cyan-soft)" }}>
+                      {benchmarkResult.tokens_per_second} tok/s
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: "var(--muted)" }}>Generated Tokens</div>
+                    <div style={{ fontSize: 16, fontWeight: 700 }}>
+                      {benchmarkResult.eval_tokens} tokens
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: "var(--muted)" }}>Total Duration</div>
+                    <div style={{ fontSize: 16, fontWeight: 700 }}>
+                      {(benchmarkResult.total_duration_ms / 1000).toFixed(2)}s
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: "var(--muted)" }}>Latency Status</div>
+                    <div style={{ fontSize: 12, color: benchmarkResult.success ? "var(--success-text)" : "var(--danger-text)", marginTop: 4 }}>
+                      {benchmarkResult.success ? "Optimal Latency" : "Error"}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Hardware-Aware Model Recommendations */}
+            {telemetry?.hardware?.recommended_models && (
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>
+                  Recommended Open-Weights Models for Your Setup
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+                  {telemetry.hardware.recommended_models.map((rec, idx) => (
+                    <div key={idx} style={{ background: "var(--surface-raised)", padding: 10, borderRadius: 6, border: "1px solid var(--border)" }}>
+                      <div style={{ fontSize: 11, color: "var(--cyan-soft)", fontWeight: 600 }}>{rec.role}</div>
+                      <div style={{ fontSize: 13, fontWeight: 700, margin: "2px 0" }}><code>{rec.model}</code></div>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--muted)" }}>
+                        <span>Est. VRAM: {rec.vram_est}</span>
+                        <span>{rec.quant}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </Card>
 

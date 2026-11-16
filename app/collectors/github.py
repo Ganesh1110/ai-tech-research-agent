@@ -109,6 +109,11 @@ GITHUB_CATEGORIES: Dict[str, Dict[str, Any]] = {
         "query": "topic:framework",
         "strategy": "stars",
     },
+    "qa_testing_tools": {
+        "name": "QA & Automated Testing Tools",
+        "query": "topic:testing",
+        "strategy": "stars",
+    },
 }
 
 def classify_repository(title: str, description: str = "", topics: Optional[List[str]] = None, language: str = "") -> str:
@@ -116,6 +121,8 @@ def classify_repository(title: str, description: str = "", topics: Optional[List
     raw_topics = [str(t).lower() for t in (topics or [])]
     text = f"{title} {description} {' '.join(raw_topics)} {language}".lower()
 
+    if any(t in text for t in ["playwright", "cypress", "selenium", "vitest", "jest", "pytest", "unit test", "e2e", "qa automation", "testing-framework", "test runner", "load testing", "locust", "k6", "artillery", "gatling", "mocking", "assertion", "test-automation", "security testing", "penetration testing", "api testing", "postman alternative", "bruno", "hoppscotch", "fuzzing", "regression testing", "testing-tools", "qa"]):
+        return "qa_testing_tools"
     if any(t in text for t in ["mcp-server", "model-context-protocol", "mcp server", "mcp client", "mcp tool"]):
         return "mcp_ecosystem"
     if any(t in text for t in ["ui library", "ui-library", "design-system", "design system", "component library", "tailwind", "shadcn", "ui kit", "ui-kit", "glass-carousel", "carousel", "splash-motion", "skia-chart", "date-picker", "picker", "animation", "chart", "icons", "radix", "lucide", "css-framework", "css"]):

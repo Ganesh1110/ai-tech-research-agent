@@ -430,6 +430,10 @@ class JobWorker:
     ]
     _DEV_TOOLS_TOPICS = [
         "topic:developer-tools",
+        "topic:testing-tools",
+        "topic:qa-automation",
+        "topic:e2e-testing",
+        "topic:test-automation",
         "topic:devtools",
         "topic:coding-assistant",
         "topic:ai-coding",

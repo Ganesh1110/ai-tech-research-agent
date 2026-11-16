@@ -154,20 +154,27 @@ def fetch_ai_automation_feeds(
     timeout: float = 12.0,
     feeds: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
-    """Fetch automation-related RSS feeds with explicit HTTP timeouts."""
-    feed_urls = feeds if feeds is not None else ["https://blog.n8n.io/rss/", "https://blog.langchain.dev/rss/"]
+    """Fetch automation and AI news RSS feeds (n8n, LangChain, MarkTechPost, The Decoder)."""
+    feed_urls = feeds if feeds is not None else [
+        "https://blog.n8n.io/rss/",
+        "https://blog.langchain.dev/rss/",
+        "https://www.marktechpost.com/feed/",
+        "https://the-decoder.com/feed/",
+    ]
     results: List[Dict[str, Any]] = []
     failures = []
     http_timeout = httpx.Timeout(timeout, connect=min(timeout, 4.0), read=timeout)
     with httpx.Client(timeout=http_timeout, follow_redirects=True) as client:
         for feed_url in feed_urls:
             try:
-                response = client.get(feed_url, headers={"User-Agent": "AI-Founder-OS-Radar/3.0"})
+                response = client.get(feed_url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AI-Tech-Research-Agent/3.0"})
                 response.raise_for_status()
                 parsed = feedparser.parse(response.content)
                 if parsed.bozo and not parsed.entries:
                     raise ValueError(f"Could not parse RSS feed: {parsed.bozo_exception}")
-                for entry in parsed.entries:
+                source_name = "The Decoder" if "the-decoder" in feed_url else "MarkTechPost" if "marktechpost" in feed_url else "RSS"
+                feed_category = "ai_llm_apps" if source_name in ("The Decoder", "MarkTechPost") else "ai_automation"
+                for entry in parsed.entries[:10]:
                     url = entry.get("link")
                     if not url:
                         continue
@@ -177,9 +184,13 @@ def fetch_ai_automation_feeds(
                         "url": url,
                         "description": entry.get("summary", ""),
                         "source": "rss",
-                        "category": "ai_automation",
+                        "category": feed_category,
                         "published_at": entry.get("published"),
-                        "metadata": {"feed_url": feed_url, "author": entry.get("author", "")},
+                        "metadata": {
+                            "feed_url": feed_url,
+                            "author": entry.get("author", ""),
+                            "source_name": source_name,
+                        },
                     })
             except Exception as exc:
                 failures.append(f"{feed_url}: {exc}")
