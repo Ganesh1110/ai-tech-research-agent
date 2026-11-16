@@ -1683,6 +1683,36 @@ class DeepAgentBenchmarkRun(Base):
     )
 
 
+class RepoExperiment(Base):
+    """Odysseus-inspired 'Try This Repo' Actionable Experiment Tracker."""
+
+    __tablename__ = "repo_experiments"
+
+    __table_args__ = (
+        Index("idx_repo_experiment_stage", "stage"),
+        Index("idx_repo_experiment_created", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    discovery_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    repo_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    repo_url: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    primary_language: Mapped[str] = mapped_column(String(100), default="Python")
+    stage: Mapped[str] = mapped_column(String(50), default="backlog")  # backlog, cloned, benchmarking, adopted, archived
+    checklist: Mapped[dict] = mapped_column(JSON, default=dict)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
 __all__ = [
 
     "TechFramework",
@@ -1748,5 +1778,7 @@ __all__ = [
     "DeepAgentEvaluation",
 
     "DeepAgentBenchmarkRun",
+
+    "RepoExperiment",
 
 ]

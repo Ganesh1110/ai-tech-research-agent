@@ -16,7 +16,9 @@ import {
   CopyIcon,
   CheckCircleIcon,
   GridIcon,
+  TrophyIcon,
 } from "../components/common/Icons"
+import { ModelArena } from "../components/brainstorming/ModelArena"
 import { runAgent, runOrchestrate, runDeepAgent, streamDeepAgent, decideDeepAgentApproval, fetchConfig, fetchWebSourceContent } from "../services/api"
 import { FormattedMessage } from "../components/common/FormattedMessage"
 import { FeedbackButtons } from "../components/common/FeedbackButtons"
@@ -180,6 +182,7 @@ export function Brainstorming({
   const [sessions, setSessions] = useState(() => getInitialSessions(initialQuery, initialRuntimeProvider))
   const [activeSessionId, setActiveSessionId] = useState(() => sessions[0]?.id || "sess_1")
   const [sidebarTab, setSidebarTab] = useState("sessions") // "sessions" | "props"
+  const [workspaceView, setWorkspaceView] = useState("chat") // "chat" | "arena"
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
   const [copiedMsgId, setCopiedMsgId] = useState(null)
   const [feedbackVotes, setFeedbackVotes] = useState({})
@@ -1055,6 +1058,49 @@ export function Brainstorming({
           </div>
 
           <div className="ag-header__right">
+            <div style={{ display: "inline-flex", background: "rgba(255,255,255,0.06)", borderRadius: "9999px", padding: "2px", marginRight: "0.25rem" }}>
+              <button
+                type="button"
+                onClick={() => setWorkspaceView("chat")}
+                style={{
+                  background: workspaceView === "chat" ? "rgba(255,255,255,0.15)" : "transparent",
+                  color: workspaceView === "chat" ? "var(--text-primary)" : "var(--text-muted)",
+                  border: "none",
+                  borderRadius: "9999px",
+                  padding: "0.22rem 0.65rem",
+                  fontSize: "0.78rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.35rem",
+                }}
+              >
+                <ChatIcon size={12} />
+                <span>Chat</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceView("arena")}
+                style={{
+                  background: workspaceView === "arena" ? "rgba(245, 158, 11, 0.2)" : "transparent",
+                  color: workspaceView === "arena" ? "var(--amber)" : "var(--text-muted)",
+                  border: "none",
+                  borderRadius: "9999px",
+                  padding: "0.22rem 0.65rem",
+                  fontSize: "0.78rem",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.35rem",
+                }}
+              >
+                <TrophyIcon size={12} color="var(--amber)" />
+                <span>Model Arena</span>
+              </button>
+            </div>
+
             <span className="ag-header-pill">
               {runtimeProvider === "hosted" ? "Infospica · gemma-4" : "Local · llama3.1"}
             </span>
@@ -1079,8 +1125,12 @@ export function Brainstorming({
           </div>
         </header>
 
-        {/* Scrollable Messages Stream */}
-        <div className="ag-messages-scroll">
+        {workspaceView === "arena" ? (
+          <ModelArena defaultPrompt={input || initialQuery} />
+        ) : (
+          <>
+            {/* Scrollable Messages Stream */}
+            <div className="ag-messages-scroll">
           {isBackendOffline && messages.length === 0 ? (
             <ErrorState
               title="Brainstorming unavailable offline"
@@ -1707,7 +1757,9 @@ export function Brainstorming({
             </div>
           </form>
         </div>
-      </main>
+      </>
+    )}
+  </main>
 
       {/* 3. RIGHT SIDEBAR: Sources & Data Reader Panel */}
       {sourcesDrawer.isOpen && (

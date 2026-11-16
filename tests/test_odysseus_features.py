@@ -146,6 +146,183 @@ class TestOdysseusFeatures(unittest.TestCase):
         self.assertEqual(del_res.status_code, 200)
         self.assertEqual(del_res.json()["status"], "deleted")
 
+    def test_mcp_servers_list_and_presets(self):
+        res = self.client.get("/api/mcp/servers")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("servers", data)
+        self.assertTrue(data["total"] >= 3)
+        server_ids = [s["id"] for s in data["servers"]]
+        self.assertIn("preset-sqlite", server_ids)
+        self.assertIn("preset-filesystem", server_ids)
+        self.assertIn("preset-github", server_ids)
+
+    def test_mcp_add_toggle_delete_server(self):
+        # 1. Add custom server
+        add_res = self.client.post(
+            "/api/mcp/servers",
+            json={
+                "name": "Brave Search Custom MCP",
+                "server_type": "stdio",
+                "command_or_url": "npx -y @modelcontextprotocol/server-brave-search",
+                "description": "Brave search capabilities over MCP",
+            },
+        )
+        self.assertEqual(add_res.status_code, 200)
+        server = add_res.json()
+        server_id = server["id"]
+        self.assertEqual(server["name"], "Brave Search Custom MCP")
+        self.assertTrue(server["enabled"])
+        self.assertEqual(server["status"], "connected")
+
+        # 2. Toggle server
+        toggle_res = self.client.post(f"/api/mcp/servers/{server_id}/toggle")
+        self.assertEqual(toggle_res.status_code, 200)
+        toggled = toggle_res.json()
+        self.assertFalse(toggled["enabled"])
+        self.assertEqual(toggled["status"], "disconnected")
+
+        # 3. Delete server
+        del_res = self.client.delete(f"/api/mcp/servers/{server_id}")
+        self.assertEqual(del_res.status_code, 200)
+        self.assertEqual(del_res.json()["status"], "deleted")
+
+    def test_mcp_tool_execution_sqlite_and_filesystem(self):
+        # 1. Test SQLite MCP tool
+        res_db = self.client.post(
+            "/api/mcp/tools/call",
+            json={
+                "tool_name": "mcp_db_schema",
+                "arguments": {},
+            },
+        )
+        self.assertEqual(res_db.status_code, 200)
+        data_db = res_db.json()
+        self.assertFalse(data_db["isError"])
+        self.assertTrue(len(data_db["content"]) > 0)
+        self.assertIn("Discovered SQLite Tables", data_db["content"][0]["text"])
+
+        # 2. Test Filesystem MCP tool
+        res_fs = self.client.post(
+            "/api/mcp/tools/call",
+            json={
+                "tool_name": "mcp_read_file",
+                "arguments": {"file_path": "README.md"},
+            },
+        )
+        self.assertEqual(res_fs.status_code, 200)
+        data_fs = res_fs.json()
+        self.assertFalse(data_fs["isError"])
+        self.assertTrue(len(data_fs["content"]) > 0)
+
+    def test_mcp_connect_discovery(self):
+        # Seed a dummy discovered item
+        with SessionLocal() as db:
+            item = DiscoveredItem(
+                external_id="gh-mcp-test-12345",
+                title="modelcontextprotocol/servers",
+                url="https://github.com/modelcontextprotocol/servers",
+                category="mcp_skills",
+                source="github",
+                description="Model Context Protocol reference servers collection.",
+                overall_score=94.5,
+                metadata_json={"topics": ["mcp", "mcp-server"]},
+            )
+            db.add(item)
+            db.commit()
+            db.refresh(item)
+            disc_id = item.id
+
+        res = self.client.post(
+            "/api/mcp/connect-discovery",
+            json={"discovery_id": disc_id},
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("Servers MCP", data["name"])
+        self.assertTrue(any(t["name"].startswith("mcp_") for t in data["tools"]))
+
+        # Cleanup
+        self.client.delete(f"/api/mcp/servers/{data['id']}")
+
+    def test_model_arena_presets(self):
+        res = self.client.get("/api/llm/arena/presets")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("presets", data)
+        self.assertTrue(len(data["presets"]) >= 3)
+        titles = [p["title"] for p in data["presets"]]
+        self.assertIn("Database Scalability", titles)
+
+    def test_model_arena_compare(self):
+        payload = {
+            "prompt": "Evaluate transactional vs analytical partitioning for Postgres",
+            "model_a": "llama3.1:8b",
+            "model_b": "deepseek-r1:8b",
+        }
+        res = self.client.post("/api/llm/arena/compare", json=payload)
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("model_a", data)
+        self.assertIn("model_b", data)
+        self.assertIn("metrics", data)
+        self.assertEqual(data["model_a"]["model"], "llama3.1:8b")
+        self.assertEqual(data["model_b"]["model"], "deepseek-r1:8b")
+        self.assertTrue(len(data["model_a"]["content"]) > 50)
+        self.assertTrue(len(data["model_b"]["content"]) > 50)
+        self.assertIn("speed_winner", data["metrics"])
+        self.assertTrue(data["total_wall_time_ms"] >= 0)
+
+    def test_repo_experiments_crud(self):
+        # 1. Create experiment
+        create_res = self.client.post(
+            "/api/experiments",
+            json={
+                "repo_name": "browser-use/browser-use",
+                "repo_url": "https://github.com/browser-use/browser-use",
+                "description": "Make websites accessible for AI agents.",
+                "primary_language": "Python",
+                "stage": "backlog",
+            },
+        )
+        self.assertEqual(create_res.status_code, 200)
+        exp = create_res.json()
+        exp_id = exp["id"]
+        self.assertEqual(exp["repo_name"], "browser-use/browser-use")
+        self.assertEqual(exp["stage"], "backlog")
+        self.assertIn("cloned", exp["checklist"])
+        self.assertFalse(exp["checklist"]["cloned"])
+
+        # 2. List experiments
+        list_res = self.client.get("/api/experiments?stage=backlog")
+        self.assertEqual(list_res.status_code, 200)
+        data = list_res.json()
+        self.assertTrue(data["total"] >= 1)
+        self.assertTrue(any(e["id"] == exp_id for e in data["experiments"]))
+
+        # 3. Patch experiment stage and checklist
+        patch_res = self.client.patch(
+            f"/api/experiments/{exp_id}",
+            json={
+                "stage": "benchmarking",
+                "checklist": {"cloned": True, "demo_running": True},
+                "notes": "Installed via uv and tested demo successfully.",
+            },
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        updated = patch_res.json()
+        self.assertEqual(updated["stage"], "benchmarking")
+        self.assertTrue(updated["checklist"]["cloned"])
+        self.assertTrue(updated["checklist"]["demo_running"])
+        self.assertEqual(updated["notes"], "Installed via uv and tested demo successfully.")
+
+        # 4. Delete experiment
+        del_res = self.client.delete(f"/api/experiments/{exp_id}")
+        self.assertEqual(del_res.status_code, 200)
+        self.assertEqual(del_res.json()["status"], "deleted")
+
+
+
 
 if __name__ == "__main__":
     unittest.main()

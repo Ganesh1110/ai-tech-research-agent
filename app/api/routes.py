@@ -61,8 +61,21 @@ from app.api.schemas import (
     LLMTelemetryResponse,
     LLMBenchmarkRequest,
     LLMBenchmarkResponse,
+    ModelArenaCompareRequest,
+    ModelArenaCompareResponse,
+    ModelArenaPresetPromptsResponse,
     DeepRepoAnalysisRequest,
     DeepRepoAnalysisResponse,
+    RepoExperimentResponse,
+    RepoExperimentListResponse,
+    CreateRepoExperimentRequest,
+    UpdateRepoExperimentRequest,
+    McpServerResponse,
+    McpServerListResponse,
+    McpServerCreateRequest,
+    McpToolCallRequest,
+    McpToolCallResponse,
+    McpConnectDiscoveryRequest,
     JobResponse,
     KbSearchRequest,
     KbSearchResponse,
@@ -149,6 +162,7 @@ from app.database.models import (
     GlobalProblem,
     MvpMilestone,
     MvpTask,
+    RepoExperiment,
 )
 from app.services.feedback_learning import (
     discovery_weights,
@@ -460,6 +474,31 @@ def run_llm_benchmark(req: LLMBenchmarkRequest) -> LLMBenchmarkResponse:
     client = OllamaClient(base_url=settings.OLLAMA_BASE_URL, model=settings.OLLAMA_MODEL)
     result = client.run_speed_benchmark(model=req.model)
     return LLMBenchmarkResponse(**result)
+
+
+# ---- Model Arena (Odysseus Inspired Side-by-Side Benchmarking) -------
+
+@router.get("/llm/arena/presets", response_model=ModelArenaPresetPromptsResponse)
+def get_model_arena_presets() -> ModelArenaPresetPromptsResponse:
+    """Get curated architectural benchmark prompts for side-by-side evaluation."""
+    from app.services.model_arena import ModelArenaService
+    svc = ModelArenaService()
+    return ModelArenaPresetPromptsResponse(presets=svc.get_preset_prompts())
+
+
+@router.post("/llm/arena/compare", response_model=ModelArenaCompareResponse)
+def compare_models_arena(req: ModelArenaCompareRequest) -> ModelArenaCompareResponse:
+    """Execute concurrent side-by-side inference benchmark across two models."""
+    from app.services.model_arena import ModelArenaService
+    svc = ModelArenaService()
+    res = svc.compare_models(
+        prompt=req.prompt,
+        model_a=req.model_a,
+        model_b=req.model_b,
+        system_prompt=req.system_prompt,
+        temperature=req.temperature,
+    )
+    return ModelArenaCompareResponse(**res)
 
 
 # ---- Knowledge Graph -----------------------------------------------------
@@ -1501,6 +1540,213 @@ def run_deep_repo_analysis(req: DeepRepoAnalysisRequest) -> DeepRepoAnalysisResp
             logger.debug("Failed to persist deep dossier to discovered item: %s", e)
 
     return DeepRepoAnalysisResponse(**dossier)
+
+
+# ---- MCP Client Runtime & Tools --------------------------------------
+
+@router.get("/mcp/servers", response_model=McpServerListResponse)
+def get_mcp_servers() -> McpServerListResponse:
+    """List all configured MCP servers and active tool definitions."""
+    from app.services.mcp_client import McpClientService
+    svc = McpClientService()
+    servers = svc.list_servers()
+    return McpServerListResponse(servers=servers, total=len(servers))
+
+
+@router.post("/mcp/servers", response_model=McpServerResponse)
+def add_mcp_server(req: McpServerCreateRequest) -> McpServerResponse:
+    """Register a new MCP server (preset, stdio, or SSE)."""
+    from app.services.mcp_client import McpClientService
+    svc = McpClientService()
+    server = svc.add_server(
+        name=req.name,
+        server_type=req.server_type,
+        command_or_url=req.command_or_url,
+        description=req.description or "",
+    )
+    return McpServerResponse(**server)
+
+
+@router.post("/mcp/servers/{server_id}/toggle", response_model=McpServerResponse)
+def toggle_mcp_server(server_id: str) -> McpServerResponse:
+    """Toggle enabled/disabled state of an MCP server."""
+    from app.services.mcp_client import McpClientService
+    svc = McpClientService()
+    try:
+        updated = svc.toggle_server(server_id)
+        return McpServerResponse(**updated)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.delete("/mcp/servers/{server_id}")
+def delete_mcp_server(server_id: str) -> Dict[str, Any]:
+    """Delete an MCP server registration."""
+    from app.services.mcp_client import McpClientService
+    svc = McpClientService()
+    deleted = svc.delete_server(server_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"Server {server_id} not found")
+    return {"status": "deleted", "id": server_id}
+
+
+@router.post("/mcp/tools/call", response_model=McpToolCallResponse)
+def call_mcp_tool(req: McpToolCallRequest) -> McpToolCallResponse:
+    """Execute an MCP tool via the MCP execution plane."""
+    from app.services.mcp_client import McpClientService
+    svc = McpClientService()
+    res = svc.execute_tool(req.tool_name, req.arguments)
+    return McpToolCallResponse(
+        tool_name=req.tool_name,
+        content=res.get("content", []),
+        isError=res.get("isError", False),
+    )
+
+
+@router.post("/mcp/connect-discovery", response_model=McpServerResponse)
+def connect_discovery_as_mcp(req: McpConnectDiscoveryRequest) -> McpServerResponse:
+    """1-Click connect an open-source MCP discovery into active runtime tools."""
+    from app.services.mcp_client import McpClientService
+    svc = McpClientService()
+    try:
+        new_server = svc.connect_discovery_as_mcp(req.discovery_id)
+        return McpServerResponse(**new_server)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to connect MCP server: {e}")
+
+
+# ---- "Try This Repo" Experiment Tracker (Odysseus Inspired) ----------
+
+@router.get("/experiments", response_model=RepoExperimentListResponse)
+def list_repo_experiments(stage: Optional[str] = None) -> RepoExperimentListResponse:
+    """List all open-source repositories currently undergoing structured experimentation."""
+    with SessionLocal() as db:
+        query = db.query(RepoExperiment)
+        if stage and stage.lower() != "all":
+            query = query.filter(RepoExperiment.stage == stage.lower())
+        items = query.order_by(RepoExperiment.created_at.desc()).all()
+        result = [
+            RepoExperimentResponse(
+                id=item.id,
+                discovery_id=item.discovery_id,
+                repo_name=item.repo_name,
+                repo_url=item.repo_url,
+                description=item.description or "",
+                primary_language=item.primary_language or "Python",
+                stage=item.stage or "backlog",
+                checklist=item.checklist or {},
+                notes=item.notes or "",
+                created_at=item.created_at.isoformat() if item.created_at else None,
+                updated_at=item.updated_at.isoformat() if item.updated_at else None,
+            )
+            for item in items
+        ]
+        return RepoExperimentListResponse(experiments=result, total=len(result))
+
+
+@router.post("/experiments", response_model=RepoExperimentResponse)
+def create_repo_experiment(req: CreateRepoExperimentRequest) -> RepoExperimentResponse:
+    """Add a discovered repository into the actionable experiment tracker."""
+    with SessionLocal() as db:
+        # Check if already tracked
+        existing = db.query(RepoExperiment).filter(RepoExperiment.repo_url == req.repo_url).first()
+        if existing:
+            return RepoExperimentResponse(
+                id=existing.id,
+                discovery_id=existing.discovery_id,
+                repo_name=existing.repo_name,
+                repo_url=existing.repo_url,
+                description=existing.description or "",
+                primary_language=existing.primary_language or "Python",
+                stage=existing.stage or "backlog",
+                checklist=existing.checklist or {},
+                notes=existing.notes or "",
+                created_at=existing.created_at.isoformat() if existing.created_at else None,
+                updated_at=existing.updated_at.isoformat() if existing.updated_at else None,
+            )
+
+        default_checklist = {
+            "cloned": False,
+            "demo_running": False,
+            "dependencies_audited": False,
+            "benchmarked": False,
+            "integrated_or_archived": False,
+        }
+        item = RepoExperiment(
+            discovery_id=req.discovery_id,
+            repo_name=req.repo_name,
+            repo_url=req.repo_url,
+            description=req.description or "",
+            primary_language=req.primary_language or "Python",
+            stage=req.stage or "backlog",
+            checklist=default_checklist,
+            notes=req.notes or "",
+        )
+        db.add(item)
+        db.commit()
+        db.refresh(item)
+        return RepoExperimentResponse(
+            id=item.id,
+            discovery_id=item.discovery_id,
+            repo_name=item.repo_name,
+            repo_url=item.repo_url,
+            description=item.description or "",
+            primary_language=item.primary_language or "Python",
+            stage=item.stage or "backlog",
+            checklist=item.checklist or {},
+            notes=item.notes or "",
+            created_at=item.created_at.isoformat() if item.created_at else None,
+            updated_at=item.updated_at.isoformat() if item.updated_at else None,
+        )
+
+
+@router.patch("/experiments/{experiment_id}", response_model=RepoExperimentResponse)
+def update_repo_experiment(experiment_id: int, req: UpdateRepoExperimentRequest) -> RepoExperimentResponse:
+    """Update experiment stage, checklist steps, or notes."""
+    with SessionLocal() as db:
+        item = db.get(RepoExperiment, experiment_id)
+        if not item:
+            raise HTTPException(status_code=404, detail="Repo experiment not found")
+
+        if req.stage is not None:
+            item.stage = req.stage.lower()
+        if req.checklist is not None:
+            current = dict(item.checklist or {})
+            current.update(req.checklist)
+            item.checklist = current
+        if req.notes is not None:
+            item.notes = req.notes
+
+        db.commit()
+        db.refresh(item)
+        return RepoExperimentResponse(
+            id=item.id,
+            discovery_id=item.discovery_id,
+            repo_name=item.repo_name,
+            repo_url=item.repo_url,
+            description=item.description or "",
+            primary_language=item.primary_language or "Python",
+            stage=item.stage or "backlog",
+            checklist=item.checklist or {},
+            notes=item.notes or "",
+            created_at=item.created_at.isoformat() if item.created_at else None,
+            updated_at=item.updated_at.isoformat() if item.updated_at else None,
+        )
+
+
+@router.delete("/experiments/{experiment_id}")
+def delete_repo_experiment(experiment_id: int) -> Dict[str, Any]:
+    """Remove a repository from the experiment tracker."""
+    with SessionLocal() as db:
+        item = db.get(RepoExperiment, experiment_id)
+        if not item:
+            raise HTTPException(status_code=404, detail="Repo experiment not found")
+        db.delete(item)
+        db.commit()
+        return {"status": "deleted", "id": experiment_id}
+
 
 
 @router.get("/search/web")

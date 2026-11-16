@@ -373,6 +373,38 @@ class LLMBenchmarkResponse(BaseModel):
     message: str
 
 
+class ModelArenaCompareRequest(BaseModel):
+    prompt: str
+    model_a: str = "llama3.1:8b"
+    model_b: str = "deepseek-r1:8b"
+    system_prompt: Optional[str] = None
+    temperature: float = 0.7
+
+
+class ModelArenaResultItem(BaseModel):
+    model: str
+    content: str
+    tokens_generated: int
+    tokens_per_second: float
+    latency_ms: float
+    status: str = "success"
+    offline_simulated: bool = False
+
+
+class ModelArenaCompareResponse(BaseModel):
+    prompt: str
+    timestamp: str
+    total_wall_time_ms: float
+    model_a: ModelArenaResultItem
+    model_b: ModelArenaResultItem
+    metrics: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ModelArenaPresetPromptsResponse(BaseModel):
+    presets: List[Dict[str, str]]
+
+
+
 class DeepRepoAnalysisRequest(BaseModel):
     repo: str
     discovery_id: Optional[int] = None
@@ -398,6 +430,91 @@ class DeepRepoAnalysisResponse(BaseModel):
     integration_guide: Dict[str, Any] = Field(default_factory=dict)
     mvp_blueprint_recommendation: Dict[str, Any] = Field(default_factory=dict)
     analyzed_at: str
+
+
+# ---- "Try This Repo" Experiment Tracker ------------------------------
+
+class RepoExperimentResponse(BaseModel):
+    id: int
+    discovery_id: Optional[int] = None
+    repo_name: str
+    repo_url: str
+    description: str = ""
+    primary_language: str = "Python"
+    stage: str = "backlog"  # backlog | cloned | benchmarking | adopted | archived
+    checklist: Dict[str, bool] = Field(default_factory=dict)
+    notes: str = ""
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class RepoExperimentListResponse(BaseModel):
+    experiments: List[RepoExperimentResponse]
+    total: int
+
+
+class CreateRepoExperimentRequest(BaseModel):
+    discovery_id: Optional[int] = None
+    repo_name: str
+    repo_url: str
+    description: Optional[str] = ""
+    primary_language: Optional[str] = "Python"
+    stage: Optional[str] = "backlog"
+    notes: Optional[str] = ""
+
+
+class UpdateRepoExperimentRequest(BaseModel):
+    stage: Optional[str] = None
+    checklist: Optional[Dict[str, bool]] = None
+    notes: Optional[str] = None
+
+
+
+# ---- Model Context Protocol (MCP) ------------------------------------
+
+class McpToolSchema(BaseModel):
+    name: str
+    description: str = ""
+    input_schema: Dict[str, Any] = Field(default_factory=dict)
+
+
+class McpServerResponse(BaseModel):
+    id: str
+    name: str
+    server_type: str  # "preset" | "stdio" | "sse"
+    command_or_url: str
+    description: str = ""
+    status: str = "connected"
+    enabled: bool = True
+    tools: List[McpToolSchema] = Field(default_factory=list)
+    created_at: Optional[str] = None
+
+
+class McpServerListResponse(BaseModel):
+    servers: List[McpServerResponse]
+    total: int
+
+
+class McpServerCreateRequest(BaseModel):
+    name: str
+    server_type: str = Field("stdio", description="'preset' | 'stdio' | 'sse'")
+    command_or_url: str
+    description: Optional[str] = ""
+
+
+class McpToolCallRequest(BaseModel):
+    tool_name: str
+    arguments: Dict[str, Any] = Field(default_factory=dict)
+
+
+class McpToolCallResponse(BaseModel):
+    tool_name: str
+    content: List[Dict[str, Any]] = Field(default_factory=list)
+    isError: bool = False
+
+
+class McpConnectDiscoveryRequest(BaseModel):
+    discovery_id: int
 
 
 
@@ -1058,6 +1175,36 @@ __all__ = [
     "DeepRepoAnalysisRequest",
 
     "DeepRepoAnalysisResponse",
+
+    "RepoExperimentResponse",
+
+    "RepoExperimentListResponse",
+
+    "CreateRepoExperimentRequest",
+
+    "UpdateRepoExperimentRequest",
+
+    "ModelArenaCompareRequest",
+
+    "ModelArenaResultItem",
+
+    "ModelArenaCompareResponse",
+
+    "ModelArenaPresetPromptsResponse",
+
+    "McpToolSchema",
+
+    "McpServerResponse",
+
+    "McpServerListResponse",
+
+    "McpServerCreateRequest",
+
+    "McpToolCallRequest",
+
+    "McpToolCallResponse",
+
+    "McpConnectDiscoveryRequest",
 
     "FounderProfileResponse",
 

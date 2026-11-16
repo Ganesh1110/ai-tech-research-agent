@@ -9,10 +9,16 @@ import {
   XIcon,
   CheckCircleIcon,
   CopyIcon,
+  DownloadIcon,
+  BoltIcon,
 } from "../components/common/Icons"
 import {
   getProductBlueprints,
   createProductBlueprint,
+  updateProductBlueprint,
+  deleteProductBlueprint,
+  aiAssistProductBlueprint,
+  getExportScaffoldZipUrl,
 } from "../services/api"
 import { ReportExportButtons, blueprintMarkdown } from "../components/common/ReportExportButtons"
 import { getSectionKicker } from "../components/layout/navigation"
@@ -157,6 +163,14 @@ export function ProductLab({ onNavigateToBrainstorm }) {
   const [nameError, setNameError] = useState(false)
   const [activePresetId, setActivePresetId] = useState(null)
 
+  // Interactive Canvas State
+  const [isCanvasMode, setIsCanvasMode] = useState(false)
+  const [canvasMarkdown, setCanvasMarkdown] = useState("")
+  const [isSavingCanvas, setIsSavingCanvas] = useState(false)
+  const [isCanvasDirty, setIsCanvasDirty] = useState(false)
+  const [isAiAssisting, setIsAiAssisting] = useState(false)
+  const [customAiPrompt, setCustomAiPrompt] = useState("")
+
   const [newBlueprint, setNewBlueprint] = useState({
     name: "",
     tagline: "",
@@ -174,10 +188,66 @@ export function ProductLab({ onNavigateToBrainstorm }) {
     "Phase 4: Docker Compose deployment & automated test suite",
   ])
 
-  // Reset expanded summary state when switching blueprints
+  // Reset expanded summary and sync canvas when switching blueprints
   useEffect(() => {
     setIsSummaryExpanded(false)
+    if (selectedBlueprint) {
+      setCanvasMarkdown(blueprintMarkdown(selectedBlueprint))
+      setIsCanvasDirty(false)
+    }
   }, [selectedBlueprint?.id])
+
+  const handleSaveCanvas = async () => {
+    if (!selectedBlueprint) return
+    setIsSavingCanvas(true)
+    try {
+      const updated = await updateProductBlueprint(selectedBlueprint.id, {
+        architecture_summary: canvasMarkdown,
+      })
+      setSelectedBlueprint(updated)
+      setBlueprints((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
+      setIsCanvasDirty(false)
+      toast.success("Blueprint canvas saved.")
+    } catch (err) {
+      toast.error(`Save failed: ${err.message}`)
+    } finally {
+      setIsSavingCanvas(false)
+    }
+  }
+
+  const handleAiAssistAction = async (action, instruction = null) => {
+    if (!selectedBlueprint) return
+    setIsAiAssisting(true)
+    try {
+      const res = await aiAssistProductBlueprint(selectedBlueprint.id, action, instruction)
+      if (res.updated_blueprint) {
+        setSelectedBlueprint(res.updated_blueprint)
+        setBlueprints((prev) => prev.map((b) => (b.id === res.updated_blueprint.id ? res.updated_blueprint : b)))
+        setCanvasMarkdown(blueprintMarkdown(res.updated_blueprint))
+        setIsCanvasDirty(false)
+      }
+      toast.success(res.message || "AI action completed.")
+    } catch (err) {
+      toast.error(`AI assist failed: ${err.message}`)
+    } finally {
+      setIsAiAssisting(false)
+      setCustomAiPrompt("")
+    }
+  }
+
+  const handleDeleteCurrentBlueprint = async () => {
+    if (!selectedBlueprint) return
+    if (!window.confirm(`Delete "${selectedBlueprint.name}"?`)) return
+    try {
+      await deleteProductBlueprint(selectedBlueprint.id)
+      const remaining = blueprints.filter((b) => b.id !== selectedBlueprint.id)
+      setBlueprints(remaining)
+      setSelectedBlueprint(remaining.length > 0 ? remaining[0] : null)
+      toast.success("Blueprint deleted.")
+    } catch (err) {
+      toast.error(`Delete failed: ${err.message}`)
+    }
+  }
 
   // Close modals on Escape key
   useEffect(() => {
@@ -592,6 +662,16 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
 
                   <div className="lab-detail-actions">
                     <Button
+                      variant={isCanvasMode ? "primary" : "secondary"}
+                      size="sm"
+                      pill
+                      onClick={() => setIsCanvasMode(!isCanvasMode)}
+                    >
+                      <BlueprintIcon size={14} />
+                      <span>{isCanvasMode ? "Overview Mode" : "Interactive Canvas"}</span>
+                    </Button>
+
+                    <Button
                       variant="primary"
                       size="sm"
                       pill
@@ -601,18 +681,164 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
                       }}
                     >
                       <SparklesIcon size={14} />
-                      AI Architectural Review
+                      AI Review
                     </Button>
+
+                    <a
+                      href={getExportScaffoldZipUrl(selectedBlueprint.id)}
+                      download
+                      className="ui-btn ui-btn--secondary ui-btn--sm ui-btn--pill"
+                      title="Download Complete Starter Scaffolding ZIP"
+                    >
+                      <DownloadIcon size={14} />
+                      <span>Scaffold ZIP</span>
+                    </a>
 
                     <ReportExportButtons
                       title={selectedBlueprint.name}
                       filename={`${selectedBlueprint.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-blueprint`}
                       markdown={blueprintMarkdown(selectedBlueprint)}
                     />
+
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      pill
+                      onClick={handleDeleteCurrentBlueprint}
+                      title="Delete blueprint"
+                    >
+                      <TrashIcon size={14} />
+                    </Button>
                   </div>
                 </div>
 
-                {/* Mobile Tab Switcher (< 1024px) */}
+                {isCanvasMode ? (
+                  <div className="lab-canvas-container" style={{ marginTop: 16 }}>
+                    {/* Canvas Command Bar */}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8, background: "var(--surface-raised)", padding: 10, borderRadius: 8 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--cyan-soft)" }}>AI Canvas Actions:</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={isAiAssisting}
+                          onClick={() => handleAiAssistAction("expand_architecture")}
+                        >
+                          <SparklesIcon size={12} />
+                          <span>✨ Expand Architecture</span>
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={isAiAssisting}
+                          onClick={() => handleAiAssistAction("generate_api")}
+                        >
+                          <BoltIcon size={12} />
+                          <span>🔌 Generate REST API</span>
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={isAiAssisting}
+                          onClick={() => handleAiAssistAction("generate_docker")}
+                        >
+                          <BlueprintIcon size={12} />
+                          <span>🐳 Build Scaffolding</span>
+                        </Button>
+                      </div>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        {isCanvasDirty && <Pill tone="warning">Unsaved Edits</Pill>}
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={isSavingCanvas || !isCanvasDirty}
+                          onClick={handleSaveCanvas}
+                        >
+                          <CheckCircleIcon size={14} />
+                          <span>{isSavingCanvas ? "Saving..." : "Save Canvas"}</span>
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Custom Prompt Command Input */}
+                    <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+                      <input
+                        type="text"
+                        className="ui-input"
+                        placeholder="Ask AI to refine spec (e.g. 'Add Redis cache layer and WebSocket streaming endpoint')..."
+                        value={customAiPrompt}
+                        onChange={(e) => setCustomAiPrompt(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && customAiPrompt.trim()) {
+                            handleAiAssistAction("custom", customAiPrompt.trim())
+                          }
+                        }}
+                        style={{ fontSize: 13 }}
+                      />
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={isAiAssisting || !customAiPrompt.trim()}
+                        onClick={() => handleAiAssistAction("custom", customAiPrompt.trim())}
+                      >
+                        {isAiAssisting ? "Processing..." : "Run AI Assist"}
+                      </Button>
+                    </div>
+
+                    {/* Split View Editor & Preview */}
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+                      <div>
+                        <div style={{ fontSize: 12, fontWeight: 600, color: "var(--muted)", marginBottom: 6 }}>
+                          Markdown Technical Specification (Live Editable)
+                        </div>
+                        <textarea
+                          className="ui-input"
+                          style={{
+                            width: "100%",
+                            height: 520,
+                            fontFamily: "var(--font-mono, monospace)",
+                            fontSize: 12,
+                            lineHeight: 1.5,
+                            resize: "vertical",
+                            background: "var(--bg-elevated)",
+                            padding: 12,
+                            borderRadius: 8,
+                          }}
+                          value={canvasMarkdown}
+                          onChange={(e) => {
+                            setCanvasMarkdown(e.target.value)
+                            setIsCanvasDirty(true)
+                          }}
+                        />
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: 12, fontWeight: 600, color: "var(--muted)", marginBottom: 6 }}>
+                          Rendered Spec Preview
+                        </div>
+                        <div
+                          style={{
+                            height: 520,
+                            overflowY: "auto",
+                            background: "var(--surface-raised)",
+                            padding: 14,
+                            borderRadius: 8,
+                            fontSize: 13,
+                            lineHeight: 1.6,
+                            border: "1px solid var(--border)",
+                          }}
+                        >
+                          <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", margin: 0 }}>
+                            {canvasMarkdown}
+                          </pre>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {/* Mobile Tab Switcher (< 1024px) */}
                 <Tabs
                   idPrefix="lab-mobile-detail"
                   className="lab-mobile-tabs"
@@ -695,7 +921,9 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
                     ))}
                   </div>
                 </section>
-              </Card>
+              </>
+            )}
+          </Card>
             ) : (
               <EmptyState
                 icon={<BlueprintIcon size={24} />}

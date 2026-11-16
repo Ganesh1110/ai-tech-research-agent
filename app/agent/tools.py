@@ -787,15 +787,36 @@ class ToolRegistry:
         }
 
     def get_tool(self, name: str) -> Any:
-
-        return self.tools.get(name)
+        if name in self.tools:
+            return self.tools[name]
+        if name.startswith("mcp_"):
+            from app.services.mcp_client import McpClientService
+            def _mcp_tool_wrapper(**kwargs):
+                service = McpClientService()
+                res = service.execute_tool(name, kwargs)
+                text_content = "\n".join(c.get("text", "") for c in res.get("content", []))
+                return ToolResult(
+                    success=not res.get("isError", False),
+                    data=text_content,
+                    error=text_content if res.get("isError") else None,
+                )
+            return _mcp_tool_wrapper
+        return None
 
     def list_tool_names(self) -> List[str]:
-
-        return list(self.tools.keys())
+        names = list(self.tools.keys())
+        try:
+            from app.services.mcp_client import McpClientService
+            mcp_service = McpClientService()
+            for s in mcp_service.list_servers():
+                if s.get("enabled", True):
+                    for t in s.get("tools", []):
+                        names.append(t["name"])
+        except Exception:
+            pass
+        return names
 
     def describe_tools(self) -> str:
-
         descriptions = {
             "search_by_keyword": (
                 "Search research items by keyword in title, summary, or description. "
@@ -855,11 +876,21 @@ class ToolRegistry:
             ),
         }
 
+        # Dynamically append active MCP tools
+        try:
+            from app.services.mcp_client import McpClientService
+            mcp_service = McpClientService()
+            for s in mcp_service.list_servers():
+                if s.get("enabled", True):
+                    for t in s.get("tools", []):
+                        descriptions[t["name"]] = f"[MCP - {s['name']}] {t.get('description', '')}"
+        except Exception:
+            pass
+
         lines = ["Available tools:"]
-
         for name in self.list_tool_names():
-
-            lines.append(f"- {name}: {descriptions[name]}")
+            desc = descriptions.get(name, f"Execute tool {name}")
+            lines.append(f"- {name}: {desc}")
 
         return "\n".join(lines)
 

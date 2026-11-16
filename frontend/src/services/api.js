@@ -703,3 +703,91 @@ export async function updateProblem(problemId, data) {
     body: JSON.stringify(data),
   })
 }
+
+// MCP Client & Live Tool Execution
+export async function getMcpServers() {
+  return apiFetch("/mcp/servers")
+}
+
+export async function addMcpServer(data) {
+  return apiFetch("/mcp/servers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+}
+
+export async function toggleMcpServer(serverId) {
+  return apiFetch(`/mcp/servers/${serverId}/toggle`, {
+    method: "POST",
+  })
+}
+
+export async function deleteMcpServer(serverId) {
+  return apiFetch(`/mcp/servers/${serverId}`, {
+    method: "DELETE",
+  })
+}
+
+export async function executeMcpTool(toolName, args = {}) {
+  return apiFetch("/mcp/tools/call", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      tool_name: toolName,
+      arguments: args,
+    }),
+  })
+}
+
+export async function connectDiscoveryMcp(discoveryId) {
+  return apiFetch("/mcp/connect-discovery", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ discovery_id: discoveryId }),
+  })
+}
+
+// Model Arena (Side-by-Side Comparison)
+export async function getModelArenaPresets() {
+  return apiFetch("/llm/arena/presets")
+}
+
+export async function compareModelsArena(data) {
+  return apiFetch("/llm/arena/compare", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+}
+
+// "Try This Repo" Experiment Tracker
+export async function getRepoExperiments(stage = null) {
+  const qs = stage && stage !== "all" ? `?stage=${encodeURIComponent(stage)}` : ""
+  return apiFetch(`/experiments${qs}`)
+}
+
+export async function createRepoExperiment(data) {
+  return apiFetch("/experiments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+}
+
+export async function updateRepoExperiment(experimentId, data) {
+  return apiFetch(`/experiments/${experimentId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+}
+
+export async function deleteRepoExperiment(experimentId) {
+  return apiFetch(`/experiments/${experimentId}`, {
+    method: "DELETE",
+  })
+}
+
+
+

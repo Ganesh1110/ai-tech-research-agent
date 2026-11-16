@@ -252,6 +252,8 @@ def migrate_database():
 
         DeepAgentBenchmarkRun,
 
+        RepoExperiment,
+
     )
 
     Base.metadata.create_all(bind=engine)
