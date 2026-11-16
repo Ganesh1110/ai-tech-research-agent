@@ -89,6 +89,8 @@ export function Discoveries({
   onNavigateToBrainstorm,
   onNavigateToTrending,
   onFeedback,
+  onDeleteDiscovery,
+  onFetchDiscoveries,
   initialSearch = "",
 }) {
   const toast = useToast();
@@ -101,6 +103,8 @@ export function Discoveries({
   const [selectedItem, setSelectedItem] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
+  const [radarLimit, setRadarLimit] = useState(50);
+  const [isDeletingId, setIsDeletingId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
   const [feedbackBusyId, setFeedbackBusyId] = useState(null);
 
@@ -330,6 +334,27 @@ export function Discoveries({
     if (onNavigateToBrainstorm) {
       const prompt = `Brainstorm practical architecture, tech stack, and execution roadmap for: ${item.title}. Context: ${item.description}`;
       onNavigateToBrainstorm(prompt);
+    }
+  };
+
+  const handleDeleteItem = async (item, e) => {
+    if (e) e.stopPropagation();
+    if (!item?.id) return;
+    const confirmed = window.confirm(
+      `Remove "${item.title}" from indexed discoveries? This action cannot be undone.`
+    );
+    if (!confirmed) return;
+    setIsDeletingId(item.id);
+    try {
+      await onDeleteDiscovery?.(item.id);
+      if (selectedItem?.id === item.id) {
+        setSelectedItem(null);
+      }
+      toast.success("Repository removed from discoveries");
+    } catch (err) {
+      toast.error(err?.message || "Failed to delete discovery");
+    } finally {
+      setIsDeletingId(null);
     }
   };
 
@@ -921,6 +946,26 @@ export function Discoveries({
                   <option value={24}>24 / page</option>
                   <option value={48}>48 / page</option>
                 </select>
+
+                <label className="disc-select-field">
+                  <span className="disc-select-field__label">Radar Limit</span>
+                  <select
+                    aria-label="Radar scan fetch limit"
+                    className="ui-select ui-select--compact disc-select"
+                    value={radarLimit}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setRadarLimit(val);
+                      onFetchDiscoveries?.(val);
+                    }}
+                  >
+                    <option value={50}>Top 50</option>
+                    <option value={100}>Top 100</option>
+                    <option value={250}>Top 250</option>
+                    <option value={500}>Top 500</option>
+                    <option value={0}>All Repos (Unlimited)</option>
+                  </select>
+                </label>
               </div>
             </div>
 
@@ -1173,6 +1218,19 @@ export function Discoveries({
                             {copiedId === item.id ? "Copied" : "Copy"}
                           </span>
                         </Button>
+
+                        {onDeleteDiscovery && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={(e) => handleDeleteItem(item, e)}
+                            title="Delete this discovery"
+                            disabled={isDeletingId === item.id}
+                          >
+                            <TrashIcon size={12} color="var(--danger-text, #ef4444)" />
+                            <span>Delete</span>
+                          </Button>
+                        )}
                       </div>
 
                       {item.url && (
@@ -1316,6 +1374,17 @@ export function Discoveries({
                                   }
                                 >
                                   Brainstorm
+                                </Button>
+                              )}
+                              {onDeleteDiscovery && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={(e) => handleDeleteItem(item, e)}
+                                  title="Delete discovery"
+                                  disabled={isDeletingId === item.id}
+                                >
+                                  <TrashIcon size={12} color="var(--danger-text, #ef4444)" />
                                 </Button>
                               )}
                               {item.url && (
@@ -1945,22 +2014,39 @@ export function Discoveries({
             )}
 
             <div className="disc-modal__footer">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={(e) => handleCopyCitation(selectedItem, e)}
-              >
-                {copiedId === selectedItem.id ? (
-                  <CheckCircleIcon size={14} color="var(--success-text)" />
-                ) : (
-                  <CopyIcon size={14} />
+              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={(e) => handleCopyCitation(selectedItem, e)}
+                >
+                  {copiedId === selectedItem.id ? (
+                    <CheckCircleIcon size={14} color="var(--success-text)" />
+                  ) : (
+                    <CopyIcon size={14} />
+                  )}
+                  <span>
+                    {copiedId === selectedItem.id
+                      ? "Citation Copied"
+                      : "Copy Citation"}
+                  </span>
+                </Button>
+
+                {onDeleteDiscovery && (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={(e) => {
+                      const item = selectedItem;
+                      handleDeleteItem(item, e);
+                    }}
+                    disabled={isDeletingId === selectedItem.id}
+                  >
+                    <TrashIcon size={13} />
+                    <span>{isDeletingId === selectedItem.id ? "Deleting…" : "Delete"}</span>
+                  </Button>
                 )}
-                <span>
-                  {copiedId === selectedItem.id
-                    ? "Citation Copied"
-                    : "Copy Citation"}
-                </span>
-              </Button>
+              </div>
 
               <div className="disc-modal__footer-right">
                 {selectedItem.isRepo && (

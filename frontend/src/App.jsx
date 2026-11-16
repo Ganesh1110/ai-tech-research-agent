@@ -47,6 +47,7 @@ import {
   autonomousStart,
   autonomousStop,
   autonomousDiscoveries,
+  deleteDiscovery,
   submitDiscoveryFeedback,
   autonomousRecommendations,
   autonomousCycles,
@@ -332,6 +333,26 @@ export default function App() {
     return result
   }
 
+  const handleDeleteDiscovery = useCallback(async (itemId) => {
+    await deleteDiscovery(itemId)
+    setDiscoveries((prev) => prev.filter((d) => d.id !== itemId))
+    setTotalDiscoveriesCount((prev) => Math.max(0, prev - 1))
+  }, [])
+
+  const handleFetchDiscoveries = useCallback(async (limit = 50) => {
+    try {
+      const res = await autonomousDiscoveries(limit, 0.0)
+      if (res?.items) {
+        setDiscoveries(res.items)
+      }
+      if (res?.total_count != null) {
+        setTotalDiscoveriesCount(res.total_count)
+      }
+    } catch (err) {
+      toast.error(err?.message || "Failed to load discoveries")
+    }
+  }, [toast])
+
   // Process next job
   async function handleTriggerProcess() {
     setIsProcessing(true)
@@ -596,6 +617,8 @@ export default function App() {
               onRetry={() => loadInitialData()}
               onFeedback={handleDiscoveryFeedback}
               onSelectCategory={(cat) => console.log(cat)}
+              onDeleteDiscovery={handleDeleteDiscovery}
+              onFetchDiscoveries={handleFetchDiscoveries}
               onNavigateToBrainstorm={(prompt) => {
                 setBrainstormPrompt(prompt)
                 navigateToTab("brainstorming")
