@@ -185,6 +185,12 @@ export async function autonomousDiscoveries(limit = 50, minScore = 0.0, options 
   return apiFetch(`/autonomous/discoveries?limit=${limit}&min_score=${minScore}`, options)
 }
 
+export async function deleteDiscovery(itemId) {
+  return apiFetch(`/autonomous/discoveries/${itemId}`, {
+    method: "DELETE",
+  })
+}
+
 export async function submitDiscoveryFeedback(itemId, vote) {
   return apiFetch(`/autonomous/discoveries/${itemId}/feedback`, {
     method: "PUT",
@@ -552,6 +558,17 @@ export async function aiAssistProductBlueprint(blueprintId, action, instruction 
 
 export function getExportScaffoldZipUrl(blueprintId) {
   return `/api/product/blueprints/${blueprintId}/export-zip`
+}
+
+export async function scaffoldBlueprintToDisk(blueprintId, options = {}) {
+  return apiFetch(`/product/blueprints/${blueprintId}/scaffold-to-disk`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      target_path: options.target_path || null,
+      overwrite: options.overwrite !== false,
+    }),
+  })
 }
 
 export async function getFounderProfile() {

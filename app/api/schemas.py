@@ -836,6 +836,23 @@ class AIBlueprintAssistResponse(BaseModel):
     message: str
 
 
+class ScaffoldToDiskRequest(BaseModel):
+    target_path: Optional[str] = None
+    overwrite: bool = True
+
+
+class ScaffoldToDiskResponse(BaseModel):
+    success: bool
+    slug: str
+    target_dir: str
+    absolute_path: str
+    files_created: List[str] = Field(default_factory=list)
+    total_files: int
+    run_command: str
+    message: str
+
+
+
 
 class FounderProfileResponse(BaseModel):
     id: int
@@ -1165,6 +1182,10 @@ __all__ = [
     "AIBlueprintAssistRequest",
 
     "AIBlueprintAssistResponse",
+
+    "ScaffoldToDiskRequest",
+
+    "ScaffoldToDiskResponse",
 
     "LLMTelemetryResponse",
 

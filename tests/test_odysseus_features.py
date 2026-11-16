@@ -6,6 +6,8 @@
 
 import io
 import json
+import os
+import shutil
 import unittest
 import zipfile
 from unittest.mock import MagicMock, patch
@@ -16,6 +18,7 @@ from app.api.server import app
 from app.database.db import SessionLocal
 from app.database.models import DiscoveredItem, ProductBlueprint
 from app.services.deep_repo_analyzer import DeepRepoAnalyzer, parse_repo_slug
+from app.services.scaffold_generator import ScaffoldGenerator, slugify_name
 
 
 class TestOdysseusFeatures(unittest.TestCase):
@@ -320,6 +323,79 @@ class TestOdysseusFeatures(unittest.TestCase):
         del_res = self.client.delete(f"/api/experiments/{exp_id}")
         self.assertEqual(del_res.status_code, 200)
         self.assertEqual(del_res.json()["status"], "deleted")
+
+    def test_scaffold_generator_manifest_and_zip(self):
+        bp_data = {
+            "name": "Autonomous Agent Hub",
+            "tagline": "Next-gen multi-agent coordination system",
+            "architecture_summary": "FastAPI + React event-driven workspace.",
+            "tech_stack": {"frontend": "React + Vite", "backend": "FastAPI"},
+            "api_spec_outline": [
+                {"method": "GET", "path": "/api/v1/agents", "desc": "List agents"},
+                {"method": "POST", "path": "/api/v1/agents", "desc": "Create agent"},
+            ],
+            "mvp_roadmap": ["Phase 1: Setup", "Phase 2: Execution"],
+        }
+        generator = ScaffoldGenerator()
+        manifest = generator.build_file_manifest(bp_data)
+        self.assertIn("README.md", manifest)
+        self.assertIn("docker-compose.yml", manifest)
+        self.assertIn("run.sh", manifest)
+        self.assertIn("backend/main.py", manifest)
+        self.assertIn("frontend/src/App.jsx", manifest)
+        self.assertIn("/api/v1/agents", manifest["backend/main.py"])
+
+        zip_buf = generator.generate_zip_bytes(bp_data)
+        with zipfile.ZipFile(zip_buf, "r") as zf:
+            names = zf.namelist()
+            self.assertTrue(any("README.md" in n for n in names))
+            self.assertTrue(any("run.sh" in n for n in names))
+            self.assertTrue(any("backend/main.py" in n for n in names))
+
+    def test_scaffold_to_disk_endpoint(self):
+        # 1. Create a blueprint
+        create_res = self.client.post(
+            "/api/product/blueprints",
+            json={
+                "name": "Disk Scaffold Test App",
+                "tagline": "Test scaffold generation to disk",
+                "architecture_summary": "Microservices with FastAPI and React.",
+                "tech_stack": {"frontend": "React", "backend": "FastAPI"},
+                "api_spec_outline": [
+                    {"method": "GET", "path": "/api/v1/status", "desc": "Check status"},
+                ],
+            },
+        )
+        self.assertEqual(create_res.status_code, 200)
+        bp_id = create_res.json()["id"]
+
+        # 2. Trigger scaffold to disk
+        scaffold_res = self.client.post(f"/api/product/blueprints/{bp_id}/scaffold-to-disk", json={})
+        self.assertEqual(scaffold_res.status_code, 200)
+        data = scaffold_res.json()
+        self.assertTrue(data["success"])
+        self.assertIn("scaffolds/", data["target_dir"])
+        self.assertTrue(data["total_files"] >= 15)
+        self.assertIn("run.sh", data["run_command"])
+
+        # 3. Verify actual files on disk
+        target_path = data["absolute_path"]
+        self.assertTrue(os.path.isdir(target_path))
+        self.assertTrue(os.path.isfile(os.path.join(target_path, "README.md")))
+        self.assertTrue(os.path.isfile(os.path.join(target_path, "run.sh")))
+        self.assertTrue(os.path.isfile(os.path.join(target_path, "docker-compose.yml")))
+        self.assertTrue(os.path.isfile(os.path.join(target_path, "backend", "main.py")))
+        self.assertTrue(os.path.isfile(os.path.join(target_path, "frontend", "src", "App.jsx")))
+
+        # Check executable permissions on run.sh
+        run_sh_path = os.path.join(target_path, "run.sh")
+        self.assertTrue(os.access(run_sh_path, os.X_OK))
+
+        # 4. Clean up created test scaffold & blueprint
+        if os.path.exists(target_path):
+            shutil.rmtree(target_path)
+        self.client.delete(f"/api/product/blueprints/{bp_id}")
+
 
 
 

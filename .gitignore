@@ -139,3 +139,6 @@ logs/
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# Generated project scaffolds
+scaffolds/

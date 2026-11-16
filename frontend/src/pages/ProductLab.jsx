@@ -19,6 +19,7 @@ import {
   deleteProductBlueprint,
   aiAssistProductBlueprint,
   getExportScaffoldZipUrl,
+  scaffoldBlueprintToDisk,
 } from "../services/api"
 import { ReportExportButtons, blueprintMarkdown } from "../components/common/ReportExportButtons"
 import { getSectionKicker } from "../components/layout/navigation"
@@ -170,6 +171,28 @@ export function ProductLab({ onNavigateToBrainstorm }) {
   const [isCanvasDirty, setIsCanvasDirty] = useState(false)
   const [isAiAssisting, setIsAiAssisting] = useState(false)
   const [customAiPrompt, setCustomAiPrompt] = useState("")
+  const [isScaffoldingToDisk, setIsScaffoldingToDisk] = useState(false)
+  const [scaffoldResultModal, setScaffoldResultModal] = useState(null)
+  const [copiedRunCmd, setCopiedRunCmd] = useState(false)
+
+  const handleScaffoldToDisk = async (blueprint) => {
+    if (!blueprint) return
+    setIsScaffoldingToDisk(true)
+    try {
+      const res = await scaffoldBlueprintToDisk(blueprint.id)
+      setScaffoldResultModal(res)
+      toast.success(
+        `Scaffolded full project into ${res.target_dir}/ with ${res.total_files} files!`,
+        { title: "⚡ Scaffolding Complete" }
+      )
+    } catch (err) {
+      toast.error(err.message || "Failed to scaffold project to disk", {
+        title: "Scaffolding Error",
+      })
+    } finally {
+      setIsScaffoldingToDisk(false)
+    }
+  }
 
   const [newBlueprint, setNewBlueprint] = useState({
     name: "",
@@ -684,6 +707,18 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
                       AI Review
                     </Button>
 
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      pill
+                      loading={isScaffoldingToDisk}
+                      onClick={() => handleScaffoldToDisk(selectedBlueprint)}
+                      title="Write full starter project directly to workspace/scaffolds/"
+                    >
+                      <BoltIcon size={14} color="var(--amber)" />
+                      <span>⚡ Scaffold to Disk</span>
+                    </Button>
+
                     <a
                       href={getExportScaffoldZipUrl(selectedBlueprint.id)}
                       download
@@ -749,6 +784,16 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
 
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         {isCanvasDirty && <Pill tone="warning">Unsaved Edits</Pill>}
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={isScaffoldingToDisk}
+                          onClick={() => handleScaffoldToDisk(selectedBlueprint)}
+                          title="Generate complete starter codebase in workspace/scaffolds/"
+                        >
+                          <BoltIcon size={13} color="var(--amber)" />
+                          <span>⚡ Scaffold to Disk</span>
+                        </Button>
                         <Button
                           variant="primary"
                           size="sm"
@@ -1447,6 +1492,99 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
                   Done
                 </Button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Scaffold to Disk Success Modal */}
+      {scaffoldResultModal && (
+        <div className="lab-modal-backdrop" onClick={() => setScaffoldResultModal(null)}>
+          <div
+            className="lab-modal"
+            style={{ maxWidth: 640, width: "100%" }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <CheckCircleIcon size={20} color="var(--success-text)" />
+                <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 700 }}>Project Scaffolding Generated</h2>
+                <Pill tone="emerald">Ready to Run</Pill>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => setScaffoldResultModal(null)}>
+                <XIcon size={16} />
+              </Button>
+            </div>
+
+            <p style={{ margin: "0 0 16px", fontSize: "0.88rem", color: "var(--text-muted)" }}>
+              A full, production-ready full-stack starter codebase has been synthesized directly into your workspace.
+            </p>
+
+            {/* Path Box */}
+            <div style={{ background: "rgba(0,0,0,0.3)", padding: "10px 14px", borderRadius: 8, border: "1px solid var(--border-subtle)", marginBottom: 16 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-subtle)", textTransform: "uppercase", marginBottom: 4 }}>
+                Target Directory
+              </div>
+              <code style={{ fontSize: "0.95rem", color: "var(--cyan)", fontWeight: 600 }}>
+                {scaffoldResultModal.target_dir}/
+              </code>
+            </div>
+
+            {/* Run Command Box with Copy */}
+            <div style={{ background: "rgba(0,0,0,0.4)", padding: "12px 14px", borderRadius: 8, border: "1px solid var(--border-subtle)", marginBottom: 16 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--amber)", textTransform: "uppercase" }}>
+                  🚀 1-Line Startup Command
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    navigator.clipboard.writeText(scaffoldResultModal.run_command)
+                    setCopiedRunCmd(true)
+                    setTimeout(() => setCopiedRunCmd(false), 2000)
+                    toast.success("Startup command copied!")
+                  }}
+                >
+                  {copiedRunCmd ? <CheckCircleIcon size={12} color="var(--success-text)" /> : <CopyIcon size={12} />}
+                  <span>{copiedRunCmd ? "Copied" : "Copy"}</span>
+                </Button>
+              </div>
+              <pre style={{ margin: 0, fontSize: "0.85rem", color: "var(--text-primary)", fontFamily: "monospace" }}>
+                {scaffoldResultModal.run_command}
+              </pre>
+            </div>
+
+            {/* Docker alternative */}
+            <div style={{ background: "rgba(0,0,0,0.2)", padding: "10px 14px", borderRadius: 8, marginBottom: 16 }}>
+              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                🐳 Or run via Docker Compose:{" "}
+                <code style={{ color: "var(--violet-soft)" }}>
+                  cd {scaffoldResultModal.target_dir} && docker compose up --build
+                </code>
+              </span>
+            </div>
+
+            {/* Created Files List */}
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-subtle)", marginBottom: 8 }}>
+                Synthesized Files ({scaffoldResultModal.total_files}):
+              </div>
+              <div style={{ maxHeight: 150, overflowY: "auto", background: "rgba(255,255,255,0.02)", border: "1px solid var(--border-subtle)", borderRadius: 6, padding: "8px 12px" }}>
+                {scaffoldResultModal.files_created?.map((fn) => (
+                  <div key={fn} style={{ fontSize: "0.78rem", fontFamily: "monospace", color: "var(--text-muted)", padding: "2px 0" }}>
+                    ✓ {fn}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 20 }}>
+              <Button variant="primary" size="sm" onClick={() => setScaffoldResultModal(null)}>
+                Got it
+              </Button>
             </div>
           </div>
         </div>

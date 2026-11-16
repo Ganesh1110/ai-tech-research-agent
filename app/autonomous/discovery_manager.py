@@ -396,10 +396,16 @@ class DiscoveryManager:
     ) -> List[Dict[str, Any]]:
 
         with SessionLocal() as db:
-            stmt = select(DiscoveredItem).where(
-                (DiscoveredItem.overall_score.isnot(None))
-                & (DiscoveredItem.overall_score >= min_score)
-            ).order_by(DiscoveredItem.overall_score.desc()).limit(limit)
+            conditions = [
+                (DiscoveredItem.overall_score.isnot(None)),
+                (DiscoveredItem.overall_score >= min_score),
+            ]
+            if getattr(settings, "DISABLE_ARXIV_PRIMARY_DISCOVERY", True):
+                conditions.append(DiscoveredItem.source != "arxiv")
+
+            stmt = select(DiscoveredItem).where(*conditions).order_by(DiscoveredItem.overall_score.desc())
+            if limit and limit > 0:
+                stmt = stmt.limit(limit)
 
             rows = db.execute(stmt).scalars().all()
 

@@ -117,6 +117,8 @@ from app.api.schemas import (
     UpdateProductBlueprintRequest,
     AIBlueprintAssistRequest,
     AIBlueprintAssistResponse,
+    ScaffoldToDiskRequest,
+    ScaffoldToDiskResponse,
     FounderProfileResponse,
     UpdateFounderProfileRequest,
     SkillAssessmentResponse,
@@ -2877,13 +2879,33 @@ def autonomous_discoveries(
     items = dm.get_top_items(limit=limit, min_score=min_score)
     with SessionLocal() as db:
         from sqlalchemy import func
-        total_in_db = db.query(func.count(DiscoveredItem.id)).scalar() or len(items)
+        total_in_db = db.query(func.count(DiscoveredItem.id)).filter(
+            DiscoveredItem.source != "arxiv"
+        ).scalar() or len(items)
 
     return DiscoveriesResponse(
         items=[DiscoveryItemResponse(**i) for i in items],
         count=len(items),
         total_count=total_in_db,
     )
+
+
+@router.delete("/autonomous/discoveries/{item_id}")
+def delete_discovery(item_id: int):
+    with SessionLocal() as db:
+        item = db.get(DiscoveredItem, item_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Discovery not found")
+
+        # Cascade delete related entries
+        from app.database.models import DiscoveryScore, Recommendation, RepoExperiment
+        db.query(DiscoveryScore).filter(DiscoveryScore.discovered_item_id == item_id).delete(synchronize_session=False)
+        db.query(Recommendation).filter(Recommendation.discovered_item_id == item_id).delete(synchronize_session=False)
+        db.query(RepoExperiment).filter(RepoExperiment.discovery_id == item_id).delete(synchronize_session=False)
+        db.delete(item)
+        db.commit()
+
+    return {"status": "deleted", "id": item_id}
 
 
 @router.put(
@@ -3381,140 +3403,61 @@ def ai_assist_product_blueprint(blueprint_id: int, req: AIBlueprintAssistRequest
 @router.get("/product/blueprints/{blueprint_id}/export-zip")
 def export_product_blueprint_zip(blueprint_id: int):
     """Export complete production starter scaffold as a downloadable ZIP archive."""
+    from app.services.scaffold_generator import ScaffoldGenerator
     with SessionLocal() as db:
         bp = db.query(ProductBlueprint).filter(ProductBlueprint.id == blueprint_id).first()
         if not bp:
             raise HTTPException(status_code=404, detail="Product blueprint not found")
 
+        bp_dict = {
+            "name": bp.name,
+            "tagline": bp.tagline,
+            "architecture_summary": bp.architecture_summary,
+            "tech_stack": bp.tech_stack or {},
+            "api_spec_outline": bp.api_spec_outline or [],
+            "mvp_roadmap": bp.mvp_roadmap or [],
+        }
+        generator = ScaffoldGenerator()
+        zip_buf = generator.generate_zip_bytes(bp_dict)
         slug = re.sub(r"[^a-z0-9]+", "-", bp.name.lower()).strip("-") or f"blueprint-{bp.id}"
 
-        # Generate files for the scaffold
-        readme_md = f"""# {bp.name}
-> {bp.tagline or 'Autonomous AI Solution'}
-
-## Architecture Overview
-{bp.architecture_summary or 'Production-ready decoupled microservice architecture.'}
-
-## Technology Stack
-- **Frontend**: {bp.tech_stack.get('frontend', 'React + Vite')}
-- **Backend**: {bp.tech_stack.get('backend', 'FastAPI')}
-- **AI Engine**: {bp.tech_stack.get('ai_engine', bp.tech_stack.get('ai', 'Local Ollama'))}
-- **Database**: {bp.tech_stack.get('database', 'PostgreSQL / SQLite')}
-
-## REST API Specification
-| Method | Endpoint | Description |
-|---|---|---|
-"""
-        for ep in bp.api_spec_outline or []:
-            method = ep.get("method", "GET")
-            path = ep.get("path", "/")
-            desc = ep.get("desc", ep.get("description", ""))
-            readme_md += f"| `{method}` | `{path}` | {desc} |\n"
-
-        readme_md += """
-## Getting Started
-```bash
-# 1. Copy environment variables
-cp .env.example .env
-
-# 2. Build and launch services with Docker Compose
-docker compose up -d --build
-
-# 3. Verify health
-curl http://localhost:8000/health
-```
-
-## MVP Implementation Roadmap
-"""
-        for step in bp.mvp_roadmap or []:
-            readme_md += f"- [ ] {step}\n"
-
-        docker_compose_yml = f"""version: '3.8'
-
-services:
-  backend:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    ports:
-      - "8000:8000"
-    environment:
-      - PORT=8000
-      - ENVIRONMENT=production
-      - OLLAMA_BASE_URL=http://host.docker.internal:11434
-      - DATABASE_URL=sqlite:///./app_data.db
-    volumes:
-      - ./data:/app/data
-"""
-
-        dockerfile = """FROM python:3.11-slim
-
-WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY . .
-
-EXPOSE 8000
-
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
-"""
-
-        requirements_txt = """fastapi>=0.110.0
-uvicorn[standard]>=0.28.0
-pydantic>=2.6.0
-httpx>=0.27.0
-python-dotenv>=1.0.0
-"""
-
-        env_example = """ENVIRONMENT=development
-PORT=8000
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=llama3.1:8b
-DATABASE_URL=sqlite:///./app_data.db
-"""
-
-        main_py = f"""\"\"\"FastAPI API Gateway for {bp.name}.\"\"\"
-
-from fastapi import FastAPI
-
-app = FastAPI(title="{bp.name}", version="1.0.0", description="{bp.tagline or 'Starter API'}")
-
-@app.get("/health")
-def health_check():
-    return {{"status": "healthy", "service": "{bp.name}", "version": "1.0.0"}}
-
-"""
-        for ep in bp.api_spec_outline or []:
-            method = ep.get("method", "GET").lower()
-            path = ep.get("path", "/api/item")
-            func_name = re.sub(r"[^a-zA-Z0-9_]", "_", path.strip("/")).strip("_") or "root"
-            main_py += f"""@app.{method}("{path}")
-def handle_{func_name}():
-    return {{"endpoint": "{path}", "status": "active"}}
-
-"""
-
-        # Build in-memory ZIP archive
-        zip_buffer = io.BytesIO()
-        with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
-            zip_file.writestr(f"{slug}/README.md", readme_md)
-            zip_file.writestr(f"{slug}/docker-compose.yml", docker_compose_yml)
-            zip_file.writestr(f"{slug}/Dockerfile", dockerfile)
-            zip_file.writestr(f"{slug}/requirements.txt", requirements_txt)
-            zip_file.writestr(f"{slug}/.env.example", env_example)
-            zip_file.writestr(f"{slug}/main.py", main_py)
-
-        zip_buffer.seek(0)
         return StreamingResponse(
-            zip_buffer,
+            zip_buf,
             media_type="application/zip",
             headers={"Content-Disposition": f"attachment; filename={slug}-scaffold.zip"},
         )
+
+
+@router.post("/product/blueprints/{blueprint_id}/scaffold-to-disk", response_model=ScaffoldToDiskResponse)
+def scaffold_product_blueprint_to_disk(blueprint_id: int, req: ScaffoldToDiskRequest) -> ScaffoldToDiskResponse:
+    """Write complete, ready-to-run multi-tier starter project directly to workspace/scaffolds/<slug>/."""
+    from app.services.scaffold_generator import ScaffoldGenerator
+    with SessionLocal() as db:
+        bp = db.query(ProductBlueprint).filter(ProductBlueprint.id == blueprint_id).first()
+        if not bp:
+            raise HTTPException(status_code=404, detail="Product blueprint not found")
+
+        bp_dict = {
+            "name": bp.name,
+            "tagline": bp.tagline,
+            "architecture_summary": bp.architecture_summary,
+            "tech_stack": bp.tech_stack or {},
+            "api_spec_outline": bp.api_spec_outline or [],
+            "mvp_roadmap": bp.mvp_roadmap or [],
+        }
+        generator = ScaffoldGenerator()
+        try:
+            result = generator.scaffold_to_disk(
+                blueprint_dict=bp_dict,
+                custom_target_dir=req.target_path,
+                overwrite=req.overwrite,
+            )
+            return ScaffoldToDiskResponse(**result)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            logger.error("Scaffold to disk error: %s", e, exc_info=True)
+            raise HTTPException(status_code=500, detail=f"Failed to scaffold project to disk: {e}")
 
 
 # ---- Founder Profile & Growth Intelligence --------------------------
