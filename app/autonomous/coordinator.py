@@ -17,25 +17,15 @@ logger = logging.getLogger(__name__)
 # All discovery categories the agent monitors
 
 DISCOVERY_CATEGORIES: List[str] = [
-
     "github",
-
     "mcp_skills",
-
     "ai_models",
-
     "datasets",
-
     "research_papers",
-
     "developer_tools",
-
     "react_native",
-
     "open_source",
-
     "ai_automation",
-
 ]
 
 # Map category -> worker type for the job queue

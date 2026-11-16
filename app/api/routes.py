@@ -63,6 +63,8 @@ from app.api.schemas import (
     ProcessJobResponse,
     RecommendationsResponse,
     RecommendationItemResponse,
+    GitHubRecommendationItemResponse,
+    GitHubRecommendationsResponse,
     WorkflowRunRequest,
     WorkflowRunResponse,
     FrameworkItem,
@@ -2607,6 +2609,30 @@ def autonomous_recommendations(
         count=len(items),
 
     )
+
+
+@router.get("/autonomous/github-recommendations", response_model=GitHubRecommendationsResponse)
+def get_github_recommendations(
+    limit: int = 20,
+    min_score: float = 0.0,
+    category: Optional[str] = None,
+) -> GitHubRecommendationsResponse:
+    """Surfaces top recommended GitHub repositories in the structured 10-point recommendation format."""
+    with SessionLocal() as db:
+        query = db.query(DiscoveredItem).filter(
+            DiscoveredItem.overall_score >= min_score,
+            DiscoveredItem.source.in_(("github", "github_trending", "github_release", "mcp_skills", "open_source")),
+        )
+        if category:
+            query = query.filter(DiscoveredItem.category == category)
+        items = query.order_by(DiscoveredItem.overall_score.desc()).limit(limit).all()
+
+        recs = [RecommendationEngine.format_10_point_recommendation(item) for item in items]
+        return GitHubRecommendationsResponse(
+            recommendations=[GitHubRecommendationItemResponse(**r) for r in recs],
+            count=len(recs),
+            categories_monitored=14,
+        )
 
 
 @router.get("/autonomous/cycles", response_model=CyclesResponse)

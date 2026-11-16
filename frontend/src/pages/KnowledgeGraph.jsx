@@ -652,7 +652,7 @@ export function KnowledgeGraph({
                 description={
                   docFilter
                     ? "Try clearing the filter text to inspect all documents."
-                    : "Ingest research documents or run discovery cycles to populate the vector corpus."
+                    : "Ingest technical documentation or run discovery cycles to populate the vector corpus."
                 }
                 action={
                   docFilter ? (

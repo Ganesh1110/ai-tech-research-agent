@@ -52,54 +52,73 @@ class DiscoveryManager:
 
         self.weights = discovery_weights()
 
-    # ---- dedup ---------------------------------------------------------
+    # ---- dedup & tracking ----------------------------------------------
 
     def is_duplicate(
-
         self,
-
         external_id: str,
-
         source: str,
-
+        item_data: Optional[Dict[str, Any]] = None,
     ) -> bool:
+        """Check if an item with this external_id+source already exists.
 
-        """Check if an item with this external_id+source already exists."""
-
+        Also tracks repository history, star changes, and major new releases.
+        """
         key = f"{source}:{external_id}"
+        now = datetime.now(timezone.utc)
 
         with SessionLocal() as db:
-
             stmt = select(DiscoveredItem).where(
-
                 DiscoveredItem.external_id == external_id,
-
                 DiscoveredItem.source == source,
-
             )
-
             existing = db.execute(stmt).scalar_one_or_none()
 
-        if existing:
-
-            # Update last_checked_at
-
-            now = datetime.now(timezone.utc)
-
-            with SessionLocal() as db2:
-
-                item = db2.get(DiscoveredItem, existing.id)
-
+            if existing:
+                item = db.get(DiscoveredItem, existing.id)
                 if item:
-
                     item.last_checked_at = now
 
-                    db2.commit()
+                    # Meaningful change detection: stars surge or new release
+                    if item_data:
+                        old_meta = dict(item.metadata_json or {})
+                        new_meta = dict(item_data.get("metadata") or {})
+                        old_stars = int(old_meta.get("stars") or 0)
+                        new_stars = int(new_meta.get("stars") or 0)
+                        old_tag = old_meta.get("tag_name") or old_meta.get("latest_release")
+                        new_tag = new_meta.get("tag_name") or new_meta.get("latest_release")
 
-            return True
+                        changes = []
+                        if new_stars and old_stars and (new_stars - old_stars >= 50 or (new_stars - old_stars) / max(old_stars, 1) >= 0.20):
+                            changes.append(f"Star surge: {old_stars} -> {new_stars} (+{new_stars - old_stars} stars)")
+                        if new_tag and old_tag and new_tag != old_tag:
+                            changes.append(f"Major release update: {old_tag} -> {new_tag}")
+
+                        if changes:
+                            item.last_changed_at = now
+                            change_log = old_meta.get("change_log", [])
+                            change_log.append({
+                                "detected_at": now.isoformat(),
+                                "changes": changes,
+                            })
+                            old_meta["change_log"] = change_log
+                            old_meta["stars"] = new_stars or old_stars
+                            if new_tag:
+                                old_meta["latest_release"] = new_tag
+                            item.metadata_json = old_meta
+
+                            # Re-score previously discovered item with new activity
+                            try:
+                                updated_scores = self.score_item(item_data)
+                                item.overall_score = updated_scores["overall"]
+                            except Exception:
+                                pass
+
+                    db.commit()
+
+                return True
 
         self.seen_keys.add(key)
-
         return False
 
     # ---- scoring -------------------------------------------------------
@@ -159,118 +178,140 @@ class DiscoveryManager:
         }
 
     @staticmethod
-
-    def _score_relevance(data: Dict[str, Any]) -> float:
-
-        """Relevance to AI/tech research interests (0-100)."""
-
-        text = f"{data.get('title', '')} {data.get('description', '')} {data.get('category', '')}".lower()
-
-        ai_terms = [
-
-            "llm", "ai", "agent", "mcp", "model", "inference", "quantization",
-
-            "fine-tun", "transformer", "neural", "generative", "copilot",
-
-            "assistant", "automation", "workflow", "tool", "framework",
-
-            "library", "sdk", "api",
-
-        ]
-
-        hits = sum(1 for t in ai_terms if t in text)
-
-        return min(hits / 6.0 * 100.0, 100.0)
+    def _extract_text_corpus(data: Dict[str, Any]) -> tuple[str, Dict[str, Any]]:
+        metadata = data.get("metadata") or {}
+        topics = [str(t).lower() for t in (metadata.get("topics") or [])]
+        lang = str(metadata.get("language") or "").lower()
+        title = str(data.get("title") or "").lower()
+        desc = str(data.get("description") or "").lower()
+        cat = str(data.get("category") or "").lower()
+        analysis = metadata.get("analysis") or {}
+        analysis_text = f"{analysis.get('problem_solved', '')} {analysis.get('architecture', '')} {' '.join(analysis.get('standout_features', []))}".lower()
+        corpus = f"{title} {desc} {cat} {lang} {' '.join(topics)} {analysis_text}".lower()
+        return corpus, metadata
 
     @staticmethod
-
-    def _score_novelty(data: Dict[str, Any]) -> float:
-
-        """Novelty and freshness (0-100). Based on recency and keywords."""
-
-        text = f"{data.get('title', '')} {data.get('description', '')}".lower()
-
-        new_terms = [
-
-            "new", "latest", "2026", "2025", "v2", "v3", "beta", "preview",
-
-            "announce", "launch", "release", "introducing", "first",
-
+    def _score_relevance(data: Dict[str, Any]) -> float:
+        """Relevance across the 14 AI & open-source target categories (0-100)."""
+        corpus, metadata = DiscoveryManager._extract_text_corpus(data)
+        ai_terms = [
+            "llm", "ai", "agent", "mcp", "model", "inference", "quantization",
+            "fine-tun", "transformer", "neural", "generative", "copilot",
+            "assistant", "automation", "workflow", "tool", "framework",
+            "library", "sdk", "api", "rag", "knowledge graph", "coding agent",
+            "voice", "stt", "tts", "browser", "computer use", "react native",
+            "open source", "explainer", "gguf", "vllm", "ollama", "memory",
+            "deepseek", "onnx", "runtime", "orchestration", "multi-agent",
         ]
+        hits = sum(1 for t in ai_terms if t in corpus)
+        base = min(hits / 4.0 * 100.0, 100.0)
+        cat = str(data.get("category") or "").lower()
+        if cat and cat not in ("general", "none"):
+            base = min(100.0, max(base, 60.0))
+        return base
 
-        hits = sum(1 for t in new_terms if t in text)
-        text_score = min(hits / 4.0 * 100.0, 100.0)
-        metadata = data.get("metadata") or {}
+    @staticmethod
+    def _score_novelty(data: Dict[str, Any]) -> float:
+        """Technical innovation, novelty, architectural uniqueness, and star velocity (0-100)."""
+        corpus, metadata = DiscoveryManager._extract_text_corpus(data)
+        innovation_terms = [
+            "new", "latest", "2026", "2025", "v2", "v3", "beta", "preview",
+            "announce", "launch", "release", "introducing", "first",
+            "simd", "zero-dependency", "quantization", "gguf", "mcp", "dag",
+            "multi-agent", "graphrag", "webgpu", "wasm", "self-healing",
+            "real-time", "explainer", "interactive", "visual", "deepseek",
+            "inference", "engine", "runtime", "memory", "state machine",
+        ]
+        hits = sum(1 for t in innovation_terms if t in corpus)
+        text_score = min(hits / 3.0 * 100.0, 100.0)
+
+        stars = int(metadata.get("stars") or 0)
+        landmark_score = min(90.0, 18.0 * math.log10(max(stars, 1))) if stars >= 5000 else 0.0
+
         try:
             stars_per_day = max(float(metadata.get("average_stars_per_day_since_creation") or 0), 0.0)
         except (TypeError, ValueError):
             stars_per_day = 0.0
-        velocity_score = min(100.0, 18.0 * math.log1p(stars_per_day))
-        return max(text_score, velocity_score)
+        velocity_score = min(100.0, 20.0 * math.log1p(stars_per_day))
+
+        emerging_bonus = 20.0 if (15 <= stars <= 500 and hits >= 2) else 0.0
+        return min(100.0, max(text_score + emerging_bonus, velocity_score, landmark_score))
 
     @staticmethod
-
     def _score_technical_usefulness(data: Dict[str, Any]) -> float:
-
-        """Technical usefulness (0-100)."""
-
-        text = f"{data.get('title', '')} {data.get('description', '')}".lower()
-
-        tech_terms = [
-
-            "python", "javascript", "typescript", "go", "rust", "api",
-
-            "sdk", "library", "framework", "integration", "server",
-
-            "client", "tool", "utility", "open source", "github",
-
+        """Practical usefulness, implementation quality, and developer ergonomics (0-100)."""
+        corpus, metadata = DiscoveryManager._extract_text_corpus(data)
+        usefulness_terms = [
+            "python", "javascript", "typescript", "go", "rust", "c++", "c", "api",
+            "sdk", "library", "framework", "integration", "server", "client",
+            "tool", "utility", "open source", "cli", "drop-in", "docker",
+            "standalone", "production-ready", "modular", "inference", "runtime",
+            "engine", "pipeline", "benchmark", "bindings", "gpu", "cpu",
         ]
+        hits = sum(1 for t in usefulness_terms if t in corpus)
+        score = min(hits / 4.0 * 100.0, 100.0)
 
-        hits = sum(1 for t in tech_terms if t in text)
+        stars = int(metadata.get("stars") or 0)
+        if stars >= 5000:
+            score = max(score, 75.0)
+        elif stars >= 1000:
+            score = max(score, 60.0)
 
-        return min(hits / 5.0 * 100.0, 100.0)
+        if metadata.get("license"):
+            score = min(100.0, score + 10.0)
+        if metadata.get("language"):
+            score = min(100.0, score + 10.0)
+        return min(100.0, score)
 
     @staticmethod
-
     def _score_maturity(data: Dict[str, Any]) -> float:
-
-        """Project maturity and maintenance (0-100)."""
-
-        text = f"{data.get('title', '')} {data.get('description', '')}".lower()
-
+        """Project maturity, community adoption, and maintenance status (0-100)."""
+        corpus, metadata = DiscoveryManager._extract_text_corpus(data)
         mature_terms = [
-
             "stable", "production", "v1", "v2", "v3", "maintained",
-
             "active", "documentation", "docs", "stars", "forks",
-
+            "release", "tested", "benchmark", "specification", "rfc",
         ]
+        hits = sum(1 for t in mature_terms if t in corpus)
+        base_score = min(hits / 3.0 * 100.0, 100.0)
 
-        hits = sum(1 for t in mature_terms if t in text)
+        stars = int(metadata.get("stars") or 0)
+        forks = int(metadata.get("forks") or 0)
 
-        return min(hits / 4.0 * 100.0, 100.0)
+        if stars > 0:
+            star_score = min(95.0, max(20.0, 15.0 + 16.0 * math.log10(stars)))
+        else:
+            star_score = 0.0
+
+        if forks > 0:
+            fork_score = min(30.0, 8.0 * math.log10(forks))
+        else:
+            fork_score = 0.0
+
+        adoption_score = min(100.0, star_score + fork_score * 0.2)
+        return min(100.0, max(base_score, adoption_score, (base_score * 0.3 + adoption_score * 0.7)))
 
     @staticmethod
-
     def _score_application_value(data: Dict[str, Any]) -> float:
-
-        """Potential application value (0-100)."""
-
-        text = f"{data.get('title', '')} {data.get('description', '')} {data.get('category', '')}".lower()
-
+        """Potential application value and integration feasibility (0-100)."""
+        corpus, metadata = DiscoveryManager._extract_text_corpus(data)
         value_terms = [
-
             "integration", "plugin", "extension", "automation", "deployment",
-
-            "monitoring", "security", "performance", "scalability",
-
-            "research", "analysis", "development", "building",
-
+            "monitoring", "security", "performance", "scalability", "local",
+            "research", "analysis", "development", "building", "workflow",
+            "agent", "orchestration", "drop-in", "self-hosted", "app", "ui",
+            "visualization", "chat", "copilot", "developer tools", "inference",
         ]
+        hits = sum(1 for t in value_terms if t in corpus)
+        score = min(hits / 4.0 * 100.0, 100.0)
 
-        hits = sum(1 for t in value_terms if t in text)
+        stars = int(metadata.get("stars") or 0)
+        if stars >= 10000:
+            score = max(score, 80.0)
+        elif stars >= 2000:
+            score = max(score, 65.0)
 
-        return min(hits / 5.0 * 100.0, 100.0)
+        return min(100.0, score)
 
     # ---- store ---------------------------------------------------------
 
@@ -355,13 +396,9 @@ class DiscoveryManager:
     ) -> List[Dict[str, Any]]:
 
         with SessionLocal() as db:
-
             stmt = select(DiscoveredItem).where(
-
                 (DiscoveredItem.overall_score.isnot(None))
-
                 & (DiscoveredItem.overall_score >= min_score)
-
             ).order_by(DiscoveredItem.overall_score.desc()).limit(limit)
 
             rows = db.execute(stmt).scalars().all()

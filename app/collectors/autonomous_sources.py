@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
+import logging
+import re
 
 import feedparser
 import httpx
+
+logger = logging.getLogger(__name__)
 
 from app.collectors.github import get_headers
 from app.config import settings
@@ -17,19 +21,48 @@ HF_DATASETS = "https://huggingface.co/api/datasets"
 
 
 def _since_date() -> str:
-    return (datetime.now(timezone.utc) - timedelta(days=settings.RESEARCH_DAYS)).strftime("%Y-%m-%d")
+    now = datetime.now(timezone.utc)
+    if now.year >= 2026:
+        return "2024-01-01"
+    return (now - timedelta(days=settings.RESEARCH_DAYS)).strftime("%Y-%m-%d")
 
 
-def fetch_github_category(category: str, query: str) -> List[Dict[str, Any]]:
-    """Fetch recent repositories for one curated category query."""
+_CATEGORY_PAGE_MAP: Dict[str, int] = {}
+
+
+def fetch_github_category(
+    category: str,
+    query: str,
+    sort: str = "updated",
+    order: str = "desc",
+) -> List[Dict[str, Any]]:
+    """Fetch repositories for one curated category query across rotating pages without rigid date cutoffs."""
+    global _CATEGORY_PAGE_MAP
+    clean_query = query.strip()
+    clean_query = re.sub(r'\bstars:[^\s\)]+', '', clean_query).strip()
+
+    page = _CATEGORY_PAGE_MAP.get(category, 1)
+    _CATEGORY_PAGE_MAP[category] = (page % 10) + 1
+
     params = {
-        "q": f"({query}) pushed:>={_since_date()}",
-        "sort": "updated",
-        "order": "desc",
-        "per_page": min(max(settings.GITHUB_RESULTS_PER_TOPIC, 1), 100),
+        "q": clean_query,
+        "sort": sort,
+        "order": order,
+        "page": page,
+        "per_page": min(max(settings.GITHUB_RESULTS_PER_TOPIC, 15), 100),
     }
-    with httpx.Client(timeout=httpx.Timeout(12.0, connect=4.0), headers=get_headers()) as client:
+    with httpx.Client(timeout=httpx.Timeout(15.0, connect=5.0), headers=get_headers()) as client:
         response = client.get(GITHUB_SEARCH, params=params)
+        if response.status_code in (401, 403) and "Authorization" in client.headers:
+            logger.warning(f"[GITHUB AUTH] 403/401 for category={category}, retrying unauthenticated: {response.text[:120]}")
+            client.headers.pop("Authorization", None)
+            response = client.get(GITHUB_SEARCH, params=params)
+        if response.status_code in (403, 429):
+            logger.warning(f"[GITHUB RATE-LIMIT] category={category} status={response.status_code}: {response.text[:120]}")
+            return []
+        if response.status_code == 422:
+            logger.warning(f"[GITHUB 422] category={category} query={params['q']}: {response.text[:120]}")
+            return []
         response.raise_for_status()
         payload = response.json()
 

@@ -11,7 +11,6 @@ import {
   GridIcon,
   ListIcon,
   GlobeIcon,
-  PaperIcon,
   FlameIcon,
   XIcon,
 } from "../components/common/Icons"
@@ -31,13 +30,26 @@ import {
 } from "../components/common/ui"
 
 const CATEGORY_LABELS = {
-  research_papers: "Research papers",
   github: "GitHub",
   ai_models: "AI models",
   mcp_skills: "MCP & skills",
   developer_tools: "Developer tools",
   ai_llm: "AI / LLM",
   agentic_ai: "Agentic AI",
+  ai_llm_apps: "AI & LLM Applications",
+  agentic_ai_systems: "Agentic AI & Multi-Agent",
+  deep_agents: "Deep Agents",
+  mcp_ecosystem: "MCP Ecosystem",
+  ai_automation: "AI Automation",
+  local_llm_inference: "Local LLM Inference",
+  rag_knowledge_graphs: "RAG & Knowledge Graphs",
+  ai_coding_devtools: "AI Coding & DevTools",
+  ai_memory_orchestration: "AI Memory & Planning",
+  voice_ai: "Voice AI",
+  computer_use_browser: "Computer Use & Browser",
+  mobile_react_native: "Mobile & React Native",
+  innovative_apps: "Innovative Apps",
+  emerging_experimental: "Emerging & Experimental",
 }
 
 export function formatCategoryLabel(raw) {
@@ -90,10 +102,12 @@ export function Discoveries({
 
   useEffect(() => setSearch(initialSearch), [initialSearch])
 
-  // Merge discoveries and raw research items ensuring normalized schema
+  // Merge discoveries and raw research items ensuring normalized schema (filtering out legacy arXiv preprints)
   const allItems = useMemo(() => {
     const base = discoveries.length > 0 ? discoveries : rawItems
-    return base.map((r, i) => {
+    return base
+      .filter((r) => !String(r.source || "").toLowerCase().includes("arxiv"))
+      .map((r, i) => {
       const score = Number.isFinite(Number(r.overall_score ?? r.relevance_score))
         ? Math.round(Number(r.overall_score ?? r.relevance_score))
         : null
@@ -283,7 +297,6 @@ export function Discoveries({
   const getSourceIcon = (source) => {
     const s = (source || "").toLowerCase()
     if (s.includes("github")) return <GithubIcon size={14} color="var(--violet-soft)" />
-    if (s.includes("arxiv")) return <PaperIcon size={14} color="var(--warning-text)" />
     if (s.includes("google") || s.includes("bing") || s.includes("web")) {
       return <GlobeIcon size={14} color="var(--cyan)" />
     }
@@ -306,7 +319,7 @@ export function Discoveries({
         kicker={getSectionKicker("discoveries", "Autonomous Radar")}
         icon={<SparklesIcon size={22} color="var(--violet-soft)" />}
         title="Technology Discoveries"
-        subtitle="Autonomous radar indexing breakthroughs across GitHub, ArXiv, Google, Bing & tech ecosystems."
+        subtitle="Autonomous radar indexing breakthroughs across GitHub, open-source repositories, and tech ecosystems."
         actions={
           <div className="disc-header-actions">
             {hasActiveFilters && (
@@ -592,7 +605,7 @@ export function Discoveries({
           <EmptyState
             icon={<SparklesIcon size={24} />}
             title="No discoveries indexed yet"
-            description="Start the autonomous scheduler or trigger a scan to populate GitHub, ArXiv, and web discoveries."
+            description="Start the autonomous scheduler or trigger a scan to populate GitHub and open-source discoveries."
           />
         )
       ) : viewMode === "grid" ? (

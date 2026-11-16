@@ -418,6 +418,26 @@ class RecommendationItemResponse(BaseModel):
     created_at: Optional[str] = None
 
 
+class GitHubRecommendationItemResponse(BaseModel):
+    repository_name: str
+    github_link: str
+    short_explanation: str
+    why_interesting: str
+    standout_features: List[str]
+    tech_stack_and_architecture: str
+    comparison_with_similar: str
+    potential_practical_applications: List[str]
+    why_should_explore: str
+    overall_score: float
+    recommendation_priority: str
+
+
+class GitHubRecommendationsResponse(BaseModel):
+    recommendations: List[GitHubRecommendationItemResponse]
+    count: int
+    categories_monitored: int
+
+
 class RecommendationsResponse(BaseModel):
     items: List[RecommendationItemResponse]
     count: int

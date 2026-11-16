@@ -623,7 +623,7 @@ class JobQueue:
         for job in rows:
             payload = job.payload or {}
             category = payload.get("category")
-            if not category:
+            if not category or category in ("research_papers", "arxiv"):
                 continue
             if category in outcomes:
                 continue

@@ -17,10 +17,10 @@ export function parseUtcDate(raw) {
 
 export function formatUtcDate(raw, fallback = "") {
   const dt = parseUtcDate(raw)
-  return dt ? dt.toLocaleDateString() : fallback
+  return dt ? dt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : fallback
 }
 
 export function formatUtcDateTime(raw, fallback = "") {
   const dt = parseUtcDate(raw)
-  return dt ? dt.toLocaleString() : fallback
+  return dt ? `${dt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST` : fallback
 }

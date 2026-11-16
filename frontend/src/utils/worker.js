@@ -98,12 +98,14 @@ export function getStatusTone(status) {
   return "neutral"
 }
 
-export function formatUtcShortTime(value, includeZone = false) {
+export function formatUtcShortTime(value, includeZone = true) {
   const dt = parseUtcDate(value)
   if (!dt) return null
-  return dt.toLocaleTimeString([], {
+  const timeStr = dt.toLocaleTimeString("en-IN", {
     hour: "2-digit",
     minute: "2-digit",
-    ...(includeZone ? { timeZoneName: "short" } : {}),
+    hour12: false,
+    timeZone: "Asia/Kolkata",
   })
+  return includeZone ? `${timeStr} IST` : timeStr
 }

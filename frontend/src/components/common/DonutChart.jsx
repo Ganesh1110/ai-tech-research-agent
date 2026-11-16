@@ -2,10 +2,10 @@ import React, { useId } from "react"
 
 export function DonutChart({
   data = [
-    { label: "Research Papers", value: 35, color: "var(--violet)" },
-    { label: "GitHub Projects", value: 40, color: "var(--cyan)" },
+    { label: "GitHub Repositories", value: 45, color: "var(--cyan)" },
+    { label: "Trending & Releases", value: 30, color: "var(--violet)" },
     { label: "Tools & Skills", value: 15, color: "var(--indigo-bright)" },
-    { label: "Datasets", value: 10, color: "var(--magenta)" },
+    { label: "Models & Weights", value: 10, color: "var(--magenta)" },
   ],
   centerText = "3.2K",
   centerSubtext = "Sources",

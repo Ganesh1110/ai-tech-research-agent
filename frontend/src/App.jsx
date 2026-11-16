@@ -14,7 +14,6 @@ const Overview = React.lazy(() => import("./pages/Overview").then((m) => ({ defa
 const Discoveries = React.lazy(() => import("./pages/Discoveries").then((m) => ({ default: m.Discoveries })))
 const Trending = React.lazy(() => import("./pages/Trending").then((m) => ({ default: m.Trending })))
 const ModelsDatasets = React.lazy(() => import("./pages/ModelsDatasets").then((m) => ({ default: m.ModelsDatasets })))
-const ResearchPapers = React.lazy(() => import("./pages/ResearchPapers").then((m) => ({ default: m.ResearchPapers })))
 const SkillsMCP = React.lazy(() => import("./pages/SkillsMCP").then((m) => ({ default: m.SkillsMCP })))
 const Brainstorming = React.lazy(() => import("./pages/Brainstorming").then((m) => ({ default: m.Brainstorming })))
 const Feasibility = React.lazy(() => import("./pages/Feasibility").then((m) => ({ default: m.Feasibility })))
@@ -62,7 +61,7 @@ const DevStyleGuide = import.meta.env.DEV
   ? React.lazy(() => import("./pages/DevStyleGuide").then((m) => ({ default: m.DevStyleGuide })))
   : null
 
-const VALID_TABS = new Set(["overview", "discoveries", "trending", "models", "papers", "skills", "brainstorming", "feasibility", "graph", "metrics", "settings", "startup_studio", "product_lab", "growth_center", "idea_vault", "problem_radar"])
+const VALID_TABS = new Set(["overview", "discoveries", "trending", "models", "skills", "brainstorming", "feasibility", "graph", "metrics", "settings", "startup_studio", "product_lab", "growth_center", "idea_vault", "problem_radar"])
 
 export default function App() {
   const toast = useToast()
@@ -398,7 +397,10 @@ export default function App() {
     if (initialLoading && discoveries.length === 0 && kbStatsData === null) {
       return "— discovered · — KB docs · — queued · worker: —"
     }
-    const sourceMap = discoveries.reduce((acc, item) => {
+    const activeDiscoveries = discoveries.filter(
+      (item) => String(item?.source || "").toLowerCase() !== "arxiv"
+    )
+    const sourceMap = activeDiscoveries.reduce((acc, item) => {
       const key = item?.source || "other"
       acc[key] = (acc[key] || 0) + 1
       return acc
@@ -410,8 +412,8 @@ export default function App() {
     const queuedLabel = queuedInfo.label
     const workerState = schedulerStatus?.worker?.state
     const workerLabel = workerState ? `worker: ${workerState}` : "worker: —"
-    const discoveredPart = discoveries.length > 0
-      ? `Latest ${discoveries.length} (${sourceParts.join(" · ")})`
+    const discoveredPart = activeDiscoveries.length > 0
+      ? `Latest ${activeDiscoveries.length} (${sourceParts.join(" · ")})`
       : "0 discovered items"
     const updatedPart = telemetryUpdatedAt
       ? `updated ${telemetryUpdatedAt.toLocaleTimeString([], {
@@ -610,15 +612,6 @@ export default function App() {
           )}
 
           {activeTab === "models" && <ModelsDatasets />}
-
-          {activeTab === "papers" && (
-            <ResearchPapers
-              rawItems={kbDocs}
-              isLoading={initialLoading}
-              backendReachable={backendReachable}
-              onRetry={() => loadInitialData()}
-            />
-          )}
 
           {activeTab === "skills" && <SkillsMCP />}
 

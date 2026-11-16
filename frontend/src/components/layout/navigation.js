@@ -3,7 +3,6 @@ import {
   SearchIcon,
   FlameIcon,
   CubeIcon,
-  PaperIcon,
   PuzzleIcon,
   ChatIcon,
   CheckReportIcon,
@@ -58,9 +57,8 @@ export const NAV_SECTIONS = [
   {
     id: "learn",
     label: "Learn",
-    icon: PaperIcon,
+    icon: CubeIcon,
     items: [
-      { id: "papers", label: "Research papers", desc: "arXiv & academic index", icon: PaperIcon },
       { id: "models", label: "Models & datasets", desc: "Open weights & benchmarks", icon: CubeIcon },
       { id: "metrics", label: "Activity", desc: "Cycles & worker telemetry", icon: MetricsIcon },
     ],

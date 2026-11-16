@@ -501,6 +501,53 @@ class GitHubTools:
         except Exception as error:
             return ToolResult(success=False, error=str(error))
 
+    @staticmethod
+    def search_github_repos(
+        query: str,
+        sort: str = "stars",
+        order: str = "desc",
+        limit: int = 10,
+    ) -> ToolResult:
+        """Search GitHub for repositories (most starred, trending AI agents, MCP servers)."""
+        try:
+            limit = max(1, min(limit, 30))
+            headers = {
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "AI-Tech-Research-Agent",
+                "X-GitHub-Api-Version": "2022-11-28",
+            }
+            if getattr(settings, "GITHUB_TOKEN", None):
+                headers["Authorization"] = f"Bearer {settings.GITHUB_TOKEN}"
+
+            params = {
+                "q": query,
+                "sort": sort,
+                "order": order,
+                "per_page": limit,
+            }
+
+            with httpx.Client(timeout=20.0, headers=headers) as client:
+                res = client.get("https://api.github.com/search/repositories", params=params)
+                res.raise_for_status()
+                data = res.json()
+
+                items = []
+                for repo in data.get("items", []):
+                    items.append({
+                        "full_name": repo.get("full_name"),
+                        "description": repo.get("description") or "",
+                        "url": repo.get("html_url"),
+                        "stars": repo.get("stargazers_count", 0),
+                        "forks": repo.get("forks_count", 0),
+                        "language": repo.get("language") or "",
+                        "topics": repo.get("topics", []),
+                        "updated_at": repo.get("updated_at"),
+                    })
+
+                return ToolResult(success=True, data=items)
+        except Exception as error:
+            return ToolResult(success=False, error=str(error))
+
 
 class ArxivTools:
 
@@ -733,6 +780,7 @@ class ToolRegistry:
             "search_web": SearchTools.search_web,
             "fetch_webpage": WebTools.fetch_webpage,
             "inspect_github_repo": GitHubTools.inspect_github_repo,
+            "search_github_repos": GitHubTools.search_github_repos,
             "search_arxiv": ArxivTools.search_arxiv,
             "find_customer_pain_points": CustomerPainTools.find_customer_pain_points,
             "calculate_formula": MathTools.calculate_formula,
@@ -788,6 +836,10 @@ class ToolRegistry:
             "inspect_github_repo": (
                 "Deeply inspect a GitHub repository to get stars, forks, open issues, primary language, topics, and its README content. "
                 "Arguments: repo (str, e.g. 'owner/repo' or GitHub URL)"
+            ),
+            "search_github_repos": (
+                "Search GitHub for repositories (most starred, trending AI agents, MCP servers). "
+                "Arguments: query (str), sort (str, 'stars'|'updated'|'forks', default 'stars'), limit (int, default 10)"
             ),
             "search_arxiv": (
                 "Search arXiv for live academic research papers, preprint titles, authors, published dates, and research abstracts. "

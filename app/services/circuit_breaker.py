@@ -112,19 +112,28 @@ class CircuitBreakerService:
                         f"Strike {breaker.consecutive_zero_count}/{max_strikes}."
                     )
                     if breaker.consecutive_zero_count >= max_strikes:
-                        # Trip breaker until tomorrow 00:00:00 UTC
-                        tomorrow_midnight = (current_time + timedelta(days=1)).replace(
-                            hour=0, minute=0, second=0, microsecond=0
-                        )
+                        if source_key.startswith("discovery:"):
+                            # For continuous 5-minute autonomous discovery, use a short 10-minute backoff
+                            cooldown_until = current_time + timedelta(minutes=10)
+                            pause_reason = (
+                                f"0 new items across {breaker.consecutive_zero_count} attempts. "
+                                f"Backing off for 10 minutes until {cooldown_until.isoformat()}."
+                            )
+                        else:
+                            # Trip breaker until tomorrow 00:00:00 UTC
+                            cooldown_until = (current_time + timedelta(days=1)).replace(
+                                hour=0, minute=0, second=0, microsecond=0
+                            )
+                            pause_reason = (
+                                f"0 new items across {breaker.consecutive_zero_count} consecutive attempts. "
+                                f"Paused for today until {cooldown_until.isoformat()}."
+                            )
                         breaker.is_paused = True
-                        breaker.paused_until = tomorrow_midnight
-                        breaker.pause_reason = (
-                            f"0 new items across {breaker.consecutive_zero_count} consecutive attempts. "
-                            f"Paused for today until {tomorrow_midnight.isoformat()}."
-                        )
+                        breaker.paused_until = cooldown_until
+                        breaker.pause_reason = pause_reason
                         logger.warning(
-                            f"[CIRCUIT BREAKER TRIPPED] Source '{source_key}' paused for today "
-                            f"until {tomorrow_midnight.isoformat()}."
+                            f"[CIRCUIT BREAKER TRIPPED] Source '{source_key}' paused "
+                            f"until {cooldown_until.isoformat()}."
                         )
 
                 db.commit()

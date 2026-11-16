@@ -385,7 +385,7 @@ export function Brainstorming({
     const id = "sess_" + Date.now()
     const welcome =
       config ||
-      "Hello! I am your AI Tech Research Agent. I continuously explore GitHub, arXiv, and developer ecosystems. Ask me to brainstorm new system architectures, evaluate MCP servers, analyze repository technical feasibility, or synthesize research discoveries."
+      "Hello! I am your AI Tech Research Agent. I continuously explore GitHub, open-source repositories, and developer ecosystems. Ask me to brainstorm new system architectures, evaluate MCP servers, analyze repository technical feasibility, or synthesize discoveries."
     const newSess = {
       id,
       title: "New Conversation",

@@ -109,7 +109,7 @@ function buildHubModel({
   const embeddedChunks = kbStatsData?.embedded_chunks ?? 0
 
   const githubCount = countByDiscoverySource(discoveries, "github")
-  const arxivCount = countByDiscoverySource(discoveries, "arxiv")
+  const openSourceCount = countByDiscoverySource(discoveries, "open_source") + countByDiscoverySource(discoveries, "github_trending")
   const rssCount = countByDiscoverySource(discoveries, "rss")
 
   const hnCount = problemCounts?.hn ?? countByProblemSource(problemsList, "hackernews")
@@ -153,15 +153,15 @@ function buildHubModel({
     githubCount > 0 ? "active" : "idle"
   )
 
-  const arxivBaseCount = !discoveriesLoaded
+  const openSourceBaseCount = !discoveriesLoaded
     ? "not loaded here"
     : discoveries.length > 0
-    ? `${arxivCount} of latest ${discoveries.length}`
+    ? `${openSourceCount} of latest ${discoveries.length}`
     : "0 discovered"
-  const arxivState = resolveCategoryOutcomeState(
-    categoryOutcomes.research_papers,
-    arxivBaseCount,
-    arxivCount > 0 ? "active" : "idle"
+  const openSourceState = resolveCategoryOutcomeState(
+    categoryOutcomes.open_source,
+    openSourceBaseCount,
+    openSourceCount > 0 ? "active" : "idle"
   )
 
   const rssBaseCount = !discoveriesLoaded
@@ -186,12 +186,12 @@ function buildHubModel({
       y: 50,
     },
     {
-      id: "arxiv",
-      label: "arXiv",
-      tab: "papers",
-      countText: arxivState.countText,
-      status: arxivState.status,
-      tooltip: arxivState.tooltip,
+      id: "open_source",
+      label: "Open Source",
+      tab: "trending",
+      countText: openSourceState.countText,
+      status: openSourceState.status,
+      tooltip: openSourceState.tooltip,
       y: 122,
     },
     {
@@ -337,7 +337,9 @@ function buildHubModel({
       ? "active"
       : "idle"
 
-  const categoryOutcomeItems = Object.entries(categoryOutcomes).map(([category, outcome]) => {
+  const categoryOutcomeItems = Object.entries(categoryOutcomes)
+    .filter(([category]) => category !== "research_papers" && category !== "arxiv")
+    .map(([category, outcome]) => {
     const s = String(outcome?.status || "").toLowerCase()
     const timeText = formatUtcShortTime(outcome?.finished_at)
     const label = category.replace(/_/g, " ")

@@ -22,6 +22,10 @@ class Settings:
         os.getenv("GITHUB_RESULTS_PER_TOPIC", "10")
     )
 
+    DISABLE_ARXIV_PRIMARY_DISCOVERY = os.getenv(
+        "DISABLE_ARXIV_PRIMARY_DISCOVERY", "true"
+    ).lower() in ("true", "1", "yes")
+
     TIMEZONE = os.getenv(
         "TIMEZONE",
         "Asia/Kolkata"

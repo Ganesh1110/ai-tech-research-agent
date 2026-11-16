@@ -244,7 +244,16 @@ class JobWorker:
         return self._run_collector("datasets", self._collect_datasets, job)
 
     def _handle_arxiv(self, job: Dict[str, Any]) -> Dict[str, Any]:
-
+        # In GitHub-first discovery mode, raw arXiv academic papers are deprioritized / skipped
+        if getattr(settings, "DISABLE_ARXIV_PRIMARY_DISCOVERY", True):
+            logger.info("arXiv preprints skipped from primary discovery (GitHub-first mode active)")
+            return {
+                "category": "research_papers",
+                "collected": 0,
+                "new": 0,
+                "deduped": 0,
+                "high_potential": 0,
+            }
         return self._run_collector("research_papers", fetch_arxiv_papers, job)
 
     def _handle_developer_tools(self, job: Dict[str, Any]) -> Dict[str, Any]:
@@ -315,7 +324,7 @@ class JobWorker:
 
             source = item.get("source", category)
 
-            if manager.is_duplicate(external_id, source):
+            if manager.is_duplicate(external_id, source, item_data=item):
 
                 deduped += 1
 
@@ -323,11 +332,22 @@ class JobWorker:
 
             scores = manager.score_item(item)
 
+            from app.collectors.github import classify_repository
+            item_cat = item.get("category")
+            meta = item.get("metadata") or {}
+            if not item_cat or item_cat == "github":
+                item_cat = classify_repository(
+                    title=item.get("title", ""),
+                    description=item.get("description", ""),
+                    topics=meta.get("topics", []),
+                    language=str(meta.get("language") or ""),
+                )
+
             stored = manager.store_discovered_item(
 
                 cycle_id=cycle_id or 0,
 
-                category=category,
+                category=item_cat or category,
 
                 item_data={
 
@@ -381,7 +401,7 @@ class JobWorker:
 
         try:
             from app.services.circuit_breaker import CIRCUIT_BREAKER
-            CIRCUIT_BREAKER.record_result(f"discovery:{category}", new_items=new_count)
+            CIRCUIT_BREAKER.record_result(f"discovery:{category}", new_items=new_count, max_strikes=6)
         except Exception:
             pass
 
@@ -401,8 +421,58 @@ class JobWorker:
 
     # ---- live category collectors -------------------------------------
 
+    _MCP_TOPICS = [
+        "topic:mcp-server",
+        "topic:model-context-protocol",
+        "topic:mcp",
+        "topic:mcp-client",
+        "topic:mcp-tool",
+    ]
+    _DEV_TOOLS_TOPICS = [
+        "topic:developer-tools",
+        "topic:devtools",
+        "topic:coding-assistant",
+        "topic:ai-coding",
+        "topic:code-generation",
+        "topic:cli",
+    ]
+    _REACT_NATIVE_TOPICS = [
+        "topic:react-native",
+        "topic:expo",
+        "topic:react-native-components",
+        "topic:mobile-development",
+    ]
+    _OPEN_SOURCE_TOPICS = [
+        "topic:open-source",
+        "topic:ai-framework",
+        "topic:local-llm",
+        "topic:deepseek",
+        "topic:vllm",
+        "topic:ollama",
+    ]
+    _AI_AUTOMATION_TOPICS = [
+        "topic:workflow-automation",
+        "topic:ai-agent",
+        "topic:browser-automation",
+        "topic:agentic-ai",
+        "topic:autonomous-agent",
+    ]
+    _category_query_indices: Dict[str, int] = {}
+
+    def _get_rotating_topic(self, category: str, topics: List[str]) -> str:
+        idx = self._category_query_indices.get(category, 0)
+        topic = topics[idx % len(topics)]
+        self._category_query_indices[category] = idx + 1
+        return topic
+
     def _collect_mcp(self) -> list:
-        return fetch_github_category("mcp_skills", "topic:mcp-server OR topic:model-context-protocol")
+        topic = self._get_rotating_topic("mcp_skills", self._MCP_TOPICS)
+        return fetch_github_category(
+            "mcp_skills",
+            topic,
+            sort="stars",
+            order="desc",
+        )
 
     def _collect_ai_models(self) -> list:
         return fetch_ai_models(limit=max(settings.GITHUB_RESULTS_PER_TOPIC, 1))
@@ -411,16 +481,46 @@ class JobWorker:
         return fetch_datasets(limit=max(settings.GITHUB_RESULTS_PER_TOPIC, 1))
 
     def _collect_developer_tools(self) -> list:
-        return fetch_github_category("developer_tools", "topic:developer-tools OR topic:devtools")
+        topic = self._get_rotating_topic("developer_tools", self._DEV_TOOLS_TOPICS)
+        return fetch_github_category(
+            "developer_tools",
+            topic,
+            sort="stars",
+            order="desc",
+        )
 
     def _collect_react_native(self) -> list:
-        return fetch_github_category("react_native", "topic:react-native")
+        topic = self._get_rotating_topic("react_native", self._REACT_NATIVE_TOPICS)
+        return fetch_github_category("react_native", topic, sort="stars", order="desc")
 
     def _collect_open_source(self) -> list:
-        return fetch_github_category("open_source", "is:public stars:>=25")
+        topic = self._get_rotating_topic("open_source", self._OPEN_SOURCE_TOPICS)
+        try:
+            from app.collectors.github import fetch_github_trending
+            trending = fetch_github_trending(limit=10)
+        except Exception:
+            trending = []
+        regular = fetch_github_category(
+            "open_source",
+            topic,
+            sort="stars",
+            order="desc",
+        )
+        return trending + regular
 
     def _collect_ai_automation(self) -> list:
-        return fetch_ai_automation_feeds()
+        topic = self._get_rotating_topic("ai_automation", self._AI_AUTOMATION_TOPICS)
+        rss = fetch_ai_automation_feeds()
+        try:
+            github_automation = fetch_github_category(
+                "ai_automation",
+                topic,
+                sort="stars",
+                order="desc",
+            )
+        except Exception:
+            github_automation = []
+        return rss + github_automation
 
 
 class WorkerManager:
