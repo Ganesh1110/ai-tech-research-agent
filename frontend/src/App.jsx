@@ -146,7 +146,7 @@ export default function App() {
       if (signal?.aborted) return
       setSchedulerStatus(s || null)
 
-      const d = await autonomousDiscoveries(50, 0.0, options).catch(() => ({ items: [], total_count: 0 }))
+      const d = await autonomousDiscoveries(100, 0.0, options).catch(() => ({ items: [], total_count: 0 }))
       if (signal?.aborted) return
       if (d && d.items) setDiscoveries(d.items)
       if (d && d.total_count != null) setTotalDiscoveriesCount(d.total_count)
@@ -259,7 +259,7 @@ export default function App() {
                   if (!refreshController.signal.aborted && res?.cycles) setCycles(res.cycles)
                 })
                 .catch(() => {}),
-              autonomousDiscoveries(50, 0.0, options)
+              autonomousDiscoveries(100, 0.0, options)
                 .then((res) => {
                   if (!refreshController.signal.aborted && res?.items) {
                     setDiscoveries(res.items)
@@ -328,7 +328,7 @@ export default function App() {
 
   async function handleDiscoveryFeedback(itemId, vote) {
     const result = await submitDiscoveryFeedback(itemId, vote)
-    const refreshed = await autonomousDiscoveries(50)
+    const refreshed = await autonomousDiscoveries(100)
     if (refreshed?.items) setDiscoveries(refreshed.items)
     return result
   }
@@ -339,7 +339,7 @@ export default function App() {
     setTotalDiscoveriesCount((prev) => Math.max(0, prev - 1))
   }, [])
 
-  const handleFetchDiscoveries = useCallback(async (limit = 50) => {
+  const handleFetchDiscoveries = useCallback(async (limit = 100) => {
     try {
       const res = await autonomousDiscoveries(limit, 0.0)
       if (res?.items) {

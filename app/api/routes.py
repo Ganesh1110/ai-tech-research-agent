@@ -2872,16 +2872,30 @@ def autonomous_process() -> ProcessJobResponse:
 
 @router.get("/autonomous/discoveries", response_model=DiscoveriesResponse)
 def autonomous_discoveries(
-    limit: int = 50,
+    limit: int = 100,
     min_score: float = 0.0,
+    source: Optional[str] = None,
+    category: Optional[str] = None,
+    sort_by: Optional[str] = None,
 ) -> DiscoveriesResponse:
     dm = DiscoveryManager()
-    items = dm.get_top_items(limit=limit, min_score=min_score)
+    items = dm.get_top_items(
+        limit=limit,
+        min_score=min_score,
+        source=source,
+        category=category,
+        sort_by=sort_by,
+    )
     with SessionLocal() as db:
         from sqlalchemy import func
-        total_in_db = db.query(func.count(DiscoveredItem.id)).filter(
+        q = db.query(func.count(DiscoveredItem.id)).filter(
             DiscoveredItem.source != "arxiv"
-        ).scalar() or len(items)
+        )
+        if source and source != "all":
+            q = q.filter(DiscoveredItem.source == source)
+        if category and category != "all":
+            q = q.filter(DiscoveredItem.category == category)
+        total_in_db = q.scalar() or len(items)
 
     return DiscoveriesResponse(
         items=[DiscoveryItemResponse(**i) for i in items],

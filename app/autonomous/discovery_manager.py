@@ -387,14 +387,14 @@ class DiscoveryManager:
     # ---- top items -----------------------------------------------------
 
     def get_top_items(
-
         self,
-
         limit: int = 20,
-
         min_score: float = 0.0,
-
+        source: Optional[str] = None,
+        category: Optional[str] = None,
+        sort_by: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
+        from sqlalchemy import func
 
         with SessionLocal() as db:
             conditions = [
@@ -404,11 +404,64 @@ class DiscoveryManager:
             if getattr(settings, "DISABLE_ARXIV_PRIMARY_DISCOVERY", True):
                 conditions.append(DiscoveredItem.source != "arxiv")
 
-            stmt = select(DiscoveredItem).where(*conditions).order_by(DiscoveredItem.overall_score.desc())
-            if limit and limit > 0:
-                stmt = stmt.limit(limit)
+            if source and source != "all":
+                conditions.append(DiscoveredItem.source == source)
+            if category and category != "all":
+                conditions.append(DiscoveredItem.category == category)
 
-            rows = db.execute(stmt).scalars().all()
+            if sort_by == "newest":
+                order_clause = DiscoveredItem.first_seen_at.desc()
+            elif sort_by == "score_asc":
+                order_clause = DiscoveredItem.overall_score.asc()
+            else:
+                order_clause = DiscoveredItem.overall_score.desc()
+
+            # If no specific source is filtered, ensure diverse multi-source inclusion
+            # so high-volume GitHub repositories do not crowd out active RSS feeds (MarkTechPost, The Decoder)
+            if not source or source == "all":
+                rss_count = db.query(func.count(DiscoveredItem.id)).filter(
+                    *conditions, DiscoveredItem.source == "rss"
+                ).scalar() or 0
+
+                if rss_count > 0 and (limit and limit > 0):
+                    rss_quota = min(max(limit // 4, 12), rss_count)
+                    main_quota = max(limit - rss_quota, 1)
+
+                    main_rows = db.execute(
+                        select(DiscoveredItem)
+                        .where(*conditions, DiscoveredItem.source != "rss")
+                        .order_by(order_clause)
+                        .limit(main_quota)
+                    ).scalars().all()
+
+                    rss_rows = db.execute(
+                        select(DiscoveredItem)
+                        .where(*conditions, DiscoveredItem.source == "rss")
+                        .order_by(order_clause)
+                        .limit(rss_quota)
+                    ).scalars().all()
+
+                    combined = list(main_rows) + list(rss_rows)
+                    if sort_by == "newest":
+                        combined.sort(
+                            key=lambda r: r.first_seen_at or datetime.min.replace(tzinfo=timezone.utc),
+                            reverse=True,
+                        )
+                    elif sort_by == "score_asc":
+                        combined.sort(key=lambda r: r.overall_score or 0.0)
+                    else:
+                        combined.sort(key=lambda r: r.overall_score or 0.0, reverse=True)
+                    rows = combined[:limit]
+                else:
+                    stmt = select(DiscoveredItem).where(*conditions).order_by(order_clause)
+                    if limit and limit > 0:
+                        stmt = stmt.limit(limit)
+                    rows = db.execute(stmt).scalars().all()
+            else:
+                stmt = select(DiscoveredItem).where(*conditions).order_by(order_clause)
+                if limit and limit > 0:
+                    stmt = stmt.limit(limit)
+                rows = db.execute(stmt).scalars().all()
 
             return [
 

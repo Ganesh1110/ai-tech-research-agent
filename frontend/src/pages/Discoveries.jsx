@@ -73,7 +73,7 @@ export function Discoveries({
   const [selectedItem, setSelectedItem] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
-  const [radarLimit, setRadarLimit] = useState(50);
+  const [radarLimit, setRadarLimit] = useState(100);
   const [isDeletingId, setIsDeletingId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
   const [feedbackBusyId, setFeedbackBusyId] = useState(null);

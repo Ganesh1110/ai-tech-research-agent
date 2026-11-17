@@ -181,8 +181,12 @@ export async function autonomousProcess() {
   })
 }
 
-export async function autonomousDiscoveries(limit = 50, minScore = 0.0, options = {}) {
-  return apiFetch(`/autonomous/discoveries?limit=${limit}&min_score=${minScore}`, options)
+export async function autonomousDiscoveries(limit = 100, minScore = 0.0, options = {}, { source, category, sortBy } = {}) {
+  let url = `/autonomous/discoveries?limit=${limit}&min_score=${minScore}`
+  if (source && source !== "all") url += `&source=${encodeURIComponent(source)}`
+  if (category && category !== "all") url += `&category=${encodeURIComponent(category)}`
+  if (sortBy) url += `&sort_by=${encodeURIComponent(sortBy)}`
+  return apiFetch(url, options)
 }
 
 export async function deleteDiscovery(itemId) {
