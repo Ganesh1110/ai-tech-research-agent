@@ -58,9 +58,20 @@ class ScaffoldGenerator:
         api_rows = ""
         if api_spec:
             for ep in api_spec:
-                m = ep.get("method", "GET").upper()
-                p = ep.get("path", "/")
-                d = ep.get("desc", ep.get("description", "Endpoint handler"))
+                if isinstance(ep, dict):
+                    m = ep.get("method", "GET").upper()
+                    p = ep.get("path", "/")
+                    d = ep.get("desc", ep.get("description", "Endpoint handler"))
+                else:
+                    parts = str(ep).strip().split(maxsplit=1)
+                    if len(parts) >= 2 and parts[0].upper() in ("GET", "POST", "PUT", "DELETE", "PATCH"):
+                        m = parts[0].upper()
+                        p = parts[1]
+                        d = "Endpoint handler"
+                    else:
+                        m = "GET"
+                        p = str(ep)
+                        d = "Endpoint handler"
                 api_rows += f"| `{m}` | `{p}` | {d} |\n"
         else:
             api_rows = (
@@ -291,9 +302,20 @@ class CreateItemRequest(BaseModel):
         custom_routes_code = ""
         if api_spec:
             for i, ep in enumerate(api_spec):
-                method = ep.get("method", "GET").lower()
-                path = ep.get("path", f"/api/custom_{i}")
-                desc = ep.get("desc", ep.get("description", "Custom route handler"))
+                if isinstance(ep, dict):
+                    method = ep.get("method", "GET").lower()
+                    path = ep.get("path", f"/api/custom_{i}")
+                    desc = ep.get("desc", ep.get("description", "Custom route handler"))
+                else:
+                    parts = str(ep).strip().split(maxsplit=1)
+                    if len(parts) >= 2 and parts[0].upper() in ("GET", "POST", "PUT", "DELETE", "PATCH"):
+                        method = parts[0].lower()
+                        path = parts[1]
+                        desc = f"Handler for {path}"
+                    else:
+                        method = "get"
+                        path = str(ep) if str(ep).startswith("/") else f"/api/custom_{i}"
+                        desc = "Custom route handler"
                 func_name = re.sub(r"[^a-zA-Z0-9_]+", "_", path.strip("/")).strip("_") or f"route_{i}"
                 if method == "post":
                     custom_routes_code += f"""

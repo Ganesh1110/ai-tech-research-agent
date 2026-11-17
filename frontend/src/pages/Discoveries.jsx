@@ -17,6 +17,7 @@ import {
   BlueprintIcon,
   BoltIcon,
   TrashIcon,
+  ClockIcon,
 } from "../components/common/Icons";
 import {
   runDeepRepoAnalysis,
@@ -29,7 +30,13 @@ import {
 } from "../services/api";
 import { FeedbackButtons } from "../components/common/FeedbackButtons";
 import { getSectionKicker } from "../components/layout/navigation";
-import { parseUtcDate, formatUtcDate } from "../utils/date";
+import {
+  parseUtcDate,
+  formatUtcDate,
+  formatRelativeTime,
+  isDiscoveryNew,
+  isDiscoveryToday,
+} from "../utils/date";
 import {
   SectionHeader,
   KpiTile,
@@ -67,6 +74,7 @@ export function Discoveries({
   const [filterSource, setFilterSource] = useState("all");
   const [techFilter, setTechFilter] = useState("all"); // "all" | "react_native" | "qa_testing" | "php" | "typescript" | "javascript" | "python" | "ui_ux" | "mcp" | "web_apps" | "ai_agents"
   const [scoreTier, setScoreTier] = useState("all"); // "all" | "breakthrough" | "high" | "emerging"
+  const [filterNewOnly, setFilterNewOnly] = useState(false); // Quick-filter for newly discovered
   const [sortBy, setSortBy] = useState("score_desc"); // "score_desc" | "score_asc" | "newest" | "title"
   const [search, setSearch] = useState(initialSearch);
   const [viewMode, setViewMode] = useState("grid"); // "grid" | "list"
@@ -102,7 +110,7 @@ export function Discoveries({
   // Reset pagination when any filter changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterCategory, filterSource, techFilter, scoreTier, sortBy, search]);
+  }, [filterCategory, filterSource, techFilter, scoreTier, filterNewOnly, sortBy, search]);
 
   useEffect(() => setSearch(initialSearch), [initialSearch]);
 
@@ -212,6 +220,11 @@ export function Discoveries({
     return { total, breakthroughs, highImpact, avgScore };
   }, [allItems]);
 
+  // Count of items discovered recently (past 48 hours)
+  const newDiscoveriesCount = useMemo(() => {
+    return allItems.filter((i) => isDiscoveryNew(i.first_seen_at)).length;
+  }, [allItems]);
+
   // Filtering & Sorting
   const filteredAndSorted = useMemo(() => {
     const result = allItems.filter((item) => {
@@ -254,6 +267,8 @@ export function Discoveries({
         item.source?.toLowerCase().includes(sLower) ||
         (Array.isArray(item.topics) && item.topics.some((t) => String(t).toLowerCase().includes(sLower))) ||
         (item.language && String(item.language).toLowerCase().includes(sLower));
+
+      const matchNew = !filterNewOnly || isDiscoveryNew(item.first_seen_at);
 
       let matchTech = true;
       if (techFilter !== "all") {
@@ -329,7 +344,7 @@ export function Discoveries({
         }
       }
 
-      return matchCat && matchSource && matchScore && matchSearch && matchTech;
+      return matchCat && matchSource && matchScore && matchSearch && matchTech && matchNew;
     });
 
     result.sort((a, b) => {
@@ -348,7 +363,7 @@ export function Discoveries({
     });
 
     return result;
-  }, [allItems, filterCategory, filterSource, techFilter, scoreTier, sortBy, search]);
+  }, [allItems, filterCategory, filterSource, techFilter, scoreTier, filterNewOnly, sortBy, search]);
 
   // Pagination slice
   const paginatedItems = useMemo(() => {
@@ -366,6 +381,7 @@ export function Discoveries({
     filterSource !== "all" ||
     techFilter !== "all" ||
     scoreTier !== "all" ||
+    filterNewOnly ||
     search.trim() !== "" ||
     sortBy !== "score_desc";
 
@@ -374,6 +390,7 @@ export function Discoveries({
     setFilterSource("all");
     setTechFilter("all");
     setScoreTier("all");
+    setFilterNewOnly(false);
     setSortBy("score_desc");
     setSearch("");
     setCurrentPage(1);
@@ -637,6 +654,10 @@ export function Discoveries({
     const s = (source || "").toLowerCase();
     if (s.includes("github"))
       return <GithubIcon size={14} color="var(--violet-soft)" />;
+    if (s.includes("rss") || s.includes("news") || s.includes("decoder") || s.includes("marktechpost"))
+      return <FlameIcon size={14} color="var(--amber, #f59e0b)" />;
+    if (s.includes("huggingface") || s.includes("model"))
+      return <span style={{ fontSize: 13, lineHeight: 1 }} aria-hidden="true">🤗</span>;
     if (s.includes("google") || s.includes("bing") || s.includes("web")) {
       return <GlobeIcon size={14} color="var(--cyan)" />;
     }
@@ -1142,6 +1163,19 @@ export function Discoveries({
                       </button>
                     </span>
                   )}
+                  {filterNewOnly && (
+                    <span className="disc-active-chip" style={{ background: "rgba(245, 158, 11, 0.15)", borderColor: "rgba(245, 158, 11, 0.4)", color: "#fbbf24" }}>
+                      <span>🔥 Newly Discovered</span>
+                      <button
+                        type="button"
+                        onClick={() => setFilterNewOnly(false)}
+                        aria-label="Remove newly discovered filter"
+                        style={{ color: "#fbbf24" }}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  )}
                   {search.trim() && (
                     <span className="disc-active-chip">
                       <span>Search: "{search}"</span>
@@ -1172,6 +1206,20 @@ export function Discoveries({
               aria-label="Category filter pills"
             >
               <span className="disc-category-row__label">Categories:</span>
+              {newDiscoveriesCount > 0 && (
+                <button
+                  type="button"
+                  className={`disc-filter-pill-new ${filterNewOnly ? "is-active" : ""}`}
+                  onClick={() => {
+                    setFilterNewOnly(!filterNewOnly);
+                    setCurrentPage(1);
+                  }}
+                  title="Filter to freshly discovered items (past 48 hours)"
+                >
+                  <span className="disc-badge-pulse" />
+                  <span>🔥 Newly Discovered ({newDiscoveriesCount})</span>
+                </button>
+              )}
               {categories.map((cat) => {
                 const isSelected = filterCategory === cat;
                 const count =
@@ -1261,12 +1309,23 @@ export function Discoveries({
                 const score = item.overall_score;
                 const isBreakthrough = score >= 90;
                 const isHigh = score >= 80;
+                const isNew = isDiscoveryNew(item.first_seen_at);
+                const isToday = isDiscoveryToday(item.first_seen_at);
+                const timeAgo = formatRelativeTime(item.first_seen_at);
+
+                let ownerPart = null;
+                let namePart = item.title;
+                if (item.isRepo && item.title && item.title.includes("/")) {
+                  const parts = item.title.split("/");
+                  ownerPart = parts[0] + "/";
+                  namePart = parts.slice(1).join("/");
+                }
 
                 return (
                   <Card
                     key={item.id}
                     variant="glass"
-                    className={`disc-card ${isBreakthrough ? "is-breakthrough" : ""}`.trim()}
+                    className={`disc-card ${isBreakthrough ? "is-breakthrough" : ""} ${isToday ? "disc-card--today disc-card--new" : isNew ? "disc-card--new" : ""}`.trim()}
                     onClick={() => setSelectedItem(item)}
                   >
                     <div className="disc-card__top">
@@ -1285,10 +1344,30 @@ export function Discoveries({
                               {formatCategoryLabel(item.category)}
                             </Pill>
                           </button>
-                          <Pill tone="neutral">
+                          <Pill tone={item.source === "rss" ? "amber" : "neutral"}>
                             {getSourceIcon(item.source)}
                             <span>{item.source}</span>
                           </Pill>
+
+                          {/* Newly Discovered Indicators */}
+                          {isToday ? (
+                            <span className="disc-badge-new disc-badge-new--today" title="Discovered today (last 24 hours)">
+                              <span className="disc-badge-pulse" />
+                              <span>NEW TODAY</span>
+                            </span>
+                          ) : isNew ? (
+                            <span className="disc-badge-new" title="Discovered recently (last 48 hours)">
+                              <span className="disc-badge-pulse" />
+                              <span>NEW</span>
+                            </span>
+                          ) : null}
+
+                          {timeAgo && (
+                            <span className="disc-time-ago" title={`Discovered: ${item.first_seen_at || ""}`}>
+                              <ClockIcon size={11} />
+                              <span>{timeAgo}</span>
+                            </span>
+                          )}
                         </div>
 
                         <Pill
@@ -1312,7 +1391,14 @@ export function Discoveries({
                           setSelectedItem(item);
                         }}
                       >
-                        {item.title}
+                        {ownerPart ? (
+                          <>
+                            <span className="disc-card__title-owner">{ownerPart}</span>
+                            <span className="disc-card__title-name">{namePart}</span>
+                          </>
+                        ) : (
+                          namePart
+                        )}
                       </button>
 
                       {/* Tech / Framework Tags on the Card */}
@@ -1375,7 +1461,7 @@ export function Discoveries({
                     </div>
 
                     <div className="disc-card__footer">
-                      <div className="disc-card__actions">
+                      <div className="disc-card__footer-left">
                         {item.feedbackEnabled && (
                           <FeedbackButtons
                             value={item.feedback_vote}
@@ -1384,6 +1470,22 @@ export function Discoveries({
                             onVote={(vote) => handleFeedback(item, vote)}
                           />
                         )}
+                        {item.url && (
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="disc-ext-link-btn"
+                            title="Open external project link"
+                          >
+                            <span>Visit</span>
+                            <ExternalLinkIcon size={11} />
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="disc-card__footer-right">
                         {item.isRepo && (
                           <Button
                             variant="secondary"
@@ -1419,63 +1521,44 @@ export function Discoveries({
                             <span>Connect MCP</span>
                           </Button>
                         )}
-                        {onNavigateToBrainstorm && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={(e) => handleTriggerBrainstorm(item, e)}
-                            title="Open in Brainstorming Chat"
-                          >
-                            <BrainIcon size={12} color="var(--violet-soft)" />
-                            <span>Brainstorm</span>
-                          </Button>
-                        )}
 
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={(e) => handleCopyCitation(item, e)}
-                          title="Copy Discovery Citation"
-                        >
-                          {copiedId === item.id ? (
-                            <CheckCircleIcon
-                              size={12}
-                              color="var(--success-text)"
-                            />
-                          ) : (
-                            <CopyIcon size={12} />
+                        {/* Symmetrical, compact icon buttons for secondary actions */}
+                        <div className="disc-card__icon-actions">
+                          {onNavigateToBrainstorm && (
+                            <button
+                              type="button"
+                              className="disc-icon-action-btn"
+                              onClick={(e) => handleTriggerBrainstorm(item, e)}
+                              title="Open in Brainstorming Chat"
+                            >
+                              <BrainIcon size={13} color="var(--violet-soft)" />
+                            </button>
                           )}
-                          <span>
-                            {copiedId === item.id ? "Copied" : "Copy"}
-                          </span>
-                        </Button>
-
-                        {onDeleteDiscovery && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={(e) => handleDeleteItem(item, e)}
-                            title="Delete this discovery"
-                            disabled={isDeletingId === item.id}
+                          <button
+                            type="button"
+                            className="disc-icon-action-btn"
+                            onClick={(e) => handleCopyCitation(item, e)}
+                            title={copiedId === item.id ? "Copied citation!" : "Copy discovery citation"}
                           >
-                            <TrashIcon size={12} color="var(--danger-text, #ef4444)" />
-                            <span>Delete</span>
-                          </Button>
-                        )}
+                            {copiedId === item.id ? (
+                              <CheckCircleIcon size={13} color="var(--success-text)" />
+                            ) : (
+                              <CopyIcon size={13} />
+                            )}
+                          </button>
+                          {onDeleteDiscovery && (
+                            <button
+                              type="button"
+                              className="disc-icon-action-btn disc-icon-action-btn--danger"
+                              onClick={(e) => handleDeleteItem(item, e)}
+                              title="Delete this discovery"
+                              disabled={isDeletingId === item.id}
+                            >
+                              <TrashIcon size={13} color="var(--danger-text, #ef4444)" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-
-                      {item.url && (
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="disc-ext-link"
-                        >
-                          <span>Visit</span>
-                          <ExternalLinkIcon size={11} />
-                        </a>
-                      )}
                     </div>
                   </Card>
                 );
@@ -1517,6 +1600,11 @@ export function Discoveries({
                               }}
                             >
                               <span>{item.title}</span>
+                              {isDiscoveryToday(item.first_seen_at) ? (
+                                <span className="disc-badge-new disc-badge-new--today" style={{ fontSize: 9, padding: "1px 5px" }}>NEW TODAY</span>
+                              ) : isDiscoveryNew(item.first_seen_at) ? (
+                                <span className="disc-badge-new" style={{ fontSize: 9, padding: "1px 5px" }}>NEW</span>
+                              ) : null}
                               {item.isRepo && (
                                 <Pill tone="neutral">
                                   <GithubIcon size={10} />

@@ -24,3 +24,29 @@ export function formatUtcDateTime(raw, fallback = "") {
   const dt = parseUtcDate(raw)
   return dt ? `${dt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST` : fallback
 }
+
+export function formatRelativeTime(raw, fallback = "") {
+  const dt = parseUtcDate(raw)
+  if (!dt) return fallback
+  const diffSec = Math.floor((Date.now() - dt.getTime()) / 1000)
+  if (diffSec < 60) return "Just now"
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  const diffDays = Math.floor(diffHr / 24)
+  if (diffDays === 1) return "Yesterday"
+  if (diffDays < 7) return `${diffDays}d ago`
+  return dt.toLocaleDateString("en-IN", { month: "short", day: "numeric" })
+}
+
+export function isDiscoveryNew(raw, thresholdHours = 48) {
+  const dt = parseUtcDate(raw)
+  if (!dt) return false
+  const diffHrs = (Date.now() - dt.getTime()) / (1000 * 60 * 60)
+  return diffHrs >= 0 && diffHrs <= thresholdHours
+}
+
+export function isDiscoveryToday(raw) {
+  return isDiscoveryNew(raw, 24)
+}
