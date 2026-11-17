@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select
 
+from app.config import settings
 from app.database.db import SessionLocal
 from app.database.models import (
     DiscoveredItem,

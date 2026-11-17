@@ -5207,6 +5207,126 @@ textarea:focus-visible,
   gap: 6px;
 }
 
+.disc-badge-clickable {
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.disc-badge-clickable:hover {
+  opacity: 0.85;
+  transform: translateY(-1px);
+}
+
+.disc-card__tech-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 3px;
+  margin-bottom: 2px;
+}
+
+.disc-tech-pill-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  transition: transform 0.12s ease;
+}
+.disc-tech-pill-btn:hover {
+  transform: translateY(-1px);
+}
+
+.disc-table__tech-tags {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 6px;
+}
+
+.disc-active-filters-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.disc-active-filters-bar__label {
+  color: var(--text-faint);
+  font-weight: 600;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.disc-active-filters-bar__chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.disc-active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(14, 165, 233, 0.3);
+  color: var(--cyan);
+  border-radius: var(--radius-full);
+  padding: 2px 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.disc-active-chip button {
+  background: transparent;
+  border: none;
+  color: var(--cyan);
+  cursor: pointer;
+  padding: 0;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.disc-active-chip button:hover {
+  color: var(--text);
+}
+
+.disc-active-filters-clear-all {
+  background: transparent;
+  border: none;
+  color: var(--danger-text, #ef4444);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 6px;
+  text-decoration: underline;
+}
+
+.disc-active-filters-clear-all:hover {
+  color: #f87171;
+}
+
+.disc-clear-filters-btn {
+  color: var(--danger-text, #ef4444) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
 .disc-ext-link {
   display: inline-flex;
   align-items: center;

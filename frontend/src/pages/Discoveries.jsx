@@ -41,42 +41,11 @@ import {
   ErrorState,
   useToast,
 } from "../components/common/ui";
-
-const CATEGORY_LABELS = {
-  github: "GitHub",
-  ai_models: "AI models",
-  mcp_skills: "MCP & skills",
-  developer_tools: "Developer tools",
-  ai_llm: "AI / LLM",
-  agentic_ai: "Agentic AI",
-  ai_llm_apps: "AI & LLM Applications",
-  agentic_ai_systems: "Agentic AI & Multi-Agent",
-  deep_agents: "Deep Agents",
-  mcp_ecosystem: "MCP Ecosystem",
-  ai_automation: "AI Automation",
-  local_llm_inference: "Local LLM Inference",
-  rag_knowledge_graphs: "RAG & Knowledge Graphs",
-  ai_coding_devtools: "AI Coding & DevTools",
-  ai_memory_orchestration: "AI Memory & Planning",
-  voice_ai: "Voice AI",
-  computer_use_browser: "Computer Use & Browser",
-  mobile_react_native: "Mobile & React Native",
-  innovative_apps: "Innovative Apps",
-  emerging_experimental: "Emerging & Experimental",
-  web_application_tools: "Web Application Tools",
-  ui_ux_tools: "UI / UX Tools",
-  frameworks_runtimes: "Frameworks (JS, TS, PHP)",
-  qa_testing_tools: "QA & Testing Tools",
-};
-
-export function formatCategoryLabel(raw) {
-  if (!raw) return "General";
-  const key = String(raw).trim().toLowerCase();
-  if (CATEGORY_LABELS[key]) return CATEGORY_LABELS[key];
-  return String(raw)
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
-}
+import {
+  CATEGORY_LABELS,
+  formatCategoryLabel,
+  getTechnologyTags,
+} from "../utils/categories";
 
 export function Discoveries({
   discoveries = [],
@@ -96,6 +65,7 @@ export function Discoveries({
   const toast = useToast();
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterSource, setFilterSource] = useState("all");
+  const [techFilter, setTechFilter] = useState("all"); // "all" | "react_native" | "qa_testing" | "php" | "typescript" | "javascript" | "python" | "ui_ux" | "mcp" | "web_apps" | "ai_agents"
   const [scoreTier, setScoreTier] = useState("all"); // "all" | "breakthrough" | "high" | "emerging"
   const [sortBy, setSortBy] = useState("score_desc"); // "score_desc" | "score_asc" | "newest" | "title"
   const [search, setSearch] = useState(initialSearch);
@@ -132,7 +102,7 @@ export function Discoveries({
   // Reset pagination when any filter changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterCategory, filterSource, scoreTier, sortBy, search]);
+  }, [filterCategory, filterSource, techFilter, scoreTier, sortBy, search]);
 
   useEffect(() => setSearch(initialSearch), [initialSearch]);
 
@@ -202,7 +172,8 @@ export function Discoveries({
   const categoryStats = useMemo(() => {
     const counts = {};
     allItems.forEach((i) => {
-      const cat = i.category || "General";
+      let cat = i.category || "General";
+      if (cat === "mobile_react_native") cat = "react_native";
       counts[cat] = (counts[cat] || 0) + 1;
     });
     return counts;
@@ -244,9 +215,23 @@ export function Discoveries({
   // Filtering & Sorting
   const filteredAndSorted = useMemo(() => {
     const result = allItems.filter((item) => {
-      const matchCat =
-        filterCategory === "all" ||
-        item.category?.toLowerCase() === filterCategory.toLowerCase();
+      const matchCat = (() => {
+        if (filterCategory === "all") return true;
+        const itemCat = String(item.category || "").toLowerCase();
+        const target = filterCategory.toLowerCase();
+        if (itemCat === target) return true;
+        if (
+          (target === "react_native" || target === "mobile_react_native") &&
+          (itemCat === "react_native" || itemCat === "mobile_react_native")
+        )
+          return true;
+        if (
+          (target === "mcp_skills" || target === "mcp_ecosystem") &&
+          (itemCat === "mcp_skills" || itemCat === "mcp_ecosystem")
+        )
+          return true;
+        return false;
+      })();
 
       const matchSource =
         filterSource === "all" ||
@@ -266,9 +251,85 @@ export function Discoveries({
         item.title?.toLowerCase().includes(sLower) ||
         item.description?.toLowerCase().includes(sLower) ||
         item.category?.toLowerCase().includes(sLower) ||
-        item.source?.toLowerCase().includes(sLower);
+        item.source?.toLowerCase().includes(sLower) ||
+        (Array.isArray(item.topics) && item.topics.some((t) => String(t).toLowerCase().includes(sLower))) ||
+        (item.language && String(item.language).toLowerCase().includes(sLower));
 
-      return matchCat && matchSource && matchScore && matchSearch;
+      let matchTech = true;
+      if (techFilter !== "all") {
+        const text = `${item.title || ""} ${item.description || ""} ${(item.topics || []).join(" ")} ${item.language || ""} ${item.category || ""}`.toLowerCase();
+        if (techFilter === "react_native") {
+          matchTech =
+            text.includes("react-native") ||
+            text.includes("react native") ||
+            text.includes("expo") ||
+            text.includes("mobile_react_native");
+        } else if (techFilter === "qa_testing") {
+          matchTech =
+            text.includes("qa") ||
+            text.includes("playwright") ||
+            text.includes("cypress") ||
+            text.includes("selenium") ||
+            text.includes("vitest") ||
+            text.includes("jest") ||
+            text.includes("pytest") ||
+            text.includes("testing") ||
+            text.includes("bruno") ||
+            text.includes("e2e");
+        } else if (techFilter === "php") {
+          matchTech =
+            text.includes("php") ||
+            text.includes("laravel") ||
+            text.includes("symfony") ||
+            String(item.language).toLowerCase() === "php";
+        } else if (techFilter === "typescript") {
+          matchTech =
+            text.includes("typescript") ||
+            text.includes(".ts") ||
+            text.includes("tsx") ||
+            String(item.language).toLowerCase() === "typescript";
+        } else if (techFilter === "javascript") {
+          matchTech =
+            text.includes("javascript") ||
+            text.includes(".js") ||
+            text.includes("jsx") ||
+            String(item.language).toLowerCase() === "javascript";
+        } else if (techFilter === "python") {
+          matchTech =
+            text.includes("python") ||
+            String(item.language).toLowerCase() === "python" ||
+            text.includes("fastapi") ||
+            text.includes("django");
+        } else if (techFilter === "ui_ux") {
+          matchTech =
+            text.includes("ui") ||
+            text.includes("tailwind") ||
+            text.includes("shadcn") ||
+            text.includes("design system") ||
+            text.includes("css") ||
+            text.includes("ui_ux");
+        } else if (techFilter === "mcp") {
+          matchTech =
+            text.includes("mcp") ||
+            text.includes("model-context-protocol") ||
+            text.includes("mcp_server");
+        } else if (techFilter === "web_apps") {
+          matchTech =
+            text.includes("web app") ||
+            text.includes("web-app") ||
+            text.includes("saas") ||
+            text.includes("dashboard") ||
+            text.includes("fullstack");
+        } else if (techFilter === "ai_agents") {
+          matchTech =
+            text.includes("agent") ||
+            text.includes("crewai") ||
+            text.includes("autogen") ||
+            text.includes("langgraph");
+        }
+      }
+
+      return matchCat && matchSource && matchScore && matchSearch && matchTech;
     });
 
     result.sort((a, b) => {
@@ -287,7 +348,7 @@ export function Discoveries({
     });
 
     return result;
-  }, [allItems, filterCategory, filterSource, scoreTier, sortBy, search]);
+  }, [allItems, filterCategory, filterSource, techFilter, scoreTier, sortBy, search]);
 
   // Pagination slice
   const paginatedItems = useMemo(() => {
@@ -303,6 +364,7 @@ export function Discoveries({
   const hasActiveFilters =
     filterCategory !== "all" ||
     filterSource !== "all" ||
+    techFilter !== "all" ||
     scoreTier !== "all" ||
     search.trim() !== "" ||
     sortBy !== "score_desc";
@@ -310,6 +372,7 @@ export function Discoveries({
   const handleResetFilters = () => {
     setFilterCategory("all");
     setFilterSource("all");
+    setTechFilter("all");
     setScoreTier("all");
     setSortBy("score_desc");
     setSearch("");
@@ -888,6 +951,50 @@ export function Discoveries({
 
               <div className="disc-select-group">
                 <label className="disc-select-field">
+                  <span className="disc-select-field__label">Category</span>
+                  <select
+                    aria-label="Filter by category"
+                    className="ui-select ui-select--compact disc-select"
+                    value={filterCategory}
+                    onChange={(e) => {
+                      setFilterCategory(e.target.value);
+                      onSelectCategory?.(e.target.value);
+                    }}
+                  >
+                    <option value="all">All Categories ({allItems.length})</option>
+                    {categories
+                      .filter((c) => c !== "all")
+                      .map((c) => (
+                        <option key={c} value={c}>
+                          {formatCategoryLabel(c)} ({categoryStats[c] || 0})
+                        </option>
+                      ))}
+                  </select>
+                </label>
+
+                <label className="disc-select-field">
+                  <span className="disc-select-field__label">Tech Stack</span>
+                  <select
+                    aria-label="Filter by tech stack or framework"
+                    className="ui-select ui-select--compact disc-select"
+                    value={techFilter}
+                    onChange={(e) => setTechFilter(e.target.value)}
+                  >
+                    <option value="all">All Tech Stacks</option>
+                    <option value="react_native">📱 React Native / Expo</option>
+                    <option value="qa_testing">🧪 QA & Testing (Playwright, Jest, Vitest)</option>
+                    <option value="php">🐘 PHP / Laravel / Symfony</option>
+                    <option value="typescript">⚡ TypeScript</option>
+                    <option value="javascript">🟡 JavaScript</option>
+                    <option value="python">🐍 Python / FastAPI</option>
+                    <option value="ui_ux">🎨 UI / UX & Design Systems</option>
+                    <option value="web_apps">🌐 Web Apps & SaaS</option>
+                    <option value="mcp">🔌 MCP Protocol</option>
+                    <option value="ai_agents">🤖 AI Agents</option>
+                  </select>
+                </label>
+
+                <label className="disc-select-field">
                   <span className="disc-select-field__label">Source</span>
                   <select
                     aria-label="Filter by source"
@@ -966,8 +1073,97 @@ export function Discoveries({
                     <option value={0}>All Repos (Unlimited)</option>
                   </select>
                 </label>
+
+                {hasActiveFilters && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleResetFilters}
+                    className="disc-clear-filters-btn"
+                    title="Reset all search, category, tech stack, and quality filters"
+                  >
+                    <XIcon size={12} />
+                    <span>Clear Filters</span>
+                  </Button>
+                )}
               </div>
             </div>
+
+            {/* Active Filters Bar */}
+            {hasActiveFilters && (
+              <div className="disc-active-filters-bar" aria-label="Active filters summary">
+                <span className="disc-active-filters-bar__label">Filtered by:</span>
+                <div className="disc-active-filters-bar__chips">
+                  {filterCategory !== "all" && (
+                    <span className="disc-active-chip">
+                      <span>Category: {formatCategoryLabel(filterCategory)}</span>
+                      <button
+                        type="button"
+                        onClick={() => setFilterCategory("all")}
+                        aria-label="Remove category filter"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  )}
+                  {techFilter !== "all" && (
+                    <span className="disc-active-chip">
+                      <span>Tech: {techFilter.replace(/_/g, " ").toUpperCase()}</span>
+                      <button
+                        type="button"
+                        onClick={() => setTechFilter("all")}
+                        aria-label="Remove tech stack filter"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  )}
+                  {filterSource !== "all" && (
+                    <span className="disc-active-chip">
+                      <span>Source: {filterSource.toUpperCase()}</span>
+                      <button
+                        type="button"
+                        onClick={() => setFilterSource("all")}
+                        aria-label="Remove source filter"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  )}
+                  {scoreTier !== "all" && (
+                    <span className="disc-active-chip">
+                      <span>Score: {scoreTier}</span>
+                      <button
+                        type="button"
+                        onClick={() => setScoreTier("all")}
+                        aria-label="Remove score tier filter"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  )}
+                  {search.trim() && (
+                    <span className="disc-active-chip">
+                      <span>Search: "{search}"</span>
+                      <button
+                        type="button"
+                        onClick={() => setSearch("")}
+                        aria-label="Remove search filter"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="disc-active-filters-clear-all"
+                    onClick={handleResetFilters}
+                  >
+                    Reset All
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Category Quick-Pills Carousel */}
             <div
@@ -1076,9 +1272,19 @@ export function Discoveries({
                     <div className="disc-card__top">
                       <div className="disc-card__badges">
                         <div className="disc-card__badge-left">
-                          <Pill tone="violet">
-                            {formatCategoryLabel(item.category)}
-                          </Pill>
+                          <button
+                            type="button"
+                            className="disc-badge-clickable"
+                            title={`Filter by category: ${formatCategoryLabel(item.category)}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFilterCategory(item.category);
+                            }}
+                          >
+                            <Pill tone="violet">
+                              {formatCategoryLabel(item.category)}
+                            </Pill>
+                          </button>
                           <Pill tone="neutral">
                             {getSourceIcon(item.source)}
                             <span>{item.source}</span>
@@ -1108,6 +1314,31 @@ export function Discoveries({
                       >
                         {item.title}
                       </button>
+
+                      {/* Tech / Framework Tags on the Card */}
+                      {(() => {
+                        const tags = getTechnologyTags(item);
+                        return tags.length > 0 ? (
+                          <div
+                            className="disc-card__tech-tags"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {tags.map((t) => (
+                              <button
+                                key={t.label}
+                                type="button"
+                                className="disc-tech-pill-btn"
+                                title={`Filter by ${t.label}`}
+                                onClick={() => setTechFilter(t.techKey)}
+                              >
+                                <Pill tone={t.tone} size="sm">
+                                  {t.label}
+                                </Pill>
+                              </button>
+                            ))}
+                          </div>
+                        ) : null;
+                      })()}
 
                       {item.isRepo && (
                         <div className="disc-repo-strip">
@@ -1300,15 +1531,37 @@ export function Discoveries({
                                   )}
                                 </Pill>
                               )}
+                              {(() => {
+                                const tags = getTechnologyTags(item);
+                                return tags.length > 0 ? (
+                                  <span className="disc-table__tech-tags">
+                                    {tags.map((t) => (
+                                      <Pill key={t.label} tone={t.tone} size="sm">
+                                        {t.label}
+                                      </Pill>
+                                    ))}
+                                  </span>
+                                ) : null;
+                              })()}
                             </button>
                             <div className="disc-table__desc">
                               {item.description}
                             </div>
                           </td>
                           <td className="disc-table__nowrap">
-                            <Pill tone="violet">
-                              {formatCategoryLabel(item.category)}
-                            </Pill>
+                            <button
+                              type="button"
+                              className="disc-badge-clickable"
+                              title={`Filter by ${formatCategoryLabel(item.category)}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setFilterCategory(item.category);
+                              }}
+                            >
+                              <Pill tone="violet">
+                                {formatCategoryLabel(item.category)}
+                              </Pill>
+                            </button>
                           </td>
                           <td className="disc-table__nowrap">
                             <span className="disc-table__source">
@@ -1919,6 +2172,14 @@ export function Discoveries({
                     ? "Unscored"
                     : `${selectedItem.overall_score}/100`}
                 </Pill>
+                {(() => {
+                  const tags = getTechnologyTags(selectedItem);
+                  return tags.map((t) => (
+                    <Pill key={t.label} tone={t.tone}>
+                      {t.label}
+                    </Pill>
+                  ));
+                })()}
               </div>
 
               <Button
