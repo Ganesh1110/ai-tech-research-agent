@@ -54,6 +54,42 @@ import {
   getTechnologyTags,
 } from "../utils/categories";
 
+const LANGUAGE_COLORS = {
+  python: "#3572A5",
+  typescript: "#3178c6",
+  javascript: "#f7df1e",
+  react: "#61dafb",
+  "c++": "#f34b7d",
+  c: "#555555",
+  "c#": "#178600",
+  go: "#00ADD8",
+  rust: "#dea584",
+  java: "#b07219",
+  php: "#4F5D95",
+  ruby: "#701516",
+  swift: "#F05138",
+  kotlin: "#A97BFF",
+  shell: "#89e051",
+  bash: "#89e051",
+  html: "#e34c26",
+  css: "#563d7c",
+};
+
+function getLanguageColor(lang) {
+  if (!lang) return "#94a3b8";
+  const key = String(lang).toLowerCase();
+  return LANGUAGE_COLORS[key] || "#94a3b8";
+}
+
+function formatStatCount(num) {
+  if (num == null) return null;
+  const n = Number(num);
+  if (isNaN(n)) return num;
+  if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
+  if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "k";
+  return n.toLocaleString();
+}
+
 export function Discoveries({
   discoveries = [],
   totalCount = null,
@@ -74,7 +110,6 @@ export function Discoveries({
   const [filterSource, setFilterSource] = useState("all");
   const [techFilter, setTechFilter] = useState("all"); // "all" | "react_native" | "qa_testing" | "php" | "typescript" | "javascript" | "python" | "ui_ux" | "mcp" | "web_apps" | "ai_agents"
   const [scoreTier, setScoreTier] = useState("all"); // "all" | "breakthrough" | "high" | "emerging"
-  const [filterNewOnly, setFilterNewOnly] = useState(false); // Quick-filter for newly discovered
   const [sortBy, setSortBy] = useState("score_desc"); // "score_desc" | "score_asc" | "newest" | "title"
   const [search, setSearch] = useState(initialSearch);
   const [viewMode, setViewMode] = useState("grid"); // "grid" | "list"
@@ -110,7 +145,7 @@ export function Discoveries({
   // Reset pagination when any filter changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterCategory, filterSource, techFilter, scoreTier, filterNewOnly, sortBy, search]);
+  }, [filterCategory, filterSource, techFilter, scoreTier, sortBy, search]);
 
   useEffect(() => setSearch(initialSearch), [initialSearch]);
 
@@ -220,11 +255,6 @@ export function Discoveries({
     return { total, breakthroughs, highImpact, avgScore };
   }, [allItems]);
 
-  // Count of items discovered recently (past 48 hours)
-  const newDiscoveriesCount = useMemo(() => {
-    return allItems.filter((i) => isDiscoveryNew(i.first_seen_at)).length;
-  }, [allItems]);
-
   // Filtering & Sorting
   const filteredAndSorted = useMemo(() => {
     const result = allItems.filter((item) => {
@@ -267,8 +297,6 @@ export function Discoveries({
         item.source?.toLowerCase().includes(sLower) ||
         (Array.isArray(item.topics) && item.topics.some((t) => String(t).toLowerCase().includes(sLower))) ||
         (item.language && String(item.language).toLowerCase().includes(sLower));
-
-      const matchNew = !filterNewOnly || isDiscoveryNew(item.first_seen_at);
 
       let matchTech = true;
       if (techFilter !== "all") {
@@ -344,7 +372,7 @@ export function Discoveries({
         }
       }
 
-      return matchCat && matchSource && matchScore && matchSearch && matchTech && matchNew;
+      return matchCat && matchSource && matchScore && matchSearch && matchTech;
     });
 
     result.sort((a, b) => {
@@ -363,7 +391,7 @@ export function Discoveries({
     });
 
     return result;
-  }, [allItems, filterCategory, filterSource, techFilter, scoreTier, filterNewOnly, sortBy, search]);
+  }, [allItems, filterCategory, filterSource, techFilter, scoreTier, sortBy, search]);
 
   // Pagination slice
   const paginatedItems = useMemo(() => {
@@ -381,7 +409,6 @@ export function Discoveries({
     filterSource !== "all" ||
     techFilter !== "all" ||
     scoreTier !== "all" ||
-    filterNewOnly ||
     search.trim() !== "" ||
     sortBy !== "score_desc";
 
@@ -390,7 +417,6 @@ export function Discoveries({
     setFilterSource("all");
     setTechFilter("all");
     setScoreTier("all");
-    setFilterNewOnly(false);
     setSortBy("score_desc");
     setSearch("");
     setCurrentPage(1);
@@ -972,28 +998,6 @@ export function Discoveries({
 
               <div className="disc-select-group">
                 <label className="disc-select-field">
-                  <span className="disc-select-field__label">Category</span>
-                  <select
-                    aria-label="Filter by category"
-                    className="ui-select ui-select--compact disc-select"
-                    value={filterCategory}
-                    onChange={(e) => {
-                      setFilterCategory(e.target.value);
-                      onSelectCategory?.(e.target.value);
-                    }}
-                  >
-                    <option value="all">All Categories ({allItems.length})</option>
-                    {categories
-                      .filter((c) => c !== "all")
-                      .map((c) => (
-                        <option key={c} value={c}>
-                          {formatCategoryLabel(c)} ({categoryStats[c] || 0})
-                        </option>
-                      ))}
-                  </select>
-                </label>
-
-                <label className="disc-select-field">
                   <span className="disc-select-field__label">Tech Stack</span>
                   <select
                     aria-label="Filter by tech stack or framework"
@@ -1163,19 +1167,6 @@ export function Discoveries({
                       </button>
                     </span>
                   )}
-                  {filterNewOnly && (
-                    <span className="disc-active-chip" style={{ background: "rgba(245, 158, 11, 0.15)", borderColor: "rgba(245, 158, 11, 0.4)", color: "#fbbf24" }}>
-                      <span>🔥 Newly Discovered</span>
-                      <button
-                        type="button"
-                        onClick={() => setFilterNewOnly(false)}
-                        aria-label="Remove newly discovered filter"
-                        style={{ color: "#fbbf24" }}
-                      >
-                        ✕
-                      </button>
-                    </span>
-                  )}
                   {search.trim() && (
                     <span className="disc-active-chip">
                       <span>Search: "{search}"</span>
@@ -1206,20 +1197,6 @@ export function Discoveries({
               aria-label="Category filter pills"
             >
               <span className="disc-category-row__label">Categories:</span>
-              {newDiscoveriesCount > 0 && (
-                <button
-                  type="button"
-                  className={`disc-filter-pill-new ${filterNewOnly ? "is-active" : ""}`}
-                  onClick={() => {
-                    setFilterNewOnly(!filterNewOnly);
-                    setCurrentPage(1);
-                  }}
-                  title="Filter to freshly discovered items (past 48 hours)"
-                >
-                  <span className="disc-badge-pulse" />
-                  <span>🔥 Newly Discovered ({newDiscoveriesCount})</span>
-                </button>
-              )}
               {categories.map((cat) => {
                 const isSelected = filterCategory === cat;
                 const count =
@@ -1317,9 +1294,17 @@ export function Discoveries({
                 let namePart = item.title;
                 if (item.isRepo && item.title && item.title.includes("/")) {
                   const parts = item.title.split("/");
-                  ownerPart = parts[0] + "/";
+                  ownerPart = parts[0] + " / ";
                   namePart = parts.slice(1).join("/");
                 }
+
+                // Filter out any tech tags that duplicate the repo's primary language
+                const rawTags = getTechnologyTags(item);
+                const capabilityTags = rawTags.filter(
+                  (t) =>
+                    !item.language ||
+                    t.label.toLowerCase() !== String(item.language).toLowerCase()
+                );
 
                 return (
                   <Card
@@ -1328,64 +1313,61 @@ export function Discoveries({
                     className={`disc-card ${isBreakthrough ? "is-breakthrough" : ""} ${isToday ? "disc-card--today disc-card--new" : isNew ? "disc-card--new" : ""}`.trim()}
                     onClick={() => setSelectedItem(item)}
                   >
-                    <div className="disc-card__top">
-                      <div className="disc-card__badges">
-                        <div className="disc-card__badge-left">
-                          <button
-                            type="button"
-                            className="disc-badge-clickable"
-                            title={`Filter by category: ${formatCategoryLabel(item.category)}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setFilterCategory(item.category);
-                            }}
-                          >
-                            <Pill tone="violet">
-                              {formatCategoryLabel(item.category)}
-                            </Pill>
-                          </button>
-                          <Pill tone={item.source === "rss" ? "amber" : "neutral"}>
-                            {getSourceIcon(item.source)}
-                            <span>{item.source}</span>
-                          </Pill>
-
-                          {/* Newly Discovered Indicators */}
-                          {isToday ? (
-                            <span className="disc-badge-new disc-badge-new--today" title="Discovered today (last 24 hours)">
-                              <span className="disc-badge-pulse" />
-                              <span>NEW TODAY</span>
-                            </span>
-                          ) : isNew ? (
-                            <span className="disc-badge-new" title="Discovered recently (last 48 hours)">
-                              <span className="disc-badge-pulse" />
-                              <span>NEW</span>
-                            </span>
-                          ) : null}
-
-                          {timeAgo && (
-                            <span className="disc-time-ago" title={`Discovered: ${item.first_seen_at || ""}`}>
-                              <ClockIcon size={11} />
-                              <span>{timeAgo}</span>
-                            </span>
-                          )}
-                        </div>
-
-                        <Pill
-                          tone={
-                            isBreakthrough
-                              ? "success"
-                              : isHigh
-                                ? "cyan"
-                                : "warning"
-                          }
+                    <div className="disc-card__header">
+                      <div className="disc-card__header-left">
+                        <button
+                          type="button"
+                          className="disc-cat-tag"
+                          title={`Filter by category: ${formatCategoryLabel(item.category)}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setFilterCategory(item.category);
+                          }}
                         >
-                          {score == null ? "Unscored" : `${score}/100`}
-                        </Pill>
+                          {formatCategoryLabel(item.category)}
+                        </button>
+                        <span className="disc-source-badge">
+                          {getSourceIcon(item.source)}
+                          <span>{item.source}</span>
+                        </span>
+
+                        {/* Newly Discovered Indicators */}
+                        {isToday ? (
+                          <span
+                            className="disc-badge-new disc-badge-new--today"
+                            title="Discovered today (last 24 hours)"
+                          >
+                            <span className="disc-badge-pulse" />
+                            <span>NEW TODAY</span>
+                          </span>
+                        ) : isNew ? (
+                          <span
+                            className="disc-badge-new"
+                            title="Discovered recently (last 48 hours)"
+                          >
+                            <span className="disc-badge-pulse" />
+                            <span>NEW</span>
+                          </span>
+                        ) : null}
                       </div>
 
+                      <div className="disc-card__header-right">
+                        <div
+                          className={`disc-score-badge ${isBreakthrough ? "is-breakthrough" : isHigh ? "is-high" : "is-mid"}`}
+                          title={`Overall Score: ${score ?? "Unscored"}`}
+                        >
+                          <span className="disc-score-num">
+                            {score == null ? "—" : score}
+                          </span>
+                          <span className="disc-score-max">/100</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="disc-card__body">
                       <button
                         type="button"
-                        className="disc-card__title-btn"
+                        className="disc-card__title"
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedItem(item);
@@ -1397,63 +1379,71 @@ export function Discoveries({
                             <span className="disc-card__title-name">{namePart}</span>
                           </>
                         ) : (
-                          namePart
+                          <span className="disc-card__title-name">{namePart}</span>
                         )}
                       </button>
 
-                      {/* Tech / Framework Tags on the Card */}
-                      {(() => {
-                        const tags = getTechnologyTags(item);
-                        return tags.length > 0 ? (
-                          <div
-                            className="disc-card__tech-tags"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {tags.map((t) => (
-                              <button
-                                key={t.label}
-                                type="button"
-                                className="disc-tech-pill-btn"
-                                title={`Filter by ${t.label}`}
-                                onClick={() => setTechFilter(t.techKey)}
-                              >
-                                <Pill tone={t.tone} size="sm">
-                                  {t.label}
-                                </Pill>
-                              </button>
-                            ))}
-                          </div>
-                        ) : null;
-                      })()}
-
-                      {item.isRepo && (
-                        <div className="disc-repo-strip">
-                          <span className="disc-repo-strip__tag">
-                            <GithubIcon size={12} color="var(--text)" />
-                            <span>Repo</span>
+                      {/* Clean meta bar with language dot, stars, forks, and relative time */}
+                      <div className="disc-card__meta-bar">
+                        {item.language && (
+                          <span className="disc-meta-item disc-meta-item--lang">
+                            <span
+                              className="disc-lang-dot"
+                              style={{
+                                backgroundColor: getLanguageColor(item.language),
+                              }}
+                            />
+                            <span>{item.language}</span>
                           </span>
-                          {item.stars != null && (
-                            <span className="disc-repo-strip__stars">
-                              <StarIcon size={11} color="var(--warning-text)" />
-                              <span>
-                                {typeof item.stars === "number"
-                                  ? item.stars.toLocaleString()
-                                  : item.stars}{" "}
-                                stars
-                              </span>
-                            </span>
-                          )}
-                          {item.forks != null && (
-                            <span>
-                              {typeof item.forks === "number"
-                                ? item.forks.toLocaleString()
-                                : item.forks}{" "}
-                              forks
-                            </span>
-                          )}
-                          {item.language && (
-                            <Pill tone="cyan">{item.language}</Pill>
-                          )}
+                        )}
+                        {item.stars != null && (
+                          <span
+                            className="disc-meta-item disc-meta-item--stars"
+                            title={`${item.stars.toLocaleString()} GitHub stars`}
+                          >
+                            <StarIcon size={12} color="#fbbf24" />
+                            <span>{formatStatCount(item.stars)}</span>
+                          </span>
+                        )}
+                        {item.forks != null && (
+                          <span
+                            className="disc-meta-item"
+                            title={`${item.forks.toLocaleString()} forks`}
+                          >
+                            <span style={{ fontSize: "11px", opacity: 0.7 }}>⑂</span>
+                            <span>{formatStatCount(item.forks)}</span>
+                          </span>
+                        )}
+                        {timeAgo && (
+                          <span
+                            className="disc-time-ago"
+                            title={`Discovered: ${item.first_seen_at || ""}`}
+                          >
+                            <ClockIcon size={11} />
+                            <span>{timeAgo}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Capability / Framework Tags */}
+                      {capabilityTags.length > 0 && (
+                        <div
+                          className="disc-card__tags"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {capabilityTags.map((t) => (
+                            <button
+                              key={t.label}
+                              type="button"
+                              className="disc-tech-pill-btn"
+                              title={`Filter by ${t.label}`}
+                              onClick={() => setTechFilter(t.techKey)}
+                            >
+                              <Pill tone={t.tone} size="sm">
+                                {t.label}
+                              </Pill>
+                            </button>
+                          ))}
                         </div>
                       )}
 
@@ -1476,8 +1466,8 @@ export function Discoveries({
                             target="_blank"
                             rel="noreferrer"
                             onClick={(e) => e.stopPropagation()}
-                            className="disc-ext-link-btn"
-                            title="Open external project link"
+                            className="disc-visit-btn"
+                            title="Open repository or article link in new tab"
                           >
                             <span>Visit</span>
                             <ExternalLinkIcon size={11} />
@@ -1486,62 +1476,69 @@ export function Discoveries({
                       </div>
 
                       <div className="disc-card__footer-right">
+                        {isMcpItem(item) && (
+                          <button
+                            type="button"
+                            className="disc-cta-btn disc-cta-btn--mcp"
+                            onClick={(e) => handleConnectMcp(item, e)}
+                            disabled={connectingMcpId === item.id}
+                            title="Connect this repository as an active MCP server runtime"
+                          >
+                            <BoltIcon size={12} color="#fbbf24" />
+                            <span>Connect MCP</span>
+                          </button>
+                        )}
                         {item.isRepo && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
+                          <button
+                            type="button"
+                            className="disc-cta-btn disc-cta-btn--primary"
                             onClick={(e) => handleDeepInvestigation(item, e)}
                             title="Run Deep Repo Investigation & Technical Dossier"
                           >
-                            <SparklesIcon size={12} color="var(--cyan)" />
+                            <SparklesIcon size={12} color="#38bdf8" />
                             <span>Investigate</span>
-                          </Button>
+                          </button>
                         )}
                         {item.isRepo && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
+                          <button
+                            type="button"
+                            className="disc-cta-btn disc-cta-btn--secondary"
                             onClick={(e) => handleAddToExperiments(item, e)}
-                            loading={addingExperimentId === item.id}
+                            disabled={addingExperimentId === item.id}
                             title="Add to 'Try This Repo' Experiment Pipeline"
                           >
-                            <span style={{ fontSize: "12px" }}>🧪</span>
-                            <span>Experiment</span>
-                          </Button>
-                        )}
-                        {isMcpItem(item) && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={(e) => handleConnectMcp(item, e)}
-                            loading={connectingMcpId === item.id}
-                            title="Connect this repository as an active MCP server runtime"
-                          >
-                            <BoltIcon size={12} color="var(--amber)" />
-                            <span>Connect MCP</span>
-                          </Button>
+                            <span style={{ fontSize: "11px" }}>🧪</span>
+                            <span>Try</span>
+                          </button>
                         )}
 
                         {/* Symmetrical, compact icon buttons for secondary actions */}
-                        <div className="disc-card__icon-actions">
+                        <div className="disc-icon-group">
                           {onNavigateToBrainstorm && (
                             <button
                               type="button"
-                              className="disc-icon-action-btn"
+                              className="disc-icon-btn"
                               onClick={(e) => handleTriggerBrainstorm(item, e)}
-                              title="Open in Brainstorming Chat"
+                              title="Open in Brainstorming Studio"
                             >
                               <BrainIcon size={13} color="var(--violet-soft)" />
                             </button>
                           )}
                           <button
                             type="button"
-                            className="disc-icon-action-btn"
+                            className="disc-icon-btn"
                             onClick={(e) => handleCopyCitation(item, e)}
-                            title={copiedId === item.id ? "Copied citation!" : "Copy discovery citation"}
+                            title={
+                              copiedId === item.id
+                                ? "Copied citation!"
+                                : "Copy discovery citation"
+                            }
                           >
                             {copiedId === item.id ? (
-                              <CheckCircleIcon size={13} color="var(--success-text)" />
+                              <CheckCircleIcon
+                                size={13}
+                                color="var(--success-text, #34d399)"
+                              />
                             ) : (
                               <CopyIcon size={13} />
                             )}
@@ -1549,12 +1546,12 @@ export function Discoveries({
                           {onDeleteDiscovery && (
                             <button
                               type="button"
-                              className="disc-icon-action-btn disc-icon-action-btn--danger"
+                              className="disc-icon-btn disc-icon-btn--danger"
                               onClick={(e) => handleDeleteItem(item, e)}
                               title="Delete this discovery"
                               disabled={isDeletingId === item.id}
                             >
-                              <TrashIcon size={13} color="var(--danger-text, #ef4444)" />
+                              <TrashIcon size={13} color="#ef4444" />
                             </button>
                           )}
                         </div>
