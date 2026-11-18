@@ -11,6 +11,10 @@ import {
   AlertCircleIcon,
   BoltIcon,
   SparklesIcon,
+  MetricsIcon,
+  GraphIcon,
+  CubeIcon,
+  TerminalIcon,
 } from "../components/common/Icons"
 import { getSectionKicker } from "../components/layout/navigation"
 import { getWorkerStateMeta, formatUtcShortTime } from "../utils/worker"
@@ -24,6 +28,9 @@ import {
   switchLLMProfile,
   getLLMTelemetry,
   runLLMBenchmark,
+  getAppHealthTelemetry,
+  runDbBenchmark,
+  optimizeDatabase,
 } from "../services/api"
 import {
   SectionHeader,
@@ -73,6 +80,13 @@ export function Settings({
   const [benchmarkResult, setBenchmarkResult] = useState(null)
   const [isBenchmarking, setIsBenchmarking] = useState(false)
 
+  // System & Database Health Telemetry state
+  const [healthTelemetry, setHealthTelemetry] = useState(null)
+  const [isHealthLoading, setIsHealthLoading] = useState(false)
+  const [dbBenchmarkResult, setDbBenchmarkResult] = useState(null)
+  const [isDbBenchmarking, setIsDbBenchmarking] = useState(false)
+  const [isOptimizingDb, setIsOptimizingDb] = useState(false)
+
   const refreshTelemetry = useCallback(async () => {
     setIsTelemetryLoading(true)
     try {
@@ -84,6 +98,52 @@ export function Settings({
       setIsTelemetryLoading(false)
     }
   }, [])
+
+  const refreshHealthTelemetry = useCallback(async () => {
+    setIsHealthLoading(true)
+    try {
+      const res = await getAppHealthTelemetry()
+      if (res) setHealthTelemetry(res)
+    } catch {
+      // Offline or error
+    } finally {
+      setIsHealthLoading(false)
+    }
+  }, [])
+
+  const handleRunDbBenchmark = async () => {
+    setIsDbBenchmarking(true)
+    try {
+      const res = await runDbBenchmark()
+      setDbBenchmarkResult(res)
+      if (res.success) {
+        toast.success(`DB benchmark complete: ${res.avg_latency_ms} ms avg latency (${res.rating.toUpperCase()})`)
+      } else {
+        toast.error(res.message || "Benchmark failed")
+      }
+    } catch (err) {
+      toast.error(`Benchmark failed: ${err.message}`)
+    } finally {
+      setIsDbBenchmarking(false)
+    }
+  }
+
+  const handleOptimizeDb = async () => {
+    setIsOptimizingDb(true)
+    try {
+      const res = await optimizeDatabase()
+      if (res.success) {
+        toast.success(res.message || "Database optimized!")
+        await refreshHealthTelemetry()
+      } else {
+        toast.error(res.message || "Optimization failed")
+      }
+    } catch (err) {
+      toast.error(`Optimization failed: ${err.message}`)
+    } finally {
+      setIsOptimizingDb(false)
+    }
+  }
 
   const handleRunBenchmark = async (modelToTest) => {
     setIsBenchmarking(true)
@@ -126,7 +186,8 @@ export function Settings({
   useEffect(() => {
     refreshLLMInfo()
     refreshTelemetry()
-  }, [refreshLLMInfo, refreshTelemetry])
+    refreshHealthTelemetry()
+  }, [refreshLLMInfo, refreshTelemetry, refreshHealthTelemetry])
 
   async function handleSwitchProvider(provider, modelOverride, baseOverride) {
     setIsSwitchingLlm(true)
@@ -352,6 +413,7 @@ export function Settings({
         ariaLabel="Settings workspace sections"
         tabs={[
           { id: "general", label: "Scheduler & Connectivity" },
+          { id: "telemetry", label: "Database & Health Telemetry" },
           { id: "manual", label: "Manual Agent Executions & Testing" },
         ]}
         value={activeSection}
@@ -1014,6 +1076,403 @@ export function Settings({
             </form>
 
             {authMsg && <div className="settings-auth-msg">✓ {authMsg}</div>}
+          </Card>
+        </div>
+      ) : activeSection === "telemetry" ? (
+        <div
+          id="settings-tabs-panel-telemetry"
+          role="tabpanel"
+          aria-labelledby="settings-tabs-tab-telemetry"
+          className="page-stack"
+        >
+          {/* Telemetry Summary KPI Grid */}
+          <div className="kpi-grid">
+            <KpiTile
+              label="Database Total Size"
+              value={
+                healthTelemetry?.database?.total_size_mb != null
+                  ? `${healthTelemetry.database.total_size_mb} MB`
+                  : "—"
+              }
+              note={
+                healthTelemetry?.database
+                  ? `DB: ${healthTelemetry.database.size_mb} MB • WAL: ${healthTelemetry.database.wal_size_mb} MB`
+                  : "SQLite Database & Journal"
+              }
+              accent="cyan"
+              loading={isHealthLoading && !healthTelemetry}
+            />
+            <KpiTile
+              label="Database Read Speed"
+              value={
+                healthTelemetry?.database?.query_latency_ms != null
+                  ? `${healthTelemetry.database.query_latency_ms} ms`
+                  : "—"
+              }
+              note={
+                healthTelemetry?.database?.speed_rating
+                  ? `Rating: ${healthTelemetry.database.speed_rating.toUpperCase()} ⚡`
+                  : "Live query execution latency"
+              }
+              accent="emerald"
+              loading={isHealthLoading && !healthTelemetry}
+            />
+            <KpiTile
+              label="Total Indexed Records"
+              value={
+                healthTelemetry?.database?.total_records != null
+                  ? healthTelemetry.database.total_records.toLocaleString()
+                  : "—"
+              }
+              note={
+                healthTelemetry?.database?.table_counts
+                  ? `Across ${Object.keys(healthTelemetry.database.table_counts).length} SQLite tables`
+                  : "Total database rows"
+              }
+              accent="violet"
+              loading={isHealthLoading && !healthTelemetry}
+            />
+            <KpiTile
+              label="Process RSS & Uptime"
+              value={
+                healthTelemetry?.system?.process_rss_mb != null
+                  ? `${healthTelemetry.system.process_rss_mb} MB RAM`
+                  : "—"
+              }
+              note={
+                healthTelemetry?.system?.uptime_formatted
+                  ? `Uptime: ${healthTelemetry.system.uptime_formatted} • ${healthTelemetry.system.os_name}`
+                  : "Backend runtime telemetry"
+              }
+              accent="indigo"
+              loading={isHealthLoading && !healthTelemetry}
+            />
+          </div>
+
+          {/* Card 1: SQLite Engine Telemetry & Storage Health */}
+          <Card variant="glass" className="settings-card">
+            <div className="settings-card__header">
+              <div className="settings-card__heading">
+                <h3 className="settings-card__title">
+                  <CubeIcon size={18} color="var(--cyan)" />
+                  <span>SQLite Engine &amp; Storage Telemetry</span>
+                </h3>
+                <p className="settings-card__sub">
+                  Real-time status of database journal, page allocations, integrity checks, and maintenance compacting.
+                </p>
+              </div>
+
+              <div className="settings-header-actions">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  pill
+                  onClick={refreshHealthTelemetry}
+                  loading={isHealthLoading}
+                >
+                  <RefreshIcon size={13} />
+                  <span>Probe Health</span>
+                </Button>
+
+                <Button
+                  variant="primary"
+                  size="sm"
+                  pill
+                  onClick={handleRunDbBenchmark}
+                  loading={isDbBenchmarking}
+                >
+                  <BoltIcon size={13} />
+                  <span>Run Speed Benchmark</span>
+                </Button>
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  pill
+                  onClick={handleOptimizeDb}
+                  loading={isOptimizingDb}
+                  title="Compact SQLite WAL journal and run PRAGMA optimize"
+                >
+                  <ShieldCheckIcon size={13} color="var(--emerald)" />
+                  <span>Compact &amp; Optimize</span>
+                </Button>
+              </div>
+            </div>
+
+            {/* Database Properties Grid */}
+            <div className="settings-stat-grid">
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Database Engine</div>
+                <div className="settings-stat-box__value is-cyan">
+                  {healthTelemetry?.database?.engine || "SQLite 3"}
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>
+                  File: <code>research.db</code>
+                </div>
+              </div>
+
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Journal Mode</div>
+                <div className="settings-stat-box__value is-success" style={{ textTransform: "uppercase" }}>
+                  {healthTelemetry?.database?.journal_mode || "WAL"}
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>
+                  Concurrent read/write active
+                </div>
+              </div>
+
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Page Allocation</div>
+                <div className="settings-stat-box__value">
+                  {healthTelemetry?.database?.page_count?.toLocaleString() || "—"} pages
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>
+                  Page Size: {healthTelemetry?.database?.page_size || 4096} bytes
+                </div>
+              </div>
+
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Integrity Status</div>
+                <div className="settings-stat-box__value is-success">
+                  {healthTelemetry?.database?.quick_check === "ok" ? "✓ Verified OK" : healthTelemetry?.database?.quick_check || "Checking…"}
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>
+                  Free Pages: {healthTelemetry?.database?.freelist_count ?? 0}
+                </div>
+              </div>
+            </div>
+
+            {/* Storage Footprint Breakdown */}
+            {healthTelemetry?.database && (
+              <div style={{ background: "rgba(255, 255, 255, 0.02)", border: "1px solid var(--border-subtle)", borderRadius: 8, padding: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text)" }}>
+                    📦 Physical Disk Storage Breakdown ({healthTelemetry.database.total_size_mb} MB Total)
+                  </span>
+                  <span style={{ fontSize: 12, color: "var(--text-dim)" }}>
+                    Page Allocation: {((healthTelemetry.database.page_count * healthTelemetry.database.page_size) / (1024 * 1024)).toFixed(2)} MB page cache
+                  </span>
+                </div>
+
+                {/* Multi-segment storage bar */}
+                <div style={{ display: "flex", height: 8, borderRadius: 9999, overflow: "hidden", background: "rgba(255, 255, 255, 0.05)", marginBottom: 12 }}>
+                  <div
+                    style={{
+                      width: `${Math.round(((healthTelemetry.database.size_mb || 0) / Math.max(1, healthTelemetry.database.total_size_mb)) * 100)}%`,
+                      background: "var(--cyan)",
+                    }}
+                    title={`research.db: ${healthTelemetry.database.size_mb} MB`}
+                  />
+                  <div
+                    style={{
+                      width: `${Math.round(((healthTelemetry.database.wal_size_mb || 0) / Math.max(1, healthTelemetry.database.total_size_mb)) * 100)}%`,
+                      background: "var(--violet-soft)",
+                    }}
+                    title={`research.db-wal: ${healthTelemetry.database.wal_size_mb} MB`}
+                  />
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
+                  <div style={{ background: "rgba(0,0,0,0.3)", padding: "10px 12px", borderRadius: 6, border: "1px solid var(--border-subtle)" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--cyan)" }} />
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>Primary Database (research.db)</span>
+                    </div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: "var(--cyan)", marginTop: 4 }}>
+                      {healthTelemetry.database.size_mb} MB
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>
+                      {(healthTelemetry.database.size_bytes || 0).toLocaleString()} bytes • Main B-Tree records
+                    </div>
+                  </div>
+
+                  <div style={{ background: "rgba(0,0,0,0.3)", padding: "10px 12px", borderRadius: 6, border: "1px solid var(--border-subtle)" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--violet-soft)" }} />
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>Write-Ahead Log (research.db-wal)</span>
+                    </div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: "var(--violet-soft)", marginTop: 4 }}>
+                      {healthTelemetry.database.wal_size_mb} MB
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>
+                      {(healthTelemetry.database.wal_size_bytes || 0).toLocaleString()} bytes • Non-blocking journal writes
+                    </div>
+                  </div>
+
+                  <div style={{ background: "rgba(0,0,0,0.3)", padding: "10px 12px", borderRadius: 6, border: "1px solid var(--border-subtle)" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--emerald)" }} />
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>Shared Memory Index (research.db-shm)</span>
+                    </div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: "var(--emerald)", marginTop: 4 }}>
+                      {Math.round((healthTelemetry.database.shm_size_bytes || 0) / 1024)} KB
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>
+                      {(healthTelemetry.database.shm_size_bytes || 0).toLocaleString()} bytes • Shared memory WAL index
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Benchmark Live Result if triggered */}
+            {dbBenchmarkResult && (
+              <div style={{ background: "rgba(6, 182, 212, 0.05)", border: "1px solid rgba(6, 182, 212, 0.25)", borderRadius: 8, padding: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "var(--cyan-soft)" }}>
+                      ⚡ Multi-Stage Query Latency Benchmark
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                      {dbBenchmarkResult.message}
+                    </div>
+                  </div>
+                  <Pill tone={dbBenchmarkResult.rating === "blazing" || dbBenchmarkResult.rating === "fast" ? "success" : "cyan"}>
+                    Avg: {dbBenchmarkResult.avg_latency_ms} ms ({dbBenchmarkResult.rating.toUpperCase()})
+                  </Pill>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 8 }}>
+                  {(dbBenchmarkResult.tests || []).map((t, idx) => (
+                    <div key={idx} style={{ background: "rgba(0,0,0,0.35)", padding: 10, borderRadius: 6, border: "1px solid var(--border-subtle)" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 600 }}>
+                        <span>{t.name}</span>
+                        <span style={{ color: "var(--cyan)" }}>{t.latency_ms} ms</span>
+                      </div>
+                      <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 3 }}>
+                        {t.description}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </Card>
+
+          {/* Card 2: Table Breakdown & Record Inventory */}
+          <Card variant="glass" className="settings-card">
+            <div className="settings-card__header">
+              <div className="settings-card__heading">
+                <h3 className="settings-card__title">
+                  <GraphIcon size={18} color="var(--violet-soft)" />
+                  <span>Table Inventory &amp; Row Distribution</span>
+                </h3>
+                <p className="settings-card__sub">
+                  Real-time record counts for core research collections, autonomous jobs, embeddings, and vector memory.
+                </p>
+              </div>
+            </div>
+
+            {healthTelemetry?.database?.table_counts ? (() => {
+              const counts = healthTelemetry.database.table_counts
+              const entries = Object.entries(counts).sort((a, b) => b[1] - a[1])
+              const maxCount = entries.length > 0 ? Math.max(1, entries[0][1]) : 1
+
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="disc-table" style={{ width: "100%", fontSize: 12.5 }}>
+                      <thead>
+                        <tr>
+                          <th>Table Name</th>
+                          <th>Category / Role</th>
+                          <th style={{ textAlign: "right" }}>Records</th>
+                          <th style={{ width: "30%" }}>Volume Distribution</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {entries.map(([tbl, cnt]) => {
+                          const pct = Math.min(100, Math.round((cnt / maxCount) * 100))
+                          let role = "System"
+                          let tone = "neutral"
+                          if (tbl.includes("discover") || tbl.includes("research")) { role = "Radar & Knowledge"; tone = "cyan"; }
+                          else if (tbl.includes("agent") || tbl.includes("job") || tbl.includes("todo")) { role = "Autonomous Execution"; tone = "violet"; }
+                          else if (tbl.includes("chunk") || tbl.includes("memory") || tbl.includes("kgraph")) { role = "Vector & RAG Context"; tone = "indigo"; }
+                          else if (tbl.includes("blueprint") || tbl.includes("experiment") || tbl.includes("idea")) { role = "Product Lab"; tone = "amber"; }
+
+                          return (
+                            <tr key={tbl}>
+                              <td><code>{tbl}</code></td>
+                              <td><Pill tone={tone}>{role}</Pill></td>
+                              <td style={{ textAlign: "right", fontWeight: 700 }}>{cnt.toLocaleString()}</td>
+                              <td>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                  <div style={{ flex: 1, background: "rgba(255,255,255,0.06)", height: 6, borderRadius: 9999, overflow: "hidden" }}>
+                                    <div style={{ width: `${pct}%`, height: "100%", background: "var(--cyan)", borderRadius: 9999 }} />
+                                  </div>
+                                  <span style={{ fontSize: 11, color: "var(--text-faint)", minWidth: 32, textAlign: "right" }}>{pct}%</span>
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )
+            })() : (
+              <div style={{ color: "var(--text-muted)", fontSize: 13, fontStyle: "italic" }}>
+                Loading table inventory…
+              </div>
+            )}
+          </Card>
+
+          {/* Card 3: Host System, Memory & Connectivity */}
+          <Card variant="glass" className="settings-card">
+            <div className="settings-card__header">
+              <div className="settings-card__heading">
+                <h3 className="settings-card__title">
+                  <MetricsIcon size={18} color="var(--indigo)" />
+                  <span>Host Environment &amp; Network Health</span>
+                </h3>
+                <p className="settings-card__sub">
+                  Process memory RSS, host disk availability, Python runtime, and external API connectivity status.
+                </p>
+              </div>
+            </div>
+
+            <div className="settings-stat-grid">
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Host Operating System</div>
+                <div className="settings-stat-box__value">
+                  {healthTelemetry?.system?.os_name} {healthTelemetry?.system?.os_release}
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>
+                  Python {healthTelemetry?.system?.python_version}
+                </div>
+              </div>
+
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Process RSS Memory</div>
+                <div className="settings-stat-box__value is-cyan">
+                  {healthTelemetry?.system?.process_rss_mb} MB
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>
+                  Python backend worker RSS
+                </div>
+              </div>
+
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Host Disk Free</div>
+                <div className="settings-stat-box__value is-success">
+                  {healthTelemetry?.system?.disk_free_gb} GB Free
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>
+                  Of {healthTelemetry?.system?.disk_total_gb} GB ({healthTelemetry?.system?.disk_used_pct}% used)
+                </div>
+              </div>
+
+              <div className="settings-stat-box">
+                <div className="settings-stat-box__label">Application Uptime</div>
+                <div className="settings-stat-box__value is-violet">
+                  {healthTelemetry?.system?.uptime_formatted || "Active"}
+                </div>
+                <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>
+                  Scheduler: {healthTelemetry?.services?.scheduler_running ? "Running" : "Idle"}
+                </div>
+              </div>
+            </div>
           </Card>
         </div>
       ) : (

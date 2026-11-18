@@ -128,6 +128,23 @@ export async function getLLMTelemetry() {
   return apiFetch("/llm/telemetry")
 }
 
+// System Health & Database Telemetry
+export async function getAppHealthTelemetry() {
+  return apiFetch("/telemetry/health")
+}
+
+export async function runDbBenchmark() {
+  return apiFetch("/telemetry/db/benchmark", {
+    method: "POST",
+  })
+}
+
+export async function optimizeDatabase() {
+  return apiFetch("/telemetry/db/optimize", {
+    method: "POST",
+  })
+}
+
 export async function runLLMBenchmark(model = null) {
   return apiFetch("/llm/benchmark", {
     method: "POST",

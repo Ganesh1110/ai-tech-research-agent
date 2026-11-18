@@ -480,6 +480,52 @@ def run_llm_benchmark(req: LLMBenchmarkRequest) -> LLMBenchmarkResponse:
     return LLMBenchmarkResponse(**result)
 
 
+# ---- System & Database Health Telemetry ------------------------------
+
+@router.get("/telemetry/health")
+def get_system_health_telemetry() -> Dict[str, Any]:
+    """Return real-time diagnostic telemetry: SQLite database size, WAL status, query latency,
+    table row inventory, process memory, host storage, and uptime."""
+    from app.services.telemetry_service import get_database_telemetry, get_system_telemetry
+
+    db_telemetry = get_database_telemetry()
+    sys_telemetry = get_system_telemetry()
+
+    scheduler_running = False
+    try:
+        from app.autonomous.coordinator import get_worker_manager
+        mgr = get_worker_manager()
+        scheduler_running = mgr.get_status().get("running", False)
+    except Exception:
+        pass
+
+    return {
+        "status": "ok",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "database": db_telemetry,
+        "system": sys_telemetry,
+        "services": {
+            "llm_provider": settings.LLM_PROVIDER,
+            "llm_model": settings.OLLAMA_MODEL,
+            "scheduler_running": scheduler_running,
+        },
+    }
+
+
+@router.post("/telemetry/db/benchmark")
+def run_db_benchmark_endpoint() -> Dict[str, Any]:
+    """Execute live multi-stage SQLite query benchmark and return timing analysis."""
+    from app.services.telemetry_service import run_database_benchmark
+    return run_database_benchmark()
+
+
+@router.post("/telemetry/db/optimize")
+def optimize_db_endpoint() -> Dict[str, Any]:
+    """Execute WAL checkpoint (PASSIVE) and PRAGMA optimize to compact and optimize database."""
+    from app.services.telemetry_service import optimize_database
+    return optimize_database()
+
+
 # ---- Model Arena (Odysseus Inspired Side-by-Side Benchmarking) -------
 
 @router.get("/llm/arena/presets", response_model=ModelArenaPresetPromptsResponse)

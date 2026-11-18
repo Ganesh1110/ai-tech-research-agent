@@ -426,8 +426,40 @@ class TestOdysseusFeatures(unittest.TestCase):
         self.assertGreaterEqual(data["total_found"], 1)
         self.assertGreaterEqual(data["new_count"], 0)
 
+    def test_get_system_health_telemetry(self):
+        res = self.client.get("/api/telemetry/health")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["status"], "ok")
+        self.assertIn("database", data)
+        self.assertIn("system", data)
+        self.assertIn("services", data)
+        db = data["database"]
+        self.assertIn("size_mb", db)
+        self.assertIn("query_latency_ms", db)
+        self.assertIn("total_records", db)
+        self.assertIn("speed_rating", db)
+        self.assertIn("journal_mode", db)
+        sys_data = data["system"]
+        self.assertIn("process_rss_mb", sys_data)
+        self.assertIn("disk_free_gb", sys_data)
+        self.assertIn("os_name", sys_data)
 
+    def test_run_db_benchmark_endpoint(self):
+        res = self.client.post("/api/telemetry/db/benchmark")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["success"])
+        self.assertGreaterEqual(len(data["tests"]), 4)
+        self.assertIn("avg_latency_ms", data)
+        self.assertIn("rating", data)
 
+    def test_optimize_db_endpoint(self):
+        res = self.client.post("/api/telemetry/db/optimize")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["success"])
+        self.assertIn("message", data)
 
 
 if __name__ == "__main__":
