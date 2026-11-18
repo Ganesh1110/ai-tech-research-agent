@@ -339,9 +339,9 @@ export default function App() {
     setTotalDiscoveriesCount((prev) => Math.max(0, prev - 1))
   }, [])
 
-  const handleFetchDiscoveries = useCallback(async (limit = 100) => {
+  const handleFetchDiscoveries = useCallback(async (limit = 100, search = null) => {
     try {
-      const res = await autonomousDiscoveries(limit, 0.0)
+      const res = await autonomousDiscoveries(limit, 0.0, {}, { search })
       if (res?.items) {
         setDiscoveries(res.items)
       }

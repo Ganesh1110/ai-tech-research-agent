@@ -593,6 +593,19 @@ class DiscoveriesResponse(BaseModel):
     total_count: Optional[int] = None
 
 
+class LiveSearchDiscoveriesRequest(BaseModel):
+    query: str
+    limit: Optional[int] = 15
+
+
+class LiveSearchDiscoveriesResponse(BaseModel):
+    query: str
+    new_count: int
+    total_found: int
+    stored_ids: List[int] = []
+    items: List[DiscoveryItemResponse] = []
+
+
 class RecommendationItemResponse(BaseModel):
     id: int
     discovered_item_id: int
@@ -1152,6 +1165,10 @@ __all__ = [
     "DiscoveryItemResponse",
 
     "DiscoveriesResponse",
+
+    "LiveSearchDiscoveriesRequest",
+
+    "LiveSearchDiscoveriesResponse",
 
     "RecommendationItemResponse",
 

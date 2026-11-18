@@ -181,12 +181,21 @@ export async function autonomousProcess() {
   })
 }
 
-export async function autonomousDiscoveries(limit = 100, minScore = 0.0, options = {}, { source, category, sortBy } = {}) {
+export async function autonomousDiscoveries(limit = 100, minScore = 0.0, options = {}, { source, category, sortBy, search } = {}) {
   let url = `/autonomous/discoveries?limit=${limit}&min_score=${minScore}`
   if (source && source !== "all") url += `&source=${encodeURIComponent(source)}`
   if (category && category !== "all") url += `&category=${encodeURIComponent(category)}`
   if (sortBy) url += `&sort_by=${encodeURIComponent(sortBy)}`
+  if (search && search.trim()) url += `&search=${encodeURIComponent(search.trim())}`
   return apiFetch(url, options)
+}
+
+export async function liveSearchDiscoveries(query, limit = 15) {
+  return apiFetch("/autonomous/discoveries/live-search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, limit }),
+  })
 }
 
 export async function deleteDiscovery(itemId) {

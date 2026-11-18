@@ -565,3 +565,108 @@ def fetch_github_releases(limit: int = 15) -> List[Dict[str, Any]]:
                 logger.debug(f"Could not fetch releases for {repo_slug}: {exc}")
 
     return results
+
+
+def search_github_live(query: str, limit: int = 15) -> List[Dict[str, Any]]:
+    """Live on-demand search on GitHub for a user-specified keyword or query.
+
+    Returns parsed repositories scored and formatted for direct ingestion.
+    """
+    clean_query = query.strip()
+    if not clean_query:
+        return []
+
+    params = {
+        "q": clean_query,
+        "sort": "stars",
+        "order": "desc",
+        "per_page": min(limit, 30),
+    }
+
+    results: List[Dict[str, Any]] = []
+    seen_urls: set = set()
+
+    with httpx.Client(timeout=15.0, headers=get_headers()) as client:
+        try:
+            res = client.get(GITHUB_API, params=params)
+            if res.status_code in (401, 403) and "Authorization" in client.headers:
+                unauth_headers = {k: v for k, v in get_headers().items() if k != "Authorization"}
+                res = client.get(GITHUB_API, params=params, headers=unauth_headers)
+
+            if res.status_code in (403, 429):
+                logger.warning(f"[GITHUB LIVE SEARCH] Rate limited ({res.status_code}): {res.text[:120]}")
+                return []
+
+            if res.status_code == 422:
+                # Retry with simple query words if qualifiers caused 422
+                words = [w for w in clean_query.split() if ":" not in w]
+                params["q"] = " ".join(words[:3]) if words else clean_query[:30]
+                res = client.get(GITHUB_API, params=params)
+
+            res.raise_for_status()
+            data = res.json()
+
+            for repo in data.get("items", []):
+                html_url = repo.get("html_url")
+                if not html_url or html_url in seen_urls:
+                    continue
+                seen_urls.add(html_url)
+
+                created_at = repo.get("created_at")
+                age_days = 1.0
+                if created_at:
+                    try:
+                        created_dt = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+                        age_days = max((datetime.now(timezone.utc) - created_dt).total_seconds() / 86400.0, 1.0)
+                    except ValueError:
+                        pass
+
+                stars = int(repo.get("stargazers_count") or 0)
+                stars_per_day = round(stars / age_days, 2)
+                analysis = analyze_github_repository(repo)
+
+                # Infer category from topics, name, and description
+                topics = [t.lower() for t in repo.get("topics") or []]
+                text = f"{repo.get('name', '')} {repo.get('description', '')} {' '.join(topics)}".lower()
+                category = "developer_tools"
+                if any(k in text for k in ("test", "qa", "playwright", "cypress", "jest", "pytest", "spec")):
+                    category = "qa_testing_tools"
+                elif any(k in text for k in ("agent", "agentic", "swarm", "autonomous")):
+                    category = "agentic_ai_systems"
+                elif any(k in text for k in ("mcp", "model context protocol")):
+                    category = "mcp_ecosystem"
+                elif any(k in text for k in ("llm", "rag", "langchain", "prompt")):
+                    category = "ai_llm_apps"
+                elif any(k in text for k in ("mobile", "react-native", "expo")):
+                    category = "mobile_react_native"
+
+                results.append({
+                    "external_id": html_url,
+                    "title": repo.get("full_name") or repo.get("name"),
+                    "url": html_url,
+                    "description": repo.get("description") or "",
+                    "source": "github",
+                    "category": category,
+                    "published_at": (
+                        datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+                        if created_at
+                        else datetime.now(timezone.utc)
+                    ),
+                    "metadata": {
+                        "stars": stars,
+                        "forks": int(repo.get("forks_count") or 0),
+                        "language": repo.get("language") or "",
+                        "topics": repo.get("topics") or [],
+                        "owner": (repo.get("owner") or {}).get("login", ""),
+                        "updated_at": repo.get("updated_at"),
+                        "created_at": repo.get("created_at"),
+                        "default_branch": repo.get("default_branch", "main"),
+                        "license": (repo.get("license") or {}).get("name") if repo.get("license") else None,
+                        "average_stars_per_day_since_creation": stars_per_day,
+                        "analysis": analysis,
+                    },
+                })
+        except Exception as exc:
+            logger.warning(f"[GITHUB LIVE SEARCH] Failed for '{clean_query}': {exc}")
+
+    return results

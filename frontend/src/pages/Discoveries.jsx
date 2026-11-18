@@ -18,6 +18,8 @@ import {
   BoltIcon,
   TrashIcon,
   ClockIcon,
+  TerminalIcon,
+  BookOpenIcon,
 } from "../components/common/Icons";
 import {
   runDeepRepoAnalysis,
@@ -27,6 +29,7 @@ import {
   createRepoExperiment,
   updateRepoExperiment,
   deleteRepoExperiment,
+  liveSearchDiscoveries,
 } from "../services/api";
 import { FeedbackButtons } from "../components/common/FeedbackButtons";
 import { getSectionKicker } from "../components/layout/navigation";
@@ -53,6 +56,7 @@ import {
   formatCategoryLabel,
   getTechnologyTags,
 } from "../utils/categories";
+import { getSetupGuide, parseRepoInfo } from "../utils/setupGuide";
 
 const LANGUAGE_COLORS = {
   python: "#3572A5",
@@ -120,6 +124,8 @@ export function Discoveries({
   const [isDeletingId, setIsDeletingId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
   const [feedbackBusyId, setFeedbackBusyId] = useState(null);
+  const [isLiveSearching, setIsLiveSearching] = useState(false);
+  const [liveDiscoveredItems, setLiveDiscoveredItems] = useState([]);
 
   // Deep Repo Investigation Dossier state
   const [dossierModalItem, setDossierModalItem] = useState(null);
@@ -130,12 +136,20 @@ export function Discoveries({
   const [isPromoting, setIsPromoting] = useState(false);
   const [copiedCodeSnippet, setCopiedCodeSnippet] = useState(false);
 
+  // Multi-OS Setup & Quickstart Guide state
+  const [setupGuideExp, setSetupGuideExp] = useState(null);
+  const [setupGuideOs, setSetupGuideOs] = useState("macos"); // "macos" | "linux" | "windows" | "docker"
+  const [copiedStepIndex, setCopiedStepIndex] = useState(null);
+  const [copiedAllScript, setCopiedAllScript] = useState(false);
+  const [isMarkingStageProgress, setIsMarkingStageProgress] = useState(false);
+
   // Close modals on Escape key
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === "Escape") {
         setSelectedItem(null);
         setDossierModalItem(null);
+        setSetupGuideExp(null);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -149,10 +163,22 @@ export function Discoveries({
 
   useEffect(() => setSearch(initialSearch), [initialSearch]);
 
-  // Merge discoveries and raw research items ensuring normalized schema (filtering out legacy arXiv preprints)
+  // Merge discoveries, live searched items, and raw research items ensuring normalized schema
   const allItems = useMemo(() => {
     const base = discoveries.length > 0 ? discoveries : rawItems;
-    return base
+    // Combine liveDiscoveredItems at the top and deduplicate
+    const merged = [...liveDiscoveredItems, ...base];
+    const seen = new Set();
+    const uniqueBase = [];
+    for (const it of merged) {
+      const key = it.id ? `id:${it.id}` : it.url ? `url:${it.url}` : it.title;
+      if (!seen.has(key)) {
+        seen.add(key);
+        uniqueBase.push(it);
+      }
+    }
+
+    return uniqueBase
       .filter(
         (r) =>
           !String(r.source || "")
@@ -289,14 +315,29 @@ export function Discoveries({
         matchScore = item.overall_score != null && item.overall_score < 80;
 
       const sLower = search.trim().toLowerCase();
-      const matchSearch =
-        !sLower ||
-        item.title?.toLowerCase().includes(sLower) ||
-        item.description?.toLowerCase().includes(sLower) ||
-        item.category?.toLowerCase().includes(sLower) ||
-        item.source?.toLowerCase().includes(sLower) ||
-        (Array.isArray(item.topics) && item.topics.some((t) => String(t).toLowerCase().includes(sLower))) ||
-        (item.language && String(item.language).toLowerCase().includes(sLower));
+      const matchSearch = (() => {
+        if (!sLower) return true;
+        const corpus = `${item.title || ""} ${item.description || ""} ${item.category || ""} ${item.source || ""} ${(item.topics || []).join(" ")} ${item.language || ""}`.toLowerCase();
+        if (corpus.includes(sLower)) return true;
+
+        // Tokenized word matching (handles multi-word queries like "testcase documentation agent")
+        const rawWords = sLower.split(/[\s,+/_-]+/).filter((w) => w.length > 1);
+        if (rawWords.length === 0) return true;
+
+        // 1. If all individual search words appear in the item corpus
+        if (rawWords.every((w) => corpus.includes(w))) return true;
+
+        // 2. Sub-token matching (handles compound words: "testcase" matches "test" + "case", "doc" matches "documentation")
+        const subTokens = [];
+        rawWords.forEach((w) => {
+          subTokens.push(w);
+          if (w.includes("testcase")) subTokens.push("test", "case");
+          if (w.startsWith("doc")) subTokens.push("doc");
+          if (w.endsWith("s") && w.length > 3) subTokens.push(w.slice(0, -1));
+        });
+        const matched = subTokens.filter((w) => corpus.includes(w));
+        return matched.length >= Math.min(2, rawWords.length);
+      })();
 
       let matchTech = true;
       if (techFilter !== "all") {
@@ -420,6 +461,48 @@ export function Discoveries({
     setSortBy("score_desc");
     setSearch("");
     setCurrentPage(1);
+  };
+
+  const handleTriggerLiveSearch = async () => {
+    const q = search.trim();
+    if (!q) {
+      toast.info("Please enter a keyword to search live sources.");
+      return;
+    }
+    setIsLiveSearching(true);
+    try {
+      const res = await liveSearchDiscoveries(q, 15);
+      if (res.items && res.items.length > 0) {
+        setLiveDiscoveredItems((prev) => {
+          const prevKeys = new Set(prev.map((i) => i.id || i.external_id || i.url));
+          const fresh = res.items.filter((i) => !prevKeys.has(i.id || i.external_id || i.url));
+          return [...fresh, ...prev];
+        });
+      }
+      if (res.new_count > 0) {
+        toast.success(
+          `Found ${res.total_found} live sources (${res.new_count} newly indexed to your feed)!`,
+          { title: "⚡ Live Discovery Complete" }
+        );
+      } else if (res.total_found > 0) {
+        toast.info(
+          `Synced ${res.total_found} matching live sources to your feed.`,
+          { title: "⚡ Live Search Synced" }
+        );
+      } else {
+        toast.warning(
+          `No live repositories found for "${q}". Try another keyword or broader query.`,
+          { title: "No Live Results" }
+        );
+      }
+      if (onFetchDiscoveries) {
+        await onFetchDiscoveries(radarLimit, q);
+      }
+    } catch (err) {
+      toast.error(err.message || "Live search failed. Please verify network access.");
+    } finally {
+      setIsLiveSearching(false);
+    }
   };
 
   const handleCopyCitation = async (item, e) => {
@@ -982,7 +1065,13 @@ export function Discoveries({
                   className="disc-search-input"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search discoveries by title, topic, or source…"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && search.trim() && !isLiveSearching) {
+                      e.preventDefault();
+                      handleTriggerLiveSearch();
+                    }
+                  }}
+                  placeholder="Search discoveries or type keyword and press Enter for Live Search…"
                 />
                 {search && (
                   <button
@@ -992,6 +1081,22 @@ export function Discoveries({
                     onClick={() => setSearch("")}
                   >
                     <XIcon size={13} />
+                  </button>
+                )}
+                {search.trim() && (
+                  <button
+                    type="button"
+                    className="disc-search-live-trigger"
+                    title={`Search live GitHub & Web sources for "${search}"`}
+                    onClick={handleTriggerLiveSearch}
+                    disabled={isLiveSearching}
+                  >
+                    {isLiveSearching ? (
+                      <span className="disc-live-spinner" />
+                    ) : (
+                      <SparklesIcon size={12} color="#06b6d4" />
+                    )}
+                    <span>{isLiveSearching ? "Searching…" : "Live Search"}</span>
                   </button>
                 )}
               </div>
@@ -1257,7 +1362,41 @@ export function Discoveries({
               <Skeleton variant="card" lines={4} />
             </div>
           ) : filteredAndSorted.length === 0 ? (
-            hasActiveFilters ? (
+            search.trim() ? (
+              <Card variant="glass" className="disc-live-fallback-card">
+                <div className="disc-live-fallback-body">
+                  <div className="disc-live-fallback-icon-wrap">
+                    <SparklesIcon size={24} color="#06b6d4" />
+                  </div>
+                  <div className="disc-live-fallback-copy">
+                    <h3 className="disc-live-fallback-title">
+                      No local discoveries found for &quot;{search}&quot;
+                    </h3>
+                    <p className="disc-live-fallback-desc">
+                      This topic or repository isn&apos;t in your local index yet. Click below to trigger a live on-demand scan across GitHub and live web sources, evaluate matching tools, and pull them directly into your feed.
+                    </p>
+                  </div>
+                </div>
+                <div className="disc-live-fallback-actions">
+                  <Button
+                    variant="primary"
+                    size="md"
+                    loading={isLiveSearching}
+                    onClick={handleTriggerLiveSearch}
+                  >
+                    <SparklesIcon size={14} />
+                    <span>Search Live on GitHub &amp; Web</span>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleResetFilters}
+                  >
+                    Clear Filters
+                  </Button>
+                </div>
+              </Card>
+            ) : hasActiveFilters ? (
               <EmptyState
                 icon={<SearchIcon size={24} />}
                 title="No discoveries match your current filter criteria"
@@ -1286,7 +1425,6 @@ export function Discoveries({
                 const score = item.overall_score;
                 const isBreakthrough = score >= 90;
                 const isHigh = score >= 80;
-                const isNew = isDiscoveryNew(item.first_seen_at);
                 const isToday = isDiscoveryToday(item.first_seen_at);
                 const timeAgo = formatRelativeTime(item.first_seen_at);
 
@@ -1310,7 +1448,7 @@ export function Discoveries({
                   <Card
                     key={item.id}
                     variant="glass"
-                    className={`disc-card ${isBreakthrough ? "is-breakthrough" : ""} ${isToday ? "disc-card--today disc-card--new" : isNew ? "disc-card--new" : ""}`.trim()}
+                    className={`disc-card ${isBreakthrough ? "is-breakthrough" : ""} ${isToday ? "disc-card--today disc-card--new" : ""}`.trim()}
                     onClick={() => setSelectedItem(item)}
                   >
                     <div className="disc-card__header">
@@ -1332,23 +1470,15 @@ export function Discoveries({
                         </span>
 
                         {/* Newly Discovered Indicators */}
-                        {isToday ? (
+                        {isToday && (
                           <span
                             className="disc-badge-new disc-badge-new--today"
-                            title="Discovered today (last 24 hours)"
+                            title="Discovered today"
                           >
                             <span className="disc-badge-pulse" />
                             <span>NEW TODAY</span>
                           </span>
-                        ) : isNew ? (
-                          <span
-                            className="disc-badge-new"
-                            title="Discovered recently (last 48 hours)"
-                          >
-                            <span className="disc-badge-pulse" />
-                            <span>NEW</span>
-                          </span>
-                        ) : null}
+                        )}
                       </div>
 
                       <div className="disc-card__header-right">
@@ -1597,11 +1727,9 @@ export function Discoveries({
                               }}
                             >
                               <span>{item.title}</span>
-                              {isDiscoveryToday(item.first_seen_at) ? (
+                              {isDiscoveryToday(item.first_seen_at) && (
                                 <span className="disc-badge-new disc-badge-new--today" style={{ fontSize: 9, padding: "1px 5px" }}>NEW TODAY</span>
-                              ) : isDiscoveryNew(item.first_seen_at) ? (
-                                <span className="disc-badge-new" style={{ fontSize: 9, padding: "1px 5px" }}>NEW</span>
-                              ) : null}
+                              )}
                               {item.isRepo && (
                                 <Pill tone="neutral">
                                   <GithubIcon size={10} />
@@ -2159,59 +2287,79 @@ export function Discoveries({
                                 justifyContent: "space-between",
                                 alignItems: "center",
                                 marginTop: "0.25rem",
+                                gap: "0.4rem",
                               }}
                             >
                               <Button
-                                variant="ghost"
+                                variant="secondary"
                                 size="sm"
-                                onClick={async () => {
-                                  try {
-                                    await createProductBlueprint({
-                                      name: `${exp.repo_name} MVP`,
-                                      tagline:
-                                        exp.description ||
-                                        `Platform MVP derived from ${exp.repo_name}`,
-                                      architecture_summary: `Derived from hands-on experimentation with ${exp.repo_name} (${exp.repo_url}).`,
-                                      tech_stack: {
-                                        primary: exp.primary_language,
-                                        base: exp.repo_name,
-                                      },
-                                      mvp_roadmap: [
-                                        "Phase 1: Environment and container setup",
-                                        "Phase 2: Core service integration",
-                                        "Phase 3: Automated tests and telemetry",
-                                        "Phase 4: Production deployment",
-                                      ],
-                                    });
-                                    toast.success(
-                                      `Promoted "${exp.repo_name}" to Product Blueprint!`,
-                                      {
-                                        title: "Blueprint Created",
-                                      },
-                                    );
-                                  } catch (err) {
-                                    toast.error(
-                                      err.message || "Failed to promote",
-                                      { title: "Error" },
-                                    );
-                                  }
+                                onClick={() => {
+                                  setSetupGuideExp(exp);
+                                  setSetupGuideOs("macos");
+                                  setCopiedStepIndex(null);
+                                  setCopiedAllScript(false);
                                 }}
-                                title="Promote experiment into Product Lab Blueprint"
+                                title="Open Multi-OS Setup & Quickstart Guide (macOS, Linux, Windows, Docker)"
                               >
-                                <BlueprintIcon size={12} />
-                                <span style={{ fontSize: "0.75rem" }}>
-                                  Blueprint
+                                <TerminalIcon size={12} color="var(--cyan)" />
+                                <span style={{ fontSize: "0.75rem", fontWeight: 600 }}>
+                                  Setup Guide
                                 </span>
                               </Button>
 
-                              <Button
-                                variant="danger"
-                                size="sm"
-                                onClick={() => handleDeleteExperiment(exp.id)}
-                                title="Delete from experiment pipeline"
-                              >
-                                <TrashIcon size={12} />
-                              </Button>
+                              <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={async () => {
+                                    try {
+                                      await createProductBlueprint({
+                                        name: `${exp.repo_name} MVP`,
+                                        tagline:
+                                          exp.description ||
+                                          `Platform MVP derived from ${exp.repo_name}`,
+                                        architecture_summary: `Derived from hands-on experimentation with ${exp.repo_name} (${exp.repo_url}).`,
+                                        tech_stack: {
+                                          primary: exp.primary_language,
+                                          base: exp.repo_name,
+                                        },
+                                        mvp_roadmap: [
+                                          "Phase 1: Environment and container setup",
+                                          "Phase 2: Core service integration",
+                                          "Phase 3: Automated tests and telemetry",
+                                          "Phase 4: Production deployment",
+                                        ],
+                                      });
+                                      toast.success(
+                                        `Promoted "${exp.repo_name}" to Product Blueprint!`,
+                                        {
+                                          title: "Blueprint Created",
+                                        },
+                                      );
+                                    } catch (err) {
+                                      toast.error(
+                                        err.message || "Failed to promote",
+                                        { title: "Error" },
+                                      );
+                                    }
+                                  }}
+                                  title="Promote experiment into Product Lab Blueprint"
+                                >
+                                  <BlueprintIcon size={12} />
+                                  <span style={{ fontSize: "0.75rem" }}>
+                                    Blueprint
+                                  </span>
+                                </Button>
+
+                                <Button
+                                  variant="danger"
+                                  size="sm"
+                                  onClick={() => handleDeleteExperiment(exp.id)}
+                                  title="Delete from experiment pipeline"
+                                >
+                                  <TrashIcon size={12} />
+                                </Button>
+                              </div>
                             </div>
                           </Card>
                         );
@@ -2395,6 +2543,30 @@ export function Discoveries({
               </div>
 
               <div className="disc-modal__footer-right">
+                {selectedItem.isRepo && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setSetupGuideExp({
+                        repo_name: selectedItem.title,
+                        repo_url: selectedItem.url,
+                        primary_language: selectedItem.language,
+                        description: selectedItem.description,
+                        stage: "backlog",
+                        checklist: {},
+                      });
+                      setSetupGuideOs("macos");
+                      setCopiedStepIndex(null);
+                      setCopiedAllScript(false);
+                    }}
+                    title="Open Multi-OS Setup & Quickstart Guide"
+                  >
+                    <TerminalIcon size={14} color="var(--cyan)" />
+                    <span>Setup Guide</span>
+                  </Button>
+                )}
+
                 {selectedItem.isRepo && (
                   <Button
                     variant="secondary"
@@ -3032,6 +3204,279 @@ export function Discoveries({
           </div>
         </div>
       )}
+
+      {/* 9. Multi-OS Setup & Quickstart Guide Modal */}
+      {setupGuideExp && (() => {
+        const guide = getSetupGuide(setupGuideExp, setupGuideOs);
+        const info = parseRepoInfo(setupGuideExp);
+        const isClonedDone = !!(setupGuideExp.checklist?.cloned);
+
+        const handleCopyCode = (text, idx) => {
+          navigator.clipboard.writeText(text);
+          setCopiedStepIndex(idx);
+          toast.success("Command copied to clipboard!");
+          setTimeout(() => setCopiedStepIndex(null), 2000);
+        };
+
+        const handleCopyAll = () => {
+          navigator.clipboard.writeText(guide.allCommandsScript);
+          setCopiedAllScript(true);
+          toast.success(`Copied all ${guide.osName} setup commands!`);
+          setTimeout(() => setCopiedAllScript(false), 2200);
+        };
+
+        const handleAdvanceStage = async () => {
+          if (!setupGuideExp.id) return;
+          setIsMarkingStageProgress(true);
+          try {
+            await handleUpdateExperimentChecklist(setupGuideExp.id, "cloned", true);
+            if (setupGuideExp.stage === "backlog") {
+              await handleUpdateExperimentStage(setupGuideExp.id, "cloned");
+            }
+            setSetupGuideExp((prev) => ({
+              ...prev,
+              stage: prev.stage === "backlog" ? "cloned" : prev.stage,
+              checklist: { ...(prev.checklist || {}), cloned: true },
+            }));
+            toast.success(`"Clone repo & setup env" marked complete! Moved to "Cloned & Local" stage.`, {
+              title: "Setup Verified",
+            });
+          } catch (err) {
+            toast.error(err.message || "Failed to update experiment progress");
+          } finally {
+            setIsMarkingStageProgress(false);
+          }
+        };
+
+        return (
+          <div
+            className="lab-modal-backdrop"
+            onClick={() => setSetupGuideExp(null)}
+          >
+            <div
+              className="lab-modal disc-modal disc-modal--setup-guide"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="setup-guide-modal-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header Top */}
+              <div className="disc-modal__top">
+                <div className="disc-modal__badges">
+                  <Pill tone="cyan">
+                    <TerminalIcon size={13} />
+                    <span>Setup & Quickstart Guide</span>
+                  </Pill>
+                  <Pill tone="neutral">
+                    <span>{info.language}</span>
+                  </Pill>
+                  {setupGuideExp.stage && (
+                    <Pill tone={setupGuideExp.stage === "cloned" ? "cyan" : "amber"}>
+                      Stage: {setupGuideExp.stage}
+                    </Pill>
+                  )}
+                  {info.isBrowserOrQA && (
+                    <Pill tone="violet">Browser / QA Tool</Pill>
+                  )}
+                  {info.isAgentOrLLM && (
+                    <Pill tone="violet">AI / Agentic Stack</Pill>
+                  )}
+                </div>
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  pill
+                  onClick={() => setSetupGuideExp(null)}
+                  aria-label="Close setup guide"
+                >
+                  <XIcon size={16} />
+                </Button>
+              </div>
+
+              {/* Title & Description */}
+              <div>
+                <h2
+                  id="setup-guide-modal-title"
+                  className="disc-modal__title"
+                  style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
+                >
+                  <span>{info.rawName || info.folderName}</span>
+                </h2>
+                <p className="disc-modal__summary" style={{ marginTop: 8, marginBottom: 0 }}>
+                  {setupGuideExp.description || "Follow these reproducible, copy-paste terminal steps to clone, configure virtual environment, and run this repository on your workstation."}
+                </p>
+              </div>
+
+              {/* OS Selection Ribbon */}
+              <div className="disc-setup__os-bar">
+                <div className="disc-setup__os-tabs">
+                  {[
+                    { id: "macos", label: "macOS", icon: "🍏", hint: "brew / zsh" },
+                    { id: "linux", label: "Linux", icon: "🐧", hint: "apt / bash" },
+                    { id: "windows", label: "Windows", icon: "🪟", hint: "PowerShell" },
+                    { id: "docker", label: "Docker", icon: "🐳", hint: "Container" },
+                  ].map((osItem) => (
+                    <button
+                      key={osItem.id}
+                      type="button"
+                      className={`disc-setup__os-btn ${setupGuideOs === osItem.id ? "is-active" : ""}`}
+                      onClick={() => setSetupGuideOs(osItem.id)}
+                    >
+                      <span>{osItem.icon}</span>
+                      <span>{osItem.label}</span>
+                      <span style={{ fontSize: "10.5px", opacity: 0.75 }}>({osItem.hint})</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleCopyAll}
+                    title={`Copy complete terminal script for ${guide.osName}`}
+                  >
+                    {copiedAllScript ? (
+                      <CheckCircleIcon size={13} color="var(--success-text)" />
+                    ) : (
+                      <CopyIcon size={13} />
+                    )}
+                    <span>{copiedAllScript ? `Copied ${guide.osName} Script!` : `Copy All (${guide.osName})`}</span>
+                  </Button>
+
+                  {setupGuideExp.id && (
+                    <Button
+                      variant={isClonedDone ? "secondary" : "success"}
+                      size="sm"
+                      onClick={handleAdvanceStage}
+                      loading={isMarkingStageProgress}
+                      disabled={isClonedDone}
+                      title={isClonedDone ? "Already marked cloned" : "Mark checklist item 'Clone repo & setup env' as done and advance to Cloned & Local"}
+                    >
+                      {isClonedDone ? (
+                        <>
+                          <CheckCircleIcon size={13} color="var(--success-text)" />
+                          <span>Cloned & Local</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>✓ Mark Setup Done</span>
+                        </>
+                      )}
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {/* Step-by-Step Instructions */}
+              <div className="disc-setup__step-list">
+                {guide.steps.map((st, idx) => (
+                  <div key={st.step} className="disc-setup__step-card">
+                    <div className="disc-setup__step-header">
+                      <span className="disc-setup__step-num">Step {st.step}</span>
+                      <span className="disc-setup__step-title">{st.title}</span>
+                    </div>
+
+                    <div className="disc-setup__step-desc">{st.explanation}</div>
+
+                    <div className="disc-setup__terminal">
+                      <div className="disc-setup__terminal-bar">
+                        <span>{guide.shell}</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleCopyCode(st.command, idx)}
+                          style={{ padding: "2px 8px", fontSize: "11px", height: "auto" }}
+                        >
+                          {copiedStepIndex === idx ? (
+                            <>
+                              <CheckCircleIcon size={12} color="var(--success-text)" />
+                              <span style={{ color: "var(--success-text)" }}>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <CopyIcon size={12} />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                      <pre className="disc-setup__terminal-code">
+                        <code>{st.command}</code>
+                      </pre>
+                    </div>
+
+                    {st.tip && (
+                      <div className="disc-setup__step-tip">
+                        <span>💡</span>
+                        <span>{st.tip}</span>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Troubleshooting / Gotchas */}
+              {guide.troubleshooting && guide.troubleshooting.length > 0 && (
+                <div className="disc-setup__troubleshoot">
+                  <div className="disc-setup__troubleshoot-title">
+                    <span>⚠️</span>
+                    <span>{guide.osName} Gotchas & Quick Fixes</span>
+                  </div>
+                  <ul className="disc-setup__troubleshoot-list">
+                    {guide.troubleshooting.map((item, tIdx) => (
+                      <li key={tIdx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Footer */}
+              <div className="disc-modal__footer">
+                <a
+                  href={info.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ui-btn ui-btn--ghost ui-btn--sm"
+                >
+                  <GithubIcon size={14} />
+                  <span>View Repository on GitHub</span>
+                  <ExternalLinkIcon size={12} />
+                </a>
+
+                <div className="disc-modal__footer-right">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      handleDeepInvestigation({
+                        title: info.rawName,
+                        url: info.url,
+                        source: "github",
+                        isRepo: true,
+                        language: info.language,
+                        description: setupGuideExp.description,
+                      });
+                    }}
+                  >
+                    <SparklesIcon size={14} color="var(--cyan)" />
+                    <span>Deep Architecture Dossier</span>
+                  </Button>
+
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSetupGuideExp(null)}
+                  >
+                    <span>Close</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -48,6 +48,8 @@ from app.api.schemas import (
     DeepAgentRunResponse,
     DiscoveriesResponse,
     DiscoveryItemResponse,
+    LiveSearchDiscoveriesRequest,
+    LiveSearchDiscoveriesResponse,
     FeedbackRequest,
     FeedbackResponse,
     DocumentsResponse,
@@ -2877,6 +2879,7 @@ def autonomous_discoveries(
     source: Optional[str] = None,
     category: Optional[str] = None,
     sort_by: Optional[str] = None,
+    search: Optional[str] = None,
 ) -> DiscoveriesResponse:
     dm = DiscoveryManager()
     items = dm.get_top_items(
@@ -2885,6 +2888,7 @@ def autonomous_discoveries(
         source=source,
         category=category,
         sort_by=sort_by,
+        search=search,
     )
     with SessionLocal() as db:
         from sqlalchemy import func
@@ -2902,6 +2906,19 @@ def autonomous_discoveries(
         count=len(items),
         total_count=total_in_db,
     )
+
+
+@router.post(
+    "/autonomous/discoveries/live-search",
+    response_model=LiveSearchDiscoveriesResponse,
+)
+def live_search_discoveries(req: LiveSearchDiscoveriesRequest) -> LiveSearchDiscoveriesResponse:
+    query = (req.query or "").strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="Query cannot be empty")
+    dm = DiscoveryManager()
+    result = dm.ingest_live_search(query=query, limit=req.limit or 15)
+    return LiveSearchDiscoveriesResponse(**result)
 
 
 @router.delete("/autonomous/discoveries/{item_id}")

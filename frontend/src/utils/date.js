@@ -40,13 +40,17 @@ export function formatRelativeTime(raw, fallback = "") {
   return dt.toLocaleDateString("en-IN", { month: "short", day: "numeric" })
 }
 
-export function isDiscoveryNew(raw, thresholdHours = 48) {
+export function isDiscoveryToday(raw) {
   const dt = parseUtcDate(raw)
   if (!dt) return false
-  const diffHrs = (Date.now() - dt.getTime()) / (1000 * 60 * 60)
-  return diffHrs >= 0 && diffHrs <= thresholdHours
+  const now = new Date()
+  return (
+    dt.getFullYear() === now.getFullYear() &&
+    dt.getMonth() === now.getMonth() &&
+    dt.getDate() === now.getDate()
+  )
 }
 
-export function isDiscoveryToday(raw) {
-  return isDiscoveryNew(raw, 24)
+export function isDiscoveryNew(raw) {
+  return isDiscoveryToday(raw)
 }

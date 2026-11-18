@@ -396,6 +396,36 @@ class TestOdysseusFeatures(unittest.TestCase):
             shutil.rmtree(target_path)
         self.client.delete(f"/api/product/blueprints/{bp_id}")
 
+    @patch("app.collectors.github.search_github_live")
+    def test_live_search_discoveries_endpoint(self, mock_search):
+        mock_search.return_value = [
+            {
+                "external_id": "https://github.com/mock-org/testcase-agent",
+                "title": "mock-org/testcase-agent",
+                "url": "https://github.com/mock-org/testcase-agent",
+                "description": "Agentic AI automated testcase generator and documentation tool",
+                "source": "github",
+                "category": "qa_testing_tools",
+                "published_at": None,
+                "metadata": {
+                    "stars": 450,
+                    "forks": 32,
+                    "language": "Python",
+                    "topics": ["qa", "agentic-ai", "testing"],
+                },
+            }
+        ]
+
+        res = self.client.post(
+            "/api/autonomous/discoveries/live-search",
+            json={"query": "testcase documentation agent", "limit": 5},
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["query"], "testcase documentation agent")
+        self.assertGreaterEqual(data["total_found"], 1)
+        self.assertGreaterEqual(data["new_count"], 0)
+
 
 
 

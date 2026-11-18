@@ -393,8 +393,9 @@ class DiscoveryManager:
         source: Optional[str] = None,
         category: Optional[str] = None,
         sort_by: Optional[str] = None,
+        search: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        from sqlalchemy import func
+        from sqlalchemy import func, or_
 
         with SessionLocal() as db:
             conditions = [
@@ -408,6 +409,17 @@ class DiscoveryManager:
                 conditions.append(DiscoveredItem.source == source)
             if category and category != "all":
                 conditions.append(DiscoveredItem.category == category)
+
+            if search and search.strip():
+                clean_terms = [w.strip() for w in search.strip().split() if len(w.strip()) > 1]
+                for term in clean_terms:
+                    conditions.append(
+                        or_(
+                            DiscoveredItem.title.ilike(f"%{term}%"),
+                            DiscoveredItem.description.ilike(f"%{term}%"),
+                            DiscoveredItem.category.ilike(f"%{term}%"),
+                        )
+                    )
 
             if sort_by == "newest":
                 order_clause = DiscoveredItem.first_seen_at.desc()
@@ -496,6 +508,99 @@ class DiscoveryManager:
                 for r in rows
 
             ]
+
+    def ingest_live_search(self, query: str, limit: int = 15) -> Dict[str, Any]:
+        """Perform on-demand live search on GitHub and web sources, evaluate, and persist new items."""
+        from app.collectors.github import search_github_live
+        from app.services.search_engine import SearchEngineService
+
+        clean_query = query.strip()
+        if not clean_query:
+            return {"query": query, "new_count": 0, "total_found": 0, "items": []}
+
+        # 1. GitHub Live Search
+        github_items = search_github_live(clean_query, limit=limit)
+
+        # 2. Web search fallback / complementary
+        web_items = []
+        try:
+            se = SearchEngineService()
+            web_results = se.search_web(clean_query, limit=5, focus="code")
+            for w in web_results:
+                w_url = w.get("url")
+                if not w_url or "github.com" in w_url:
+                    continue
+                web_items.append({
+                    "external_id": w_url,
+                    "title": w.get("title") or clean_query,
+                    "url": w_url,
+                    "description": w.get("snippet") or w.get("content") or "",
+                    "source": "web",
+                    "category": "developer_tools",
+                    "published_at": datetime.now(timezone.utc),
+                    "metadata": {
+                        "domain": w.get("domain", ""),
+                        "author": w.get("author", ""),
+                    },
+                })
+        except Exception as e:
+            logger.debug(f"[LIVE SEARCH WEB] {e}")
+
+        all_candidates = github_items + web_items
+        new_stored = []
+
+        for candidate in all_candidates:
+            ext_id = candidate.get("external_id")
+            source = candidate.get("source", "github")
+            if not ext_id:
+                continue
+
+            scores = self.score_item(candidate)
+            is_dup = self.is_duplicate(ext_id, source, candidate)
+
+            if not is_dup:
+                stored = self.store_discovered_item(
+                    cycle_id=0,
+                    category=candidate.get("category", "developer_tools"),
+                    item_data=candidate,
+                    scores=scores,
+                )
+                if stored:
+                    new_stored.append(stored)
+
+        logger.info(
+            f"[LIVE SEARCH] '{clean_query}' yielded {len(all_candidates)} items, "
+            f"{len(new_stored)} new discoveries persisted."
+        )
+
+        matching_items = []
+        with SessionLocal() as db:
+            ext_ids = [c["external_id"] for c in all_candidates if c.get("external_id")]
+            if ext_ids:
+                rows = db.query(DiscoveredItem).filter(DiscoveredItem.external_id.in_(ext_ids)).all()
+                for r in rows:
+                    matching_items.append({
+                        "id": r.id,
+                        "external_id": r.external_id,
+                        "source": r.source,
+                        "title": r.title,
+                        "description": r.description,
+                        "url": r.url,
+                        "category": r.category,
+                        "overall_score": r.overall_score,
+                        "recommendation_level": r.recommendation_level,
+                        "feedback_vote": r.feedback_vote,
+                        "metadata": r.metadata_json or {},
+                        "first_seen_at": r.first_seen_at.isoformat() if r.first_seen_at else None,
+                    })
+
+        return {
+            "query": clean_query,
+            "new_count": len(new_stored),
+            "total_found": len(all_candidates),
+            "stored_ids": [s.id for s in new_stored],
+            "items": matching_items,
+        }
 
 
 __all__ = [
