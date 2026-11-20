@@ -1,7 +1,8 @@
-import React from "react"
-import { RefreshIcon } from "../common/Icons"
+import React, { useState } from "react"
+import { RefreshIcon, FileTextIcon } from "../common/Icons"
 import { ReportExportButtons, weeklyBriefingMarkdown } from "../common/ReportExportButtons"
 import { Button, Card, Pill } from "../common/ui"
+import { exportBriefingToVault } from "../../services/api"
 
 export function WeeklyBriefingHero({
   briefing,
@@ -9,6 +10,22 @@ export function WeeklyBriefingHero({
   onRegenerate,
   onNavigate,
 }) {
+  const [savingVault, setSavingVault] = useState(false)
+  const [vaultSaved, setVaultSaved] = useState(false)
+
+  const handleSaveToVault = async () => {
+    if (!briefing?.id) return
+    setSavingVault(true)
+    try {
+      await exportBriefingToVault(briefing.id)
+      setVaultSaved(true)
+      setTimeout(() => setVaultSaved(false), 3000)
+    } catch (e) {
+      console.error("Failed to export briefing to vault", e)
+    } finally {
+      setSavingVault(false)
+    }
+  }
   if (!briefing) {
     return (
       <section className="briefing-empty" aria-label="Weekly founder briefing">
@@ -44,6 +61,18 @@ export function WeeklyBriefingHero({
         </div>
 
         <div className="briefing-hero-actions">
+          {briefing.id && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleSaveToVault}
+              disabled={savingVault || vaultSaved}
+              title="Save weekly briefing as permanent markdown report in Knowledge Vault"
+            >
+              <FileTextIcon size={13} color="var(--obsidian-accent, #A78BFA)" />
+              <span>{vaultSaved ? "Saved to Vault!" : savingVault ? "Saving..." : "Save to Vault"}</span>
+            </Button>
+          )}
           <ReportExportButtons
             title={briefing.title || "Weekly Founder Briefing"}
             filename={`weekly-briefing-${briefing.week_identifier || "latest"}`}

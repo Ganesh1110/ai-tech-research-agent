@@ -155,6 +155,16 @@ from app.api.schemas import (
 
     FrameworkUpdate,
 
+    AgentMemoryItem,
+
+    AgentMemoryListResponse,
+
+    CreateAgentMemoryRequest,
+
+    UpdateAgentMemoryRequest,
+
+    AgentMemoryStatsResponse,
+
 )
 from app.config import settings
 from app.database.db import SessionLocal
@@ -2462,6 +2472,261 @@ def decide_deep_agent_approval(
         code = 404 if err and "not found" in err.lower() else 400
         raise HTTPException(status_code=code, detail=err or "Approval decision failed")
     return {"ok": True, "approval": record}
+
+
+# ---- Persistent Agent Memory Engine ---------------------------------
+
+@router.get("/agent/memory", response_model=AgentMemoryListResponse)
+def get_agent_memories(
+    project_id: str = "default",
+    memory_type: Optional[str] = None,
+    status: Optional[str] = None,
+    trust_level: Optional[str] = None,
+    search: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> AgentMemoryListResponse:
+    from app.agent.deep_memory import MemoryManager
+
+    mgr = MemoryManager()
+    res = mgr.list_memories(
+        project_id=project_id,
+        memory_type=memory_type,
+        status=status,
+        trust_level=trust_level,
+        search=search,
+        limit=limit,
+        offset=offset,
+    )
+    items = [
+        AgentMemoryItem(
+            memory_id=m.memory_id,
+            project_id=m.project_id,
+            memory_type=m.memory_type.value,
+            title=m.title,
+            content=m.content,
+            trust_level=m.trust_level.value,
+            confidence=m.confidence,
+            importance=m.importance,
+            status=m.status.value,
+            source_run_id=m.source_run_id,
+            source_step=m.source_step,
+            source_agent_id=m.source_agent_id,
+            evidence_urls=m.evidence_urls,
+            tags=m.tags,
+            access_count=m.access_count,
+            created_at=m.created_at,
+            updated_at=m.updated_at,
+            last_accessed_at=m.last_accessed_at,
+            expires_at=m.expires_at,
+            linked_doc_id=m.linked_doc_id,
+            metadata=m.metadata,
+            relevance_score=m.relevance_score,
+        )
+        for m in res["memories"]
+    ]
+    return AgentMemoryListResponse(
+        memories=items,
+        total=res["total"],
+        limit=res["limit"],
+        offset=res["offset"],
+    )
+
+
+@router.get("/agent/memory/stats", response_model=AgentMemoryStatsResponse)
+def get_agent_memory_stats(project_id: str = "default") -> AgentMemoryStatsResponse:
+    from app.agent.deep_memory import MemoryManager
+
+    mgr = MemoryManager()
+    stats = mgr.get_stats(project_id=project_id)
+    return AgentMemoryStatsResponse(**stats)
+
+
+@router.post("/agent/memory", response_model=AgentMemoryItem)
+def create_agent_memory(req: CreateAgentMemoryRequest) -> AgentMemoryItem:
+    from app.agent.deep_memory import MemoryManager
+    from app.agent.deep_memory.schemas import (
+        CreateMemoryPayload,
+        MemoryTrustLevel,
+        MemoryType,
+    )
+
+    try:
+        mem_type = MemoryType(req.memory_type.lower())
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Invalid memory_type: {req.memory_type}")
+
+    try:
+        trust_lvl = MemoryTrustLevel(req.trust_level.lower())
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Invalid trust_level: {req.trust_level}")
+
+    payload = CreateMemoryPayload(
+        project_id=req.project_id,
+        memory_type=mem_type,
+        title=req.title,
+        content=req.content,
+        trust_level=trust_lvl,
+        confidence=req.confidence,
+        importance=req.importance,
+        evidence_urls=req.evidence_urls,
+        tags=req.tags,
+        linked_doc_id=req.linked_doc_id,
+        metadata=req.metadata,
+    )
+    mgr = MemoryManager()
+    rec = mgr.create_memory(payload)
+    return AgentMemoryItem(
+        memory_id=rec.memory_id,
+        project_id=rec.project_id,
+        memory_type=rec.memory_type.value,
+        title=rec.title,
+        content=rec.content,
+        trust_level=rec.trust_level.value,
+        confidence=rec.confidence,
+        importance=rec.importance,
+        status=rec.status.value,
+        source_run_id=rec.source_run_id,
+        source_step=rec.source_step,
+        source_agent_id=rec.source_agent_id,
+        evidence_urls=rec.evidence_urls,
+        tags=rec.tags,
+        access_count=rec.access_count,
+        created_at=rec.created_at,
+        updated_at=rec.updated_at,
+        last_accessed_at=rec.last_accessed_at,
+        expires_at=rec.expires_at,
+        linked_doc_id=rec.linked_doc_id,
+        metadata=rec.metadata,
+    )
+
+
+@router.get("/agent/memory/{memory_id}", response_model=AgentMemoryItem)
+def get_agent_memory_detail(memory_id: str) -> AgentMemoryItem:
+    from app.agent.deep_memory import MemoryManager
+
+    mgr = MemoryManager()
+    rec = mgr.get_memory(memory_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail=f"Memory '{memory_id}' not found")
+    return AgentMemoryItem(
+        memory_id=rec.memory_id,
+        project_id=rec.project_id,
+        memory_type=rec.memory_type.value,
+        title=rec.title,
+        content=rec.content,
+        trust_level=rec.trust_level.value,
+        confidence=rec.confidence,
+        importance=rec.importance,
+        status=rec.status.value,
+        source_run_id=rec.source_run_id,
+        source_step=rec.source_step,
+        source_agent_id=rec.source_agent_id,
+        evidence_urls=rec.evidence_urls,
+        tags=rec.tags,
+        access_count=rec.access_count,
+        created_at=rec.created_at,
+        updated_at=rec.updated_at,
+        last_accessed_at=rec.last_accessed_at,
+        expires_at=rec.expires_at,
+        linked_doc_id=rec.linked_doc_id,
+        metadata=rec.metadata,
+        relevance_score=rec.relevance_score,
+    )
+
+
+@router.patch("/agent/memory/{memory_id}", response_model=AgentMemoryItem)
+def update_agent_memory(memory_id: str, req: UpdateAgentMemoryRequest) -> AgentMemoryItem:
+    from app.agent.deep_memory import MemoryManager
+    from app.agent.deep_memory.schemas import (
+        MemoryStatus,
+        MemoryTrustLevel,
+        UpdateMemoryPayload,
+    )
+
+    trust_lvl = None
+    if req.trust_level:
+        try:
+            trust_lvl = MemoryTrustLevel(req.trust_level.lower())
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Invalid trust_level: {req.trust_level}")
+
+    status_val = None
+    if req.status:
+        try:
+            status_val = MemoryStatus(req.status.lower())
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Invalid status: {req.status}")
+
+    payload = UpdateMemoryPayload(
+        title=req.title,
+        content=req.content,
+        trust_level=trust_lvl,
+        confidence=req.confidence,
+        importance=req.importance,
+        status=status_val,
+        tags=req.tags,
+        evidence_urls=req.evidence_urls,
+        linked_doc_id=req.linked_doc_id,
+        metadata=req.metadata,
+    )
+    mgr = MemoryManager()
+    updated = mgr.update_memory(memory_id, payload)
+    if not updated:
+        raise HTTPException(status_code=404, detail=f"Memory '{memory_id}' not found")
+    return AgentMemoryItem(
+        memory_id=updated.memory_id,
+        project_id=updated.project_id,
+        memory_type=updated.memory_type.value,
+        title=updated.title,
+        content=updated.content,
+        trust_level=updated.trust_level.value,
+        confidence=updated.confidence,
+        importance=updated.importance,
+        status=updated.status.value,
+        source_run_id=updated.source_run_id,
+        source_step=updated.source_step,
+        source_agent_id=updated.source_agent_id,
+        evidence_urls=updated.evidence_urls,
+        tags=updated.tags,
+        access_count=updated.access_count,
+        created_at=updated.created_at,
+        updated_at=updated.updated_at,
+        last_accessed_at=updated.last_accessed_at,
+        expires_at=updated.expires_at,
+        linked_doc_id=updated.linked_doc_id,
+        metadata=updated.metadata,
+    )
+
+
+@router.post("/agent/memory/{memory_id}/promote")
+def promote_agent_memory(memory_id: str) -> Dict[str, Any]:
+    from app.agent.deep_memory import MemoryManager
+
+    mgr = MemoryManager()
+    ok = mgr.promote_to_user_approved(memory_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Memory '{memory_id}' not found")
+    return {
+        "ok": True,
+        "memory_id": memory_id,
+        "trust_level": "user_approved",
+        "confidence": 1.0,
+        "message": "Memory promoted to user-approved trust level",
+    }
+
+
+@router.delete("/agent/memory/{memory_id}")
+def delete_agent_memory(memory_id: str, soft: bool = True) -> Dict[str, Any]:
+    from app.agent.deep_memory import MemoryManager
+
+    mgr = MemoryManager()
+    ok = mgr.delete_memory(memory_id, soft=soft)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Memory '{memory_id}' not found")
+    action = "archived" if soft else "deleted"
+    return {"ok": True, "memory_id": memory_id, "action": action}
+
 
 
 def _resolve_authenticated_principal(raw_request: Request) -> str:

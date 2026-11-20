@@ -42,6 +42,7 @@ import { AgentSubAgentTree } from "../components/agent/AgentSubAgentTree"
 import { AgentTelemetryCard } from "../components/agent/AgentTelemetryCard"
 import { AgentRunsHistory } from "../components/agent/AgentRunsHistory"
 import { AgentApprovalsView } from "../components/agent/AgentApprovalsView"
+import { AgentMemoryView } from "../components/agent/AgentMemoryView"
 import { AgentVaultExportModal } from "../components/agent/AgentVaultExportModal"
 import { FormattedMessage } from "../components/common/FormattedMessage"
 import { FeedbackButtons } from "../components/common/FeedbackButtons"
@@ -1219,6 +1220,16 @@ export function Brainstorming({
 
               <button
                 type="button"
+                className={`agent-view-pill ${workspaceView === "memory" ? "is-active" : ""}`}
+                onClick={() => setWorkspaceView("memory")}
+                title="Persistent Agent Memory Engine (Episodic, Semantic, Procedural, Working)"
+              >
+                <BrainIcon size={12} color="var(--obsidian-accent, #A78BFA)" />
+                <span>Memory</span>
+              </button>
+
+              <button
+                type="button"
                 className={`agent-view-pill ${workspaceView === "arena" ? "is-active" : ""}`}
                 onClick={() => setWorkspaceView("arena")}
                 title="Model Benchmark Arena"
@@ -1293,6 +1304,10 @@ export function Brainstorming({
           <AgentApprovalsView
             onSelectRun={handleSelectRun}
             onDecisionMade={() => {}}
+          />
+        ) : workspaceView === "memory" ? (
+          <AgentMemoryView
+            onSelectRun={handleSelectRun}
           />
         ) : (
           <>

@@ -558,13 +558,26 @@ class DeepAgent:
                     pass
 
         effective_deadline = deadline if deadline is not None else new_deadline(budget_seconds)
+        mem_t0 = time.monotonic()
+        mem_tokens_est = 0
         try:
             working_mem = self.memory_manager.build_working_context(
                 objective=objective,
                 project_id=project_id,
             )
-        except Exception:
+            mem_tokens_est = max(1, len(working_mem) // 4) if working_mem else 0
+            mem_latency_ms = (time.monotonic() - mem_t0) * 1000.0
+        except Exception as e:
+            logger.warning("Failed to build working memory context: %s", e)
             working_mem = ""
+            mem_latency_ms = 0.0
+
+        if working_mem:
+            _emit({
+                "type": "memory_context",
+                "injected_tokens": mem_tokens_est,
+                "latency_ms": round(mem_latency_ms, 2),
+            })
         session = DeepAgentSession(
             workspace_root=self.workspace_root,
             max_subagents=self.max_subagents,
@@ -1144,15 +1157,20 @@ class DeepAgent:
                 completed_at=datetime.now().isoformat(),
                 metrics=redact_value(metrics_dict),
             )
-            if final_status == AgentStatus.COMPLETED:
-                try:
-                    mem_stats = self.memory_manager.extract_and_store_from_run(
-                        result_obj,
-                        project_id=project_id,
-                    )
-                    metrics_dict["memory"] = mem_stats
-                except Exception:
-                    pass
+            try:
+                mem_stats = self.memory_manager.extract_and_store_from_run(
+                    result_obj,
+                    project_id=project_id,
+                )
+                metrics_dict["memory"] = mem_stats
+                metrics_dict["memory_telemetry"] = {
+                    "injected_tokens_est": mem_tokens_est,
+                    "retrieval_latency_ms": round(mem_latency_ms, 2),
+                    "injected": bool(working_mem),
+                }
+                result_obj.metrics = redact_value(metrics_dict)
+            except Exception as e:
+                logger.warning("Failed to extract or store memory from run: %s", e)
             _emit({
                 "type": "done",
                 "run_id": result_obj.run_id,

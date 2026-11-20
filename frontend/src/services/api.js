@@ -465,6 +465,64 @@ export async function decideDeepAgentApproval(approvalId, decision, decidedBy = 
   })
 }
 
+// ---- Persistent Agent Memory API ----
+
+export async function fetchAgentMemories({
+  projectId = "default",
+  memoryType = null,
+  status = null,
+  trustLevel = null,
+  search = null,
+  limit = 50,
+  offset = 0,
+} = {}) {
+  const params = new URLSearchParams()
+  params.set("project_id", projectId)
+  if (memoryType) params.set("memory_type", memoryType)
+  if (status) params.set("status", status)
+  if (trustLevel) params.set("trust_level", trustLevel)
+  if (search) params.set("search", search)
+  params.set("limit", String(limit))
+  params.set("offset", String(offset))
+  return apiFetch(`/agent/memory?${params.toString()}`)
+}
+
+export async function fetchAgentMemoryStats(projectId = "default") {
+  return apiFetch(`/agent/memory/stats?project_id=${encodeURIComponent(projectId)}`)
+}
+
+export async function createAgentMemory(payload) {
+  return apiFetch("/agent/memory", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function getAgentMemory(memoryId) {
+  return apiFetch(`/agent/memory/${encodeURIComponent(memoryId)}`)
+}
+
+export async function updateAgentMemory(memoryId, payload) {
+  return apiFetch(`/agent/memory/${encodeURIComponent(memoryId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function promoteAgentMemory(memoryId) {
+  return apiFetch(`/agent/memory/${encodeURIComponent(memoryId)}/promote`, {
+    method: "POST",
+  })
+}
+
+export async function deleteAgentMemory(memoryId, soft = true) {
+  return apiFetch(`/agent/memory/${encodeURIComponent(memoryId)}?soft=${soft ? "true" : "false"}`, {
+    method: "DELETE",
+  })
+}
+
 export async function searchWeb({ query, engine = "all", limit = 6 }) {
   return apiFetch(`/search/web?query=${encodeURIComponent(query)}&engine=${engine}&limit=${limit}`)
 }

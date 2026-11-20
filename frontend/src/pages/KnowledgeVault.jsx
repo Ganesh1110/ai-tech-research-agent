@@ -227,6 +227,23 @@ export function KnowledgeVault({
     setIsEditing(true)
   }
 
+  // Cross-workspace event listener to open specific vault doc or create new/daily notes
+  useEffect(() => {
+    const handleVaultEvent = (e) => {
+      const { docId, isNew, openDailyNote, folder } = e.detail || {}
+      if (docId) {
+        setSelectedDocId(docId)
+        loadDocumentDetail(docId)
+      } else if (openDailyNote) {
+        handleCreateDailyNote()
+      } else if (isNew) {
+        handleCreateNewNote(folder || "Research")
+      }
+    }
+    window.addEventListener("ag-open-vault-doc", handleVaultEvent)
+    return () => window.removeEventListener("ag-open-vault-doc", handleVaultEvent)
+  }, [loadDocumentDetail])
+
   // Wiki Link click handler: resolves link or prompts to create
   const handleWikiLinkClick = async (targetTitle) => {
     try {

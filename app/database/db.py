@@ -415,6 +415,17 @@ def apply_schema_migrations(target_engine=None) -> list[str]:
                     ("deep_agent_usage_events", "actual_billed_cost_usd", "FLOAT"),
                 ),
             ),
+            (
+                "v7_deep_project_memory_persistence",
+                "Add importance, status, last_accessed_at, linked_doc_id, metadata_json to deep_project_memories",
+                (
+                    ("deep_project_memories", "importance", "FLOAT DEFAULT 0.5"),
+                    ("deep_project_memories", "status", "VARCHAR(32) DEFAULT 'active'"),
+                    ("deep_project_memories", "last_accessed_at", "TIMESTAMP"),
+                    ("deep_project_memories", "linked_doc_id", "INTEGER"),
+                    ("deep_project_memories", "metadata_json", "JSON"),
+                ),
+            ),
         ]
 
         for version, description, columns in migrations:

@@ -1579,6 +1579,19 @@ class DeepProjectMemory(Base):
 
     tags_json: Mapped[list] = mapped_column(JSON, default=list)
 
+    importance: Mapped[float] = mapped_column(Float, default=0.5)
+
+    status: Mapped[str] = mapped_column(String(32), default="active")
+
+    last_accessed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    linked_doc_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+
     access_count: Mapped[int] = mapped_column(Integer, default=0)
 
     created_at: Mapped[datetime] = mapped_column(

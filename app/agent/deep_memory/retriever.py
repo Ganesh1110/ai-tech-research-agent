@@ -1,4 +1,4 @@
-"""Hybrid (BM25 + cosine vector) retriever with metadata filtering for Project Memory."""
+"""Hybrid (BM25 + cosine vector) retriever with multi-factor ranking for Project Memory."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import app.database.db as db_module
 from app.agent.deep_memory.schemas import (
     MemoryQuery,
     MemoryRecord,
+    MemoryStatus,
     MemoryTrustLevel,
     MemoryType,
 )
@@ -44,7 +45,7 @@ def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
 
 
 class ProjectMemoryRetriever:
-    """Hybrid BM25 + vector similarity retriever scoped to a project_id."""
+    """Hybrid BM25 + vector similarity retriever with multi-factor ranking."""
 
     def __init__(self, embed_fn=None):
         self.embed_fn = embed_fn
@@ -62,6 +63,17 @@ class ProjectMemoryRetriever:
             q = db.query(DeepProjectMemory).filter(
                 DeepProjectMemory.project_id == query_obj.project_id
             )
+            
+            # Default to active status if not specified
+            if query_obj.statuses:
+                q = q.filter(
+                    DeepProjectMemory.status.in_([s.value for s in query_obj.statuses])
+                )
+            else:
+                q = q.filter(
+                    DeepProjectMemory.status == MemoryStatus.ACTIVE.value
+                )
+
             if query_obj.memory_types:
                 q = q.filter(
                     DeepProjectMemory.memory_type.in_(
@@ -81,6 +93,10 @@ class ProjectMemoryRetriever:
             if query_obj.min_confidence > 0.0:
                 q = q.filter(
                     DeepProjectMemory.confidence >= query_obj.min_confidence
+                )
+            if query_obj.min_importance > 0.0:
+                q = q.filter(
+                    DeepProjectMemory.importance >= query_obj.min_importance
                 )
 
             rows = q.all()
@@ -140,23 +156,59 @@ class ProjectMemoryRetriever:
                 vec_score = _cosine(q_vec, r.embedding_json)
 
             trust_boost = (
-                0.20
+                0.25
                 if r.trust_level == MemoryTrustLevel.USER_APPROVED.value
-                else (0.10 if r.trust_level == MemoryTrustLevel.VERIFIED_EVIDENCE.value else 0.0)
+                else (0.12 if r.trust_level == MemoryTrustLevel.VERIFIED_EVIDENCE.value else 0.0)
             )
-            hybrid = (
-                (0.55 * bm25_norm + 0.35 * vec_score + 0.10 * float(r.confidence))
-                if (q_vec and any(isinstance(c.embedding_json, list) for c in candidates))
-                else (0.85 * bm25_norm + 0.15 * float(r.confidence))
-            ) + trust_boost
 
-            # If query has no matching tokens and no vector match, still rank by confidence/trust if query is empty
-            if q_tokens and bm25_norm == 0.0 and vec_score == 0.0:
+            # Recency factor: exponential decay over 30 days
+            recency = 1.0
+            created_dt = _ensure_utc(r.created_at)
+            if created_dt:
+                age_days = max(0.0, (now - created_dt).total_seconds() / 86400.0)
+                recency = math.exp(-age_days / 30.0)
+
+            importance_score = float(r.importance or 0.5)
+            confidence_score = float(r.confidence or 0.7)
+
+            if q_vec and any(isinstance(c.embedding_json, list) for c in candidates):
+                base_relevance = 0.40 * bm25_norm + 0.30 * vec_score
+            else:
+                base_relevance = 0.65 * bm25_norm
+
+            hybrid = (
+                base_relevance
+                + 0.15 * confidence_score
+                + 0.15 * importance_score
+                + 0.05 * recency
+                + trust_boost
+            )
+
+            # If query has explicit tokens and neither BM25 nor vector matched, skip unless user_approved
+            if q_tokens and bm25_norm == 0.0 and vec_score == 0.0 and r.trust_level != MemoryTrustLevel.USER_APPROVED.value:
                 continue
             scored.append((hybrid, r))
 
         scored.sort(key=lambda pair: pair[0], reverse=True)
         top = scored[: max(1, query_obj.limit)]
+
+        # Update access_count & last_accessed_at in DB
+        top_ids = [r.memory_id for _, r in top]
+        if top_ids:
+            try:
+                with db_module.SessionLocal() as db:
+                    db.query(DeepProjectMemory).filter(
+                        DeepProjectMemory.memory_id.in_(top_ids)
+                    ).update(
+                        {
+                            DeepProjectMemory.access_count: DeepProjectMemory.access_count + 1,
+                            DeepProjectMemory.last_accessed_at: now,
+                        },
+                        synchronize_session=False,
+                    )
+                    db.commit()
+            except Exception:
+                pass
 
         return [
             MemoryRecord(
@@ -167,15 +219,20 @@ class ProjectMemoryRetriever:
                 content=r.content,
                 trust_level=MemoryTrustLevel(r.trust_level),
                 confidence=float(r.confidence),
+                importance=float(r.importance or 0.5),
+                status=MemoryStatus(r.status or "active"),
                 source_run_id=r.source_run_id,
                 source_step=r.source_step,
                 source_agent_id=r.source_agent_id,
                 evidence_urls=list(r.evidence_urls_json or []),
                 tags=list(r.tags_json or []),
-                access_count=int(r.access_count or 0),
+                access_count=int(r.access_count or 0) + 1,
                 created_at=r.created_at.isoformat() if r.created_at else "",
                 updated_at=r.updated_at.isoformat() if r.updated_at else "",
+                last_accessed_at=now.isoformat(),
                 expires_at=r.expires_at.isoformat() if r.expires_at else None,
+                linked_doc_id=r.linked_doc_id,
+                metadata=r.metadata_json or {},
                 relevance_score=round(score, 4),
             )
             for score, r in top

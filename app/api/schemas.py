@@ -1158,6 +1158,75 @@ class FrameworkUpdate(BaseModel):
     docs_url: Optional[str] = Field(None, max_length=500)
     is_active: Optional[bool] = None
 
+
+class AgentMemoryItem(BaseModel):
+    memory_id: str
+    project_id: str
+    memory_type: str
+    title: str
+    content: str
+    trust_level: str
+    confidence: float
+    importance: float = 0.5
+    status: str = "active"
+    source_run_id: Optional[str] = None
+    source_step: Optional[int] = None
+    source_agent_id: str = "coordinator"
+    evidence_urls: List[str] = Field(default_factory=list)
+    tags: List[str] = Field(default_factory=list)
+    access_count: int = 0
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+    last_accessed_at: Optional[str] = None
+    expires_at: Optional[str] = None
+    linked_doc_id: Optional[int] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+    relevance_score: Optional[float] = None
+
+
+class AgentMemoryListResponse(BaseModel):
+    memories: List[AgentMemoryItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class CreateAgentMemoryRequest(BaseModel):
+    project_id: str = "default"
+    memory_type: str = "semantic"
+    title: str
+    content: str
+    trust_level: str = "user_approved"
+    confidence: float = 1.0
+    importance: float = 0.75
+    evidence_urls: List[str] = Field(default_factory=list)
+    tags: List[str] = Field(default_factory=list)
+    linked_doc_id: Optional[int] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class UpdateAgentMemoryRequest(BaseModel):
+    title: Optional[str] = None
+    content: Optional[str] = None
+    trust_level: Optional[str] = None
+    confidence: Optional[float] = None
+    importance: Optional[float] = None
+    status: Optional[str] = None
+    tags: Optional[List[str]] = None
+    evidence_urls: Optional[List[str]] = None
+    linked_doc_id: Optional[int] = None
+    metadata: Optional[Dict[str, Any]] = None
+
+
+class AgentMemoryStatsResponse(BaseModel):
+    total_memories: int
+    by_type: Dict[str, int]
+    by_status: Dict[str, int]
+    by_trust: Dict[str, int]
+    user_approved_count: int
+    verified_evidence_count: int
+    active_count: int
+
 __all__ = [
 
     "AgentRunRequest",
@@ -1345,5 +1414,15 @@ __all__ = [
     "FrameworkCreate",
 
     "FrameworkUpdate",
+
+    "AgentMemoryItem",
+
+    "AgentMemoryListResponse",
+
+    "CreateAgentMemoryRequest",
+
+    "UpdateAgentMemoryRequest",
+
+    "AgentMemoryStatsResponse",
 
 ]

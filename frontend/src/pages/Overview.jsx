@@ -5,6 +5,11 @@ import {
   GithubIcon,
   StarIcon,
   RefreshIcon,
+  FileTextIcon,
+  FolderIcon,
+  PlusIcon,
+  CalendarIcon,
+  SparklesIcon,
 } from "../components/common/Icons"
 import {
   Button,
@@ -29,6 +34,8 @@ import {
   fetchProblems,
   generateWeeklyBriefing,
   getLatestWeeklyBriefing,
+  kbDocuments,
+  fetchDeepAgentRuns,
 } from "../services/api"
 
 function statusToneForJob(status) {
@@ -112,6 +119,8 @@ export function Overview({
   const [ideasSummary, setIdeasSummary] = useState(null)
   const [problemCounts, setProblemCounts] = useState({ hn: 0, reddit: 0 })
   const [problemsLoaded, setProblemsLoaded] = useState(false)
+  const [recentVaultDocs, setRecentVaultDocs] = useState([])
+  const [recentAgentRuns, setRecentAgentRuns] = useState([])
 
   useEffect(() => {
     let isMounted = true
@@ -120,7 +129,9 @@ export function Overview({
       fetchIdeas("", 1, 0),
       fetchProblems({ source: "HackerNews", limit: 1, offset: 0 }),
       fetchProblems({ source: "Reddit", limit: 1, offset: 0 }),
-    ]).then(([briefingRes, ideasRes, hnRes, redditRes]) => {
+      kbDocuments(6),
+      fetchDeepAgentRuns({ limit: 4 }),
+    ]).then(([briefingRes, ideasRes, hnRes, redditRes, kbRes, runsRes]) => {
       if (!isMounted) return
       if (briefingRes.status === "fulfilled") {
         if (briefingRes.value) setBriefing(briefingRes.value)
@@ -139,6 +150,16 @@ export function Overview({
           reddit: redditRes.status === "fulfilled" ? Number(redditRes.value?.total ?? redditRes.value?.problems?.length ?? 0) : 0,
         })
         setProblemsLoaded(true)
+      }
+
+      if (kbRes.status === "fulfilled") {
+        const val = kbRes.value
+        if (Array.isArray(val)) setRecentVaultDocs(val)
+        else if (val && Array.isArray(val.documents)) setRecentVaultDocs(val.documents)
+      }
+
+      if (runsRes.status === "fulfilled" && runsRes.value?.runs) {
+        setRecentAgentRuns(runsRes.value.runs)
       }
     })
 
@@ -264,6 +285,139 @@ export function Overview({
         actionLabel="View Telemetry →"
         onAction={() => onNavigate("metrics")}
       />
+
+      {/* Obsidian Knowledge Vault & Agent OS Hub */}
+      <div className="obsidian-overview-vault-grid">
+        {/* Knowledge Vault Recent Documents */}
+        <Card variant="elevated" className="obsidian-overview-panel">
+          <div className="panel-head-row">
+            <div className="panel-title-group" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <FolderIcon size={16} color="var(--obsidian-accent, #A78BFA)" />
+              <h3 className="panel-title">Knowledge Vault</h3>
+              <span className="obsidian-vault__count">{recentVaultDocs.length}</span>
+            </div>
+            <div style={{ display: "flex", gap: "6px" }}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  window.dispatchEvent(
+                    new CustomEvent("ag-open-vault-doc", { detail: { openDailyNote: true } })
+                  )
+                  onNavigate("knowledge_vault")
+                }}
+                title="Open today's daily note"
+              >
+                <CalendarIcon size={12} />
+                <span>Daily</span>
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  window.dispatchEvent(
+                    new CustomEvent("ag-open-vault-doc", { detail: { isNew: true, folder: "Research" } })
+                  )
+                  onNavigate("knowledge_vault")
+                }}
+                title="Create new markdown note"
+              >
+                <PlusIcon size={12} />
+                <span>Note</span>
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => onNavigate("knowledge_vault")}>
+                Open Vault →
+              </Button>
+            </div>
+          </div>
+
+          <div className="obsidian-overview-doc-list">
+            {recentVaultDocs.length === 0 ? (
+              <EmptyState
+                title="No notes in vault"
+                description="Create your first note or run an agent research task to generate documents."
+              />
+            ) : (
+              recentVaultDocs.map((doc) => (
+                <div
+                  key={doc.id}
+                  className="obsidian-overview-doc-row"
+                  onClick={() => {
+                    window.dispatchEvent(
+                      new CustomEvent("ag-open-vault-doc", {
+                        detail: { docId: doc.id, title: doc.title },
+                      })
+                    )
+                    onNavigate("knowledge_vault")
+                  }}
+                >
+                  <div className="obsidian-overview-doc-left">
+                    <FileTextIcon size={14} color="var(--obsidian-muted, #727681)" />
+                    <span className="obsidian-overview-doc-title">{doc.title}</span>
+                  </div>
+                  <div className="obsidian-overview-doc-right">
+                    <span className="obsidian-overview-doc-tag">[{doc.category || "Research"}]</span>
+                    <span className="obsidian-overview-doc-time">
+                      {formatUtcDateTime(doc.updated_at || doc.created_at, "Recent")}
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </Card>
+
+        {/* Autonomous Agent Command Center Status */}
+        <Card variant="elevated" className="obsidian-overview-panel">
+          <div className="panel-head-row">
+            <div className="panel-title-group" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <SparklesIcon size={16} color="var(--obsidian-accent, #A78BFA)" />
+              <h3 className="panel-title">Agent Operating System</h3>
+            </div>
+            <Button variant="secondary" size="sm" onClick={() => onNavigate("brainstorming")}>
+              Command Center →
+            </Button>
+          </div>
+
+          <div className="obsidian-overview-agent-list">
+            {recentAgentRuns.length === 0 ? (
+              <div className="obsidian-overview-agent-empty">
+                <p>No recent multi-agent runs recorded.</p>
+                <Button variant="primary" size="sm" onClick={() => onNavigate("brainstorming")}>
+                  Start Deep Agent →
+                </Button>
+              </div>
+            ) : (
+              recentAgentRuns.map((run) => (
+                <div
+                  key={run.run_id}
+                  className="obsidian-overview-agent-row"
+                  onClick={() => onNavigate("brainstorming")}
+                >
+                  <div className="obsidian-overview-agent-info">
+                    <span className="obsidian-overview-agent-topic">
+                      {run.topic || "Deep Research Investigation"}
+                    </span>
+                    <span className="obsidian-overview-agent-meta">
+                      {run.run_id.slice(0, 16)} · {run.subagent_count || 1} agents · {run.tool_calls_count || 0} tools
+                    </span>
+                  </div>
+                  <div className="obsidian-overview-agent-telemetry">
+                    <span
+                      className={`obsidian-overview-agent-status is-${(run.status || "completed").toLowerCase()}`}
+                    >
+                      {run.status}
+                    </span>
+                    <span className="obsidian-overview-agent-tokens">
+                      {((run.total_tokens || 0) / 1000).toFixed(1)}k tokens
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </Card>
+      </div>
 
       <FounderOsNodeHub
         stats={stats}
