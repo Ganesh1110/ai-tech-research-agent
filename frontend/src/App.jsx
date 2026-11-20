@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import "./styles/theme.css"
 
+import { AppShell } from "./components/layout/AppShell"
 import { Header, getRuntimeChipState } from "./components/layout/Header"
 import { MobileDrawer, MobileNavigation } from "./components/layout/MobileDrawer"
 import { BottomTicker } from "./components/layout/BottomTicker"
@@ -74,6 +75,17 @@ export default function App() {
     return VALID_TABS.has(tab) ? tab : "overview"
   }
   const [activeTab, setActiveTab] = useState(tabFromLocation)
+  const [tabs, setTabs] = useState(() => {
+    try {
+      const saved = localStorage.getItem("obsidian_workspace_tabs")
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed
+      }
+    } catch (e) {}
+    const initial = tabFromLocation()
+    return [{ id: initial }]
+  })
   const [authRequired, setAuthRequired] = useState(false)
   const [globalSearch, setGlobalSearch] = useState("")
   const [healthData, setHealthData] = useState(null)
@@ -102,19 +114,59 @@ export default function App() {
   const statusRequestInFlight = useRef(false)
   const countdownRefreshInFlight = useRef(false)
 
-  const navigateToTab = useCallback((tab) => {
+  const navigateToTab = useCallback((tab, customTitle = null) => {
     if (tab !== "dev" && !VALID_TABS.has(tab)) return
     setActiveTab(tab)
+    setTabs((prev) => {
+      const exists = prev.some((t) => t.id === tab)
+      const nextTabs = exists
+        ? prev.map((t) => (t.id === tab && customTitle ? { ...t, title: customTitle } : t))
+        : [...prev, { id: tab, title: customTitle }]
+      try {
+        localStorage.setItem("obsidian_workspace_tabs", JSON.stringify(nextTabs))
+      } catch (e) {}
+      return nextTabs
+    })
     const url = new URL(window.location.href)
     if (url.pathname === "/dev" && tab !== "dev") url.pathname = "/"
     if (tab === "overview") url.searchParams.delete("tab")
     else url.searchParams.set("tab", tab)
     window.history.pushState({}, "", url)
-    window.scrollTo({ top: 0, behavior: "smooth" })
   }, [])
 
+  const handleCloseTab = useCallback((tabId) => {
+    setTabs((prev) => {
+      if (prev.length <= 1) return prev
+      const nextTabs = prev.filter((t) => t.id !== tabId)
+      try {
+        localStorage.setItem("obsidian_workspace_tabs", JSON.stringify(nextTabs))
+      } catch (e) {}
+      if (activeTab === tabId) {
+        const closedIdx = prev.findIndex((t) => t.id === tabId)
+        const nextActive = nextTabs[Math.max(0, closedIdx - 1)] || nextTabs[0]
+        setActiveTab(nextActive.id)
+        const url = new URL(window.location.href)
+        if (nextActive.id === "overview") url.searchParams.delete("tab")
+        else url.searchParams.set("tab", nextActive.id)
+        window.history.pushState({}, "", url)
+      }
+      return nextTabs
+    })
+  }, [activeTab])
+
   useEffect(() => {
-    const syncTab = () => setActiveTab(tabFromLocation())
+    const syncTab = () => {
+      const current = tabFromLocation()
+      setActiveTab(current)
+      setTabs((prev) => {
+        if (prev.some((t) => t.id === current)) return prev
+        const nextTabs = [...prev, { id: current }]
+        try {
+          localStorage.setItem("obsidian_workspace_tabs", JSON.stringify(nextTabs))
+        } catch (e) {}
+        return nextTabs
+      })
+    }
     window.addEventListener("popstate", syncTab)
     return () => window.removeEventListener("popstate", syncTab)
   }, [])
@@ -460,84 +512,57 @@ export default function App() {
   }, [backendReachable, initialLoading, kbStatsData, discoveries, jobs, schedulerStatus, stats.totalDocuments, telemetryUpdatedAt])
 
   return (
-    <div className="app-shell">
+    <AppShell
+      tabs={tabs}
+      activeTab={activeTab}
+      onSelectTab={navigateToTab}
+      onCloseTab={handleCloseTab}
+      onNewTab={() => navigateToTab("brainstorming")}
+      healthData={healthData}
+      backendReachable={backendReachable}
+      schedulerStatus={schedulerStatus}
+      onToggleScheduler={handleToggleScheduler}
+      nextScanCountdown={countdownText}
+      vaultStats={kbStatsData}
+      totalDiscoveriesCount={totalDiscoveriesCount}
+      onGlobalSearchSubmit={handleGlobalSearch}
+    >
       <a className="skip-link" href="#main-content">Skip to content</a>
 
-      <Header
-        currentTab={activeTab}
-        onSelectTab={navigateToTab}
-        searchQuery={globalSearch}
-        onSearchChange={setGlobalSearch}
-        onSearchSubmit={handleGlobalSearch}
-        isSchedulerRunning={schedulerStatus?.running}
-        schedulerKnown={backendReachable === true && schedulerStatus !== null}
-        worker={schedulerStatus?.worker}
-        onToggleScheduler={handleToggleScheduler}
-        nextScanCountdown={countdownText}
-        healthData={healthData}
-        backendReachable={backendReachable}
-        drawerOpen={drawerOpen}
-        onToggleDrawer={(mode = "nav") => {
-          setDrawerFocusTarget(mode === "search" ? "search" : "nav")
-          setDrawerOpen((open) => (mode === "search" ? true : !open))
-        }}
-        drawerTriggerRef={drawerTriggerRef}
-      />
-
-      <MobileDrawer
-        open={drawerOpen}
-        onClose={() => {
-          setDrawerOpen(false)
-          setDrawerFocusTarget("nav")
-        }}
-        currentTab={activeTab}
-        onSelectTab={navigateToTab}
-        triggerRef={drawerTriggerRef}
-        focusTarget={drawerFocusTarget}
-        searchQuery={globalSearch}
-        onSearchChange={setGlobalSearch}
-        onSearchSubmit={handleGlobalSearch}
-        isSchedulerRunning={schedulerStatus?.running}
-        schedulerKnown={backendReachable === true && schedulerStatus !== null}
-        nextScanCountdown={countdownText}
-        healthData={healthData}
-        backendReachable={backendReachable}
-      />
-
-      <main id="main-content" tabIndex={-1} className="content-body">
-          {authRequired && (
-            <div className="auth-banner" role="alert">
-              <div className="auth-banner__msg">
-                <span aria-hidden="true">🔒</span>
-                <span>
-                  <strong>Authentication Required</strong>: The server rejected requests with 401 Unauthorized. Configure your API key in Settings.
-                </span>
-              </div>
-              <div className="auth-banner__actions">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    setAuthRequired(false)
-                    navigateToTab("settings")
-                  }}
-                >
-                  Configure in Settings →
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setAuthRequired(false)}
-                  aria-label="Dismiss auth alert"
-                >
-                  ✕
-                </Button>
-              </div>
+      <div id="main-content" tabIndex={-1} className="content-body" style={{ minHeight: "100%", paddingBottom: "32px" }}>
+        {authRequired && (
+          <div className="auth-banner" role="alert">
+            <div className="auth-banner__msg">
+              <span aria-hidden="true">🔒</span>
+              <span>
+                <strong>Authentication Required</strong>: The server rejected requests with 401 Unauthorized. Configure your API key in Settings.
+              </span>
             </div>
-          )}
+            <div className="auth-banner__actions">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setAuthRequired(false)
+                  navigateToTab("settings")
+                }}
+              >
+                Configure in Settings →
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setAuthRequired(false)}
+                aria-label="Dismiss auth alert"
+              >
+                ✕
+              </Button>
+            </div>
+          </div>
+        )}
 
-          <ErrorBoundary>
-            <React.Suspense fallback={<PageLoadingFallback />}>
+        <ErrorBoundary>
+          <React.Suspense fallback={<PageLoadingFallback />}>
             {import.meta.env.DEV && activeTab === "dev" && DevStyleGuide && (
               <DevStyleGuide onExit={() => navigateToTab("overview")} />
             )}
@@ -704,22 +729,15 @@ export default function App() {
           )}
             </React.Suspense>
           </ErrorBoundary>
-        </main>
+        </div>
 
-      <MobileNavigation
-        currentTab={activeTab}
-        onSelectTab={navigateToTab}
-        drawerOpen={drawerOpen}
-        onOpenDrawer={() => setDrawerOpen(true)}
-      />
-
-      <BottomTicker
-        lastRunText={lastCycleTime}
-        insightText={tickerInsight}
-        runtimeLabel={`${runtimeState.label} · ${runtimeState.detail}`}
-        runtimeStatus={runtimeState.dotStatus}
-        isOffline={backendReachable === false}
-      />
-    </div>
+        <BottomTicker
+          lastRunText={lastCycleTime}
+          insightText={tickerInsight}
+          runtimeLabel={`${runtimeState.label} · ${runtimeState.detail}`}
+          runtimeStatus={runtimeState.dotStatus}
+          isOffline={backendReachable === false}
+        />
+    </AppShell>
   )
 }

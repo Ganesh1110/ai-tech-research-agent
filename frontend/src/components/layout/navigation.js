@@ -14,94 +14,115 @@ import {
   BlueprintIcon,
   LightbulbIcon,
   RadarIcon,
+  FolderIcon,
+  BookOpenIcon,
+  BookmarkIcon,
+  TerminalIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
 } from "../common/Icons"
 
-export const NAV_SECTIONS = [
+export const VAULT_NAV_SECTIONS = [
   {
-    id: "overview",
-    label: "Overview",
-    tabId: "overview",
-    icon: HomeIcon,
-    items: null,
-  },
-  {
-    id: "discover",
-    label: "Discover",
-    icon: SearchIcon,
+    id: "workspace",
+    label: "WORKSPACE",
     items: [
-      { id: "discoveries", label: "Discoveries", desc: "Scored tech signals", icon: SearchIcon },
-      { id: "problem_radar", label: "Problem radar", mobileLabel: "Radar", desc: "Real-world pain points", icon: RadarIcon },
-      { id: "trending", label: "Tech & frameworks", desc: "Ecosystem momentum", icon: FlameIcon },
-      { id: "graph", label: "Knowledge graph", desc: "Connected entities & KB", icon: GraphIcon },
+      { id: "overview", label: "Home", tabId: "overview", desc: "Intelligence briefing & active focus", icon: HomeIcon },
+      { id: "knowledge_vault", label: "Knowledge Vault", tabId: "graph", desc: "Connected markdown documents & vault", icon: FolderIcon, badge: "KB" },
+      { id: "graph", label: "Graph Explorer", tabId: "graph", desc: "Interactive 2D knowledge network", icon: GraphIcon },
     ],
   },
   {
-    id: "think",
-    label: "Think",
-    icon: ChatIcon,
+    id: "agents",
+    label: "AI AGENTS",
     items: [
-      { id: "brainstorming", label: "Brainstorm", desc: "Agent & specialist lab", icon: ChatIcon },
-      { id: "feasibility", label: "Feasibility", desc: "Technical viability check", icon: CheckReportIcon },
-      { id: "idea_vault", label: "Idea vault", desc: "Validate & promote ideas", icon: LightbulbIcon },
+      { id: "brainstorming", label: "Agent Command Center", tabId: "brainstorming", desc: "Autonomous Deep Agent & live research", icon: TerminalIcon, badge: "Deep" },
+      { id: "feasibility", label: "Technical Feasibility", tabId: "feasibility", desc: "Specialist agent architecture check", icon: CheckReportIcon },
     ],
   },
   {
-    id: "build",
-    label: "Build",
-    icon: RocketIcon,
+    id: "research",
+    label: "RESEARCH",
     items: [
-      { id: "startup_studio", label: "Startup studio", desc: "Opportunities & briefings", icon: RocketIcon },
-      { id: "product_lab", label: "Product lab", desc: "Blueprints & MVP sprints", icon: BlueprintIcon },
+      { id: "discoveries", label: "Discoveries", tabId: "discoveries", desc: "Scored intelligence signals", icon: SearchIcon },
+      { id: "problem_radar", label: "Problem Radar", tabId: "problem_radar", desc: "Developer pain points & market gaps", icon: RadarIcon },
+      { id: "trending", label: "Tech & Frameworks", tabId: "trending", desc: "GitHub momentum & open source", icon: FlameIcon },
+      { id: "models", label: "Models & Datasets", tabId: "models", desc: "Weights, benchmarks & architectures", icon: CubeIcon },
+      { id: "skills", label: "Skills & MCP", tabId: "skills", desc: "Model Context Protocol & capabilities", icon: PuzzleIcon },
     ],
   },
   {
-    id: "learn",
-    label: "Learn",
-    icon: CubeIcon,
+    id: "founder",
+    label: "FOUNDER OS",
     items: [
-      { id: "models", label: "Models & datasets", desc: "Open weights & benchmarks", icon: CubeIcon },
-      { id: "metrics", label: "Activity", desc: "Cycles & worker telemetry", icon: MetricsIcon },
+      { id: "idea_vault", label: "Idea Vault", tabId: "idea_vault", desc: "Validate & score startup concepts", icon: LightbulbIcon },
+      { id: "startup_studio", label: "Startup Studio", tabId: "startup_studio", desc: "Opportunities & weekly briefings", icon: RocketIcon },
+      { id: "product_lab", label: "Product Lab", tabId: "product_lab", desc: "Blueprints & MVP sprints", icon: BlueprintIcon },
     ],
   },
   {
-    id: "grow",
-    label: "Grow",
-    icon: TrophyIcon,
+    id: "development",
+    label: "PERSONAL DEVELOPMENT",
     items: [
-      { id: "growth_center", label: "Growth center", desc: "Founder profile & skills", icon: TrophyIcon },
-      { id: "skills", label: "Skills & MCP", desc: "Agent capabilities & tools", icon: PuzzleIcon },
+      { id: "growth_center", label: "Growth Center", tabId: "growth_center", desc: "Founder skill matrix & roadmap", icon: TrophyIcon },
+      { id: "metrics", label: "Activity & Analytics", tabId: "metrics", desc: "Cycles, worker status & telemetry", icon: MetricsIcon },
     ],
   },
   {
-    id: "settings",
-    label: "Settings",
-    tabId: "settings",
-    icon: SettingsIcon,
-    items: null,
+    id: "system",
+    label: "SYSTEM",
+    items: [
+      { id: "settings", label: "Settings", tabId: "settings", desc: "AI runtime & autonomous engine config", icon: SettingsIcon },
+    ],
   },
 ]
 
-export const ALL_NAV_ITEMS = NAV_SECTIONS.flatMap((section) =>
-  section.items ? section.items : [{ id: section.tabId, label: section.label, icon: section.icon }]
-)
+// Backward compatibility with previous NAV_SECTIONS format
+export const NAV_SECTIONS = VAULT_NAV_SECTIONS.map((section) => ({
+  id: section.id,
+  label: section.label,
+  tabId: section.items[0]?.tabId || "overview",
+  icon: section.items[0]?.icon || HomeIcon,
+  items: section.items.map((item) => ({
+    id: item.tabId,
+    label: item.label,
+    desc: item.desc,
+    icon: item.icon,
+  })),
+}))
+
+export const ALL_NAV_ITEMS = VAULT_NAV_SECTIONS.flatMap((s) => s.items)
 
 export function getActiveSectionId(currentTab) {
-  for (const section of NAV_SECTIONS) {
-    if (section.tabId === currentTab) return section.id
-    if (section.items?.some((item) => item.id === currentTab)) return section.id
+  for (const section of VAULT_NAV_SECTIONS) {
+    if (section.items.some((item) => item.tabId === currentTab)) return section.id
   }
-  return "overview"
+  return "workspace"
 }
 
 export function getSectionKicker(currentTab, detail = "") {
-  for (const section of NAV_SECTIONS) {
-    if (section.tabId === currentTab) {
-      return detail ? `${section.label} / ${detail}` : section.label
-    }
-    const item = section.items?.find((entry) => entry.id === currentTab)
+  for (const section of VAULT_NAV_SECTIONS) {
+    const item = section.items.find((entry) => entry.tabId === currentTab)
     if (item) {
       return `${section.label} / ${detail || item.label}`
     }
   }
-  return detail || "Workspace"
+  return detail || "WORKSPACE"
+}
+
+export function getTabMeta(tabId) {
+  for (const section of VAULT_NAV_SECTIONS) {
+    const item = section.items.find((i) => i.tabId === tabId)
+    if (item) {
+      return { ...item, sectionLabel: section.label }
+    }
+  }
+  return {
+    id: tabId,
+    tabId,
+    label: tabId.charAt(0).toUpperCase() + tabId.slice(1).replace("_", " "),
+    desc: "Active document",
+    icon: BookOpenIcon,
+    sectionLabel: "WORKSPACE",
+  }
 }
