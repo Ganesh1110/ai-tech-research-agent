@@ -247,7 +247,14 @@ export function Brainstorming({
     const lastWithMeta = [...(activeSession?.messages || [])].reverse().find((m) => m.deepAgentMeta)
     return lastWithMeta?.deepAgentMeta || null
   })
-  const [exportModal, setExportModal] = useState({ isOpen: false, runId: null, defaultTitle: "" })
+  const [exportModal, setExportModal] = useState({
+    isOpen: false,
+    runId: null,
+    content: "",
+    sources: [],
+    defaultTitle: "",
+    defaultFolder: "Research",
+  })
 
   const handleSelectRun = async (runId) => {
     try {
@@ -277,11 +284,14 @@ export function Brainstorming({
     }
   }
 
-  const handleOpenVaultExport = (runId, defaultTitle = "") => {
+  const handleOpenVaultExport = (runId, defaultTitle = "", content = "", sources = [], defaultFolder = "Research") => {
     setExportModal({
       isOpen: true,
-      runId: runId || activeRunData?.runId,
+      runId: runId || (content ? null : activeRunData?.runId),
+      content,
+      sources,
       defaultTitle: defaultTitle || activeRunData?.objective || "",
+      defaultFolder: defaultFolder || (runId ? "Agentic AI" : "Research"),
     })
   }
 
@@ -1718,7 +1728,13 @@ export function Brainstorming({
                                   onClick={() => {
                                     const runId = m.deepAgentMeta?.runId
                                     const title = extractCleanTopicOrTitle(m.content) || "Research Finding"
-                                    handleOpenVaultExport(runId, title)
+                                    handleOpenVaultExport(
+                                      runId,
+                                      title,
+                                      m.content,
+                                      m.sourceItems || [],
+                                      m.deepAgentMeta ? "Agentic AI" : "Research"
+                                    )
                                   }}
                                   title="Save this finding as an Obsidian Markdown note in Knowledge Vault"
                                 >
@@ -2152,12 +2168,24 @@ export function Brainstorming({
         </aside>
       )}
 
-      {/* Phase 4: Export Agent Run to Knowledge Vault Modal */}
+      {/* Phase 4 & 5: Export Agent Run or Research to Knowledge Vault Modal */}
       <AgentVaultExportModal
         isOpen={exportModal.isOpen}
-        onClose={() => setExportModal({ isOpen: false, runId: null, defaultTitle: "" })}
+        onClose={() =>
+          setExportModal({
+            isOpen: false,
+            runId: null,
+            content: "",
+            sources: [],
+            defaultTitle: "",
+            defaultFolder: "Research",
+          })
+        }
         runId={exportModal.runId}
+        content={exportModal.content}
+        sources={exportModal.sources}
         defaultTitle={exportModal.defaultTitle}
+        defaultFolder={exportModal.defaultFolder}
         onExportSuccess={() => {
           toast.success("Note saved to Knowledge Vault")
         }}

@@ -3528,6 +3528,93 @@ def generate_weekly_briefing(force_new: bool = True) -> WeeklyBriefingResponse:
         return _briefing_to_response(briefing)
 
 
+@router.post("/startup/briefings/{briefing_id}/export-vault")
+def export_briefing_to_vault_endpoint(
+    briefing_id: int,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    from app.knowledge_base.storage import KnowledgeBaseStore
+
+    with SessionLocal() as db:
+        briefing = db.get(WeeklyBriefing, briefing_id)
+        if not briefing:
+            raise HTTPException(status_code=404, detail="Briefing not found")
+
+        req = payload or {}
+        custom_folder = req.get("folder") or "Reports"
+        custom_tags = req.get("tags") or ["weekly-briefing", "startup-intelligence", "founder-os"]
+
+        title = briefing.title or f"Weekly Intelligence Briefing — {briefing.week_identifier}"
+
+        lines = [
+            f"# {title}",
+            "",
+            f"> **Generated:** {briefing.generated_at.strftime('%Y-%m-%d %H:%M UTC') if briefing.generated_at else 'Recent'} | **Week:** `{briefing.week_identifier}`",
+            "",
+            "## Executive Summary",
+            briefing.summary or "No executive summary available.",
+            "",
+        ]
+
+        if briefing.top_technologies:
+            lines.extend(["## Top Breakthrough Technologies", ""])
+            for t in (briefing.top_technologies if isinstance(briefing.top_technologies, list) else []):
+                if isinstance(t, dict):
+                    lines.append(f"- **{t.get('name', 'Technology')}:** {t.get('reason', t.get('description', ''))}")
+                else:
+                    lines.append(f"- **{t}**")
+            lines.append("")
+
+        if briefing.top_opportunities:
+            lines.extend(["## High-Priority Startup Opportunities", ""])
+            for o in (briefing.top_opportunities if isinstance(briefing.top_opportunities, list) else []):
+                if isinstance(o, dict):
+                    lines.append(f"- **{o.get('title', 'Opportunity')}** (Score: {o.get('score', '—')}/100) — {o.get('tagline', o.get('description', ''))}")
+                else:
+                    lines.append(f"- **{o}**")
+            lines.append("")
+
+        if briefing.recommended_mvp and isinstance(briefing.recommended_mvp, dict):
+            mvp = briefing.recommended_mvp
+            lines.extend([
+                "## Recommended MVP Sprint",
+                f"**{mvp.get('title', 'MVP Blueprint')}**",
+                f"{mvp.get('tagline', '')}",
+                "",
+            ])
+
+        lines.extend([
+            "## Connected Knowledge",
+            "[[Startup Studio]] [[Problem Radar]] [[Founder OS]] [[Market Signals]]",
+            "",
+        ])
+
+        content = "\n".join(lines)
+        store = KnowledgeBaseStore(db=db)
+        doc = store.store_document(
+            title=title,
+            content=content,
+            source_url=f"/startup/briefings/{briefing.id}",
+            category=custom_folder,
+            run_type="weekly_briefing",
+            run_id=f"briefing-{briefing.id}",
+            metadata={
+                "folder": custom_folder,
+                "tags": custom_tags,
+                "briefing_id": briefing.id,
+                "week_identifier": briefing.week_identifier,
+            },
+        )
+        store.commit()
+        return {
+            "ok": True,
+            "document_id": doc.id,
+            "title": doc.title,
+            "folder": custom_folder,
+            "message": f"Successfully exported Weekly Briefing to Knowledge Vault under '{custom_folder}'",
+        }
+
+
 # ---- Product Blueprints ---------------------------------------------
 
 @router.get("/product/blueprints", response_model=ProductBlueprintListResponse)
@@ -3627,6 +3714,85 @@ def delete_product_blueprint(blueprint_id: int) -> Dict[str, Any]:
         db.delete(bp)
         db.commit()
         return {"status": "deleted", "id": blueprint_id}
+
+
+@router.post("/product/blueprints/{blueprint_id}/export-vault")
+def export_blueprint_to_vault_endpoint(
+    blueprint_id: int,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    from app.knowledge_base.storage import KnowledgeBaseStore
+
+    with SessionLocal() as db:
+        bp = db.get(ProductBlueprint, blueprint_id)
+        if not bp:
+            raise HTTPException(status_code=404, detail="Blueprint not found")
+
+        req = payload or {}
+        custom_folder = req.get("folder") or "Projects"
+        custom_tags = req.get("tags") or ["product-blueprint", "mvp-project", "founder-os"]
+
+        lines = [
+            f"# Blueprint: {bp.name}",
+            "",
+            f"> **Tagline:** {bp.tagline or 'Product Blueprint'}",
+            f"> **Status:** `{bp.status}` | **Created:** {bp.created_at.strftime('%Y-%m-%d') if bp.created_at else 'Recent'}",
+            "",
+            "## Architecture Summary",
+            bp.architecture_summary or "No architecture summary provided.",
+            "",
+        ]
+
+        if bp.tech_stack:
+            lines.extend(["## Technology Stack", ""])
+            for category, tech in (bp.tech_stack if isinstance(bp.tech_stack, dict) else {}).items():
+                val = ", ".join(tech) if isinstance(tech, list) else str(tech)
+                lines.append(f"- **{category.title()}:** {val}")
+            lines.append("")
+
+        if bp.mvp_roadmap:
+            lines.extend(["## MVP Implementation Roadmap", ""])
+            roadmap = bp.mvp_roadmap if isinstance(bp.mvp_roadmap, list) else [bp.mvp_roadmap]
+            for phase in roadmap:
+                if isinstance(phase, dict):
+                    lines.append(f"### {phase.get('phase', 'Phase')} — {phase.get('name', '')}")
+                    if phase.get("tasks"):
+                        for t in phase["tasks"]:
+                            lines.append(f"- [ ] {t}")
+                else:
+                    lines.append(f"- [ ] {phase}")
+            lines.append("")
+
+        lines.extend([
+            "## Connected Knowledge Network",
+            "[[Product Lab]] [[Startup Ideas]] [[MVP Architecture]] [[OpenAI Codex]]",
+            "",
+        ])
+
+        content = "\n".join(lines)
+        store = KnowledgeBaseStore(db=db)
+        doc = store.store_document(
+            title=f"Blueprint: {bp.name}",
+            content=content,
+            source_url=f"/product/blueprints/{bp.id}",
+            category=custom_folder,
+            run_type="product_lab",
+            run_id=f"blueprint-{bp.id}",
+            metadata={
+                "folder": custom_folder,
+                "tags": custom_tags,
+                "blueprint_id": bp.id,
+                "status": bp.status,
+            },
+        )
+        store.commit()
+        return {
+            "ok": True,
+            "document_id": doc.id,
+            "title": doc.title,
+            "folder": custom_folder,
+            "message": f"Successfully exported Blueprint to Knowledge Vault under '{custom_folder}'",
+        }
 
 
 @router.post("/product/blueprints/{blueprint_id}/ai-assist", response_model=AIBlueprintAssistResponse)
@@ -4111,6 +4277,115 @@ def promote_idea_endpoint(idea_id: int) -> StartupOpportunityResponse:
         if not opp:
             raise HTTPException(status_code=404, detail="Idea not found")
         return _opp_to_response(opp)
+
+
+@router.post("/ideas/{idea_id}/export-vault")
+def export_idea_to_vault_endpoint(
+    idea_id: int,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    from app.knowledge_base.storage import KnowledgeBaseStore
+
+    with SessionLocal() as db:
+        idea = db.get(IdeaVaultItem, idea_id)
+        if not idea:
+            raise HTTPException(status_code=404, detail="Idea not found")
+
+        req = payload or {}
+        custom_folder = req.get("folder") or "Startup Ideas"
+        custom_tags = req.get("tags") or ["startup-idea", "founder-os", idea.status or "draft"]
+
+        milestones = db.scalars(
+            select(MvpMilestone)
+            .where(MvpMilestone.idea_id == idea.id)
+            .order_by(MvpMilestone.position, MvpMilestone.id)
+        ).all()
+
+        lines = [
+            f"# {idea.title}",
+            "",
+            f"> **Status:** `{idea.status}` | **Validation Score:** {idea.validation_score or 'N/A'}/100 | **Target Audience:** {idea.target_audience or 'Developers & Founders'}",
+            f"> **Created:** {idea.created_at.strftime('%Y-%m-%d') if idea.created_at else 'Recent'}",
+            "",
+            "## Problem Statement",
+            idea.problem_statement or "No problem statement specified.",
+            "",
+            "## Proposed Solution",
+            idea.proposed_solution or "No proposed solution specified.",
+            "",
+        ]
+
+        if idea.target_audience:
+            lines.extend([
+                "## Target Audience",
+                idea.target_audience,
+                "",
+            ])
+
+        if idea.monetization_hypothesis:
+            lines.extend([
+                "## Monetization Hypothesis",
+                idea.monetization_hypothesis,
+                "",
+            ])
+
+        if idea.validation_feedback:
+            v = idea.validation_feedback if isinstance(idea.validation_feedback, dict) else {}
+            lines.extend([
+                "## Market Validation",
+                f"- **Overall Score:** {idea.validation_score or '—'}/100",
+                f"- **Feedback Summary:** {v.get('summary', v.get('critique', 'Validated idea'))}",
+            ])
+            lines.append("")
+
+        if milestones:
+            lines.extend(["## Product Roadmap & Milestones (Linear-Style)", ""])
+            for m in milestones:
+                m_status = "x" if m.status == "completed" else " "
+                lines.append(f"### Milestone: {m.title} `[{m.status}]`")
+                if m.description:
+                    lines.append(f"{m.description}")
+                lines.append("")
+                tasks = db.scalars(
+                    select(MvpTask).where(MvpTask.milestone_id == m.id).order_by(MvpTask.id)
+                ).all()
+                if tasks:
+                    for t in tasks:
+                        t_done = "x" if t.status == "completed" else " "
+                        lines.append(f"- [{t_done}] **{t.title}** `[priority: {t.priority}]` - {t.description or 'No details'}")
+                    lines.append("")
+
+        lines.extend([
+            "## Connected Knowledge Network",
+            "[[Startup Ideas]] [[Product Lab]] [[Founder OS]] [[Market Validation]]",
+            "",
+        ])
+
+        content = "\n".join(lines)
+        store = KnowledgeBaseStore(db=db)
+        doc = store.store_document(
+            title=idea.title,
+            content=content,
+            source_url=f"/ideas/{idea.id}",
+            category=custom_folder,
+            run_type="founder_os",
+            run_id=f"idea-{idea.id}",
+            metadata={
+                "folder": custom_folder,
+                "tags": custom_tags,
+                "idea_id": idea.id,
+                "status": idea.status,
+                "validation_score": idea.validation_score,
+            },
+        )
+        store.commit()
+        return {
+            "ok": True,
+            "document_id": doc.id,
+            "title": doc.title,
+            "folder": custom_folder,
+            "message": f"Successfully exported Idea to Knowledge Vault under '{custom_folder}'",
+        }
 
 
 def _require_trackable_idea(db, idea_id: int) -> IdeaVaultItem:

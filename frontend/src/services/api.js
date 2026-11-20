@@ -424,6 +424,30 @@ export async function exportDeepAgentRunToVault(runId, payload = {}) {
   })
 }
 
+export async function exportIdeaToVault(ideaId, payload = {}) {
+  return apiFetch(`/ideas/${encodeURIComponent(ideaId)}/export-vault`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function exportBlueprintToVault(blueprintId, payload = {}) {
+  return apiFetch(`/product/blueprints/${encodeURIComponent(blueprintId)}/export-vault`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function exportBriefingToVault(briefingId, payload = {}) {
+  return apiFetch(`/startup/briefings/${encodeURIComponent(briefingId)}/export-vault`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+}
+
 export async function fetchDeepAgentApprovals(runId) {
   const qs = runId ? `?run_id=${encodeURIComponent(runId)}` : ""
   return apiFetch(`/deep-agent/approvals${qs}`)

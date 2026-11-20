@@ -11,6 +11,9 @@ import {
   CopyIcon,
   DownloadIcon,
   BoltIcon,
+  FolderIcon,
+  GraphIcon,
+  TerminalIcon,
 } from "../components/common/Icons"
 import {
   getProductBlueprints,
@@ -20,6 +23,7 @@ import {
   aiAssistProductBlueprint,
   getExportScaffoldZipUrl,
   scaffoldBlueprintToDisk,
+  exportBlueprintToVault,
 } from "../services/api"
 import { ReportExportButtons, blueprintMarkdown } from "../components/common/ReportExportButtons"
 import { getSectionKicker } from "../components/layout/navigation"
@@ -728,6 +732,42 @@ async def process_orchestration(payload: QueryPayload, bg: BackgroundTasks):
                       <DownloadIcon size={14} />
                       <span>Scaffold ZIP</span>
                     </a>
+
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn--secondary ui-btn--sm ui-btn--pill"
+                      onClick={async () => {
+                        try {
+                          await exportBlueprintToVault(selectedBlueprint.id)
+                          toast.success(`Saved "${selectedBlueprint.name}" to Knowledge Vault under 'Projects'`)
+                        } catch (err) {
+                          toast.error("Failed to export blueprint: " + (err.message || err))
+                        }
+                      }}
+                      title="Save Blueprint as an Obsidian markdown note in Knowledge Vault"
+                    >
+                      <FolderIcon size={14} />
+                      <span>Save to Vault</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn--secondary ui-btn--sm ui-btn--pill"
+                      onClick={() => {
+                        window.dispatchEvent(
+                          new CustomEvent("ag-navigate-tab", {
+                            detail: {
+                              tab: "brainstorming",
+                              title: "Agent Command Center",
+                            },
+                          })
+                        )
+                      }}
+                      title="Execute blueprint tasks with Deep Agent"
+                    >
+                      <TerminalIcon size={14} />
+                      <span>Agent Execute</span>
+                    </button>
 
                     <ReportExportButtons
                       title={selectedBlueprint.name}

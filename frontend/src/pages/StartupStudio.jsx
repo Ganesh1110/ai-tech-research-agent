@@ -5,6 +5,8 @@ import {
   SearchIcon,
   ChatIcon,
   BlueprintIcon,
+  GraphIcon,
+  TerminalIcon,
 } from "../components/common/Icons"
 import {
   getStartupOpportunities,
@@ -520,8 +522,23 @@ export function StartupStudio({ onNavigateToBrainstorm, onNavigateToProductLab }
                           )
                         }
                       >
-                        <ChatIcon size={14} />
-                        Brainstorm
+                        <TerminalIcon size={14} />
+                        Deep Agent
+                      </Button>
+
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          window.dispatchEvent(
+                            new CustomEvent("ag-navigate-tab", {
+                              detail: { tab: "graph", title: "Graph Explorer" },
+                            })
+                          )
+                        }}
+                        title="Explore connected technologies in Graph Explorer"
+                      >
+                        <GraphIcon size={14} />
                       </Button>
                     </div>
                   </div>

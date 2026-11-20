@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react"
-import { TrophyIcon, RefreshIcon } from "../components/common/Icons"
+import { TrophyIcon, RefreshIcon, TerminalIcon, GraphIcon } from "../components/common/Icons"
 import { getSectionKicker } from "../components/layout/navigation"
 import {
   getFounderProfile,
@@ -254,9 +254,46 @@ export function GrowthCenter({ backendReachable = true, onRetry }) {
                             aria-label={`${s.skill_name} proficiency`}
                           />
 
-                          <div className="growth-skill-item__meta">
+                          <div className="growth-skill-item__meta" style={{ display: "flex", alignItems: "center" }}>
                             <span>Current: {s.proficiency_level}%</span>
-                            <span>Target Goal: {s.target_level}%</span>
+                            <span style={{ marginLeft: "8px" }}>Target Goal: {s.target_level}%</span>
+                            <div style={{ marginLeft: "auto", display: "flex", gap: "6px" }}>
+                              <button
+                                type="button"
+                                className="obsidian-btn obsidian-btn--subtle"
+                                style={{ padding: "1px 6px", fontSize: "10px" }}
+                                onClick={() => {
+                                  window.dispatchEvent(
+                                    new CustomEvent("ag-navigate-tab", {
+                                      detail: {
+                                        tab: "brainstorming",
+                                        title: "Agent Command Center",
+                                      },
+                                    })
+                                  )
+                                }}
+                                title={`Research ${s.skill_name} architectures with Deep Agent`}
+                              >
+                                <TerminalIcon size={10} />
+                                <span>Agent Research</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="obsidian-btn obsidian-btn--subtle"
+                                style={{ padding: "1px 6px", fontSize: "10px" }}
+                                onClick={() => {
+                                  window.dispatchEvent(
+                                    new CustomEvent("ag-navigate-tab", {
+                                      detail: { tab: "graph", title: "Graph Explorer" },
+                                    })
+                                  )
+                                }}
+                                title={`Explore ${s.skill_name} in Graph Explorer`}
+                              >
+                                <GraphIcon size={10} />
+                                <span>Graph</span>
+                              </button>
+                            </div>
                           </div>
 
                           {s.actionable_recommendations?.length > 0 && (

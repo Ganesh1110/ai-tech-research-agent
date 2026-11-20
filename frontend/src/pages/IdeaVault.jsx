@@ -5,6 +5,7 @@ import {
   validateIdea,
   promoteIdea,
   deleteIdea,
+  exportIdeaToVault,
 } from "../services/api"
 import {
   LightbulbIcon,
@@ -14,6 +15,9 @@ import {
   RefreshIcon,
   TrendingUpIcon,
   SparklesIcon,
+  FolderIcon,
+  GraphIcon,
+  TerminalIcon,
 } from "../components/common/Icons"
 import { Pagination } from "../components/common/Pagination"
 import { getSectionKicker } from "../components/layout/navigation"
@@ -600,7 +604,59 @@ export default function IdeaVault({ onNavigate }) {
 
                   {/* Footer toggle for report + Human-in-the-loop Checkpoint */}
                   <div className="signal-card__footer">
-                    <div className="signal-card__tags">
+                    <div className="signal-card__tags" style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+                      <button
+                        type="button"
+                        className="obsidian-btn obsidian-btn--subtle"
+                        onClick={async () => {
+                          try {
+                            const res = await exportIdeaToVault(idea.id)
+                            toast.success(`Saved "${idea.title}" to Knowledge Vault`)
+                          } catch (err) {
+                            toast.error("Failed to export idea: " + (err.message || err))
+                          }
+                        }}
+                        title="Export this startup idea to Knowledge Vault as an Obsidian markdown note"
+                      >
+                        <FolderIcon size={12} />
+                        <span>Save to Vault</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="obsidian-btn obsidian-btn--subtle"
+                        onClick={() => {
+                          window.dispatchEvent(
+                            new CustomEvent("ag-navigate-tab", {
+                              detail: { tab: "graph", title: "Graph Explorer" },
+                            })
+                          )
+                        }}
+                        title="View this idea and its connected nodes in Graph Explorer"
+                      >
+                        <GraphIcon size={12} />
+                        <span>View in Graph</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="obsidian-btn obsidian-btn--subtle"
+                        onClick={() => {
+                          window.dispatchEvent(
+                            new CustomEvent("ag-navigate-tab", {
+                              detail: {
+                                tab: "brainstorming",
+                                title: "Agent Command Center",
+                              },
+                            })
+                          )
+                        }}
+                        title="Research market feasibility with Deep Agent"
+                      >
+                        <TerminalIcon size={12} />
+                        <span>Deep Research</span>
+                      </button>
+
                       <Button
                         variant="ghost"
                         size="sm"

@@ -1,17 +1,20 @@
 import React, { useState } from "react"
 import { FolderIcon, XIcon, CheckCircleIcon, SparklesIcon, ExternalLinkIcon } from "../common/Icons"
-import { exportDeepAgentRunToVault } from "../../services/api"
+import { exportDeepAgentRunToVault, createKbDocument } from "../../services/api"
 
 export function AgentVaultExportModal({
   isOpen,
   onClose,
-  runId,
+  runId = null,
+  content = "",
+  sources = [],
   defaultTitle = "",
+  defaultFolder = "Research",
   onExportSuccess,
 }) {
   const [title, setTitle] = useState(defaultTitle || "")
-  const [folder, setFolder] = useState("Agentic AI")
-  const [tags, setTags] = useState("deep-agent, autonomous-run, research")
+  const [folder, setFolder] = useState(defaultFolder || "Research")
+  const [tags, setTags] = useState("research, web-search, live-citations")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [createdDoc, setCreatedDoc] = useState(null)
@@ -24,15 +27,54 @@ export function AgentVaultExportModal({
     setError(null)
     try {
       const tagList = tags.split(",").map((t) => t.trim()).filter(Boolean)
-      const res = await exportDeepAgentRunToVault(runId, {
-        title: title.trim() || undefined,
-        folder,
-        tags: tagList,
-      })
+      let res
+      if (runId) {
+        res = await exportDeepAgentRunToVault(runId, {
+          title: title.trim() || undefined,
+          folder,
+          tags: tagList,
+        })
+      } else {
+        const lines = [
+          `# ${title.trim() || "Research Document"}`,
+          "",
+          "> **Type:** Live Research Synthesis | **Source:** Perplexity-Style Web Agent",
+          `> **Date:** ${new Date().toISOString().split("T")[0]}`,
+          "",
+          content,
+          "",
+        ]
+
+        if (sources && sources.length > 0) {
+          lines.extend = lines.push
+          lines.push("## Sources & Citations", "")
+          sources.forEach((src) => {
+            const url = src.url || src.link || "#"
+            const name = src.title || url
+            lines.push(`- [${name}](${url})`)
+          })
+          lines.push("")
+        }
+
+        lines.push("## Connected Knowledge", "[[Research]] [[Autonomous Execution]]", "")
+
+        const docRes = await createKbDocument({
+          title: title.trim() || "Research Document",
+          content: lines.join("\n"),
+          folder,
+          tags: tagList,
+        })
+        res = {
+          ok: true,
+          document_id: docRes.id,
+          title: docRes.title,
+          folder: docRes.folder || folder,
+        }
+      }
       setCreatedDoc(res)
       onExportSuccess?.(res)
     } catch (err) {
-      setError(err.message || "Failed to export run to Knowledge Vault")
+      setError(err.message || "Failed to export to Knowledge Vault")
     } finally {
       setLoading(false)
     }
