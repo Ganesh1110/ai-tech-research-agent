@@ -12438,3 +12438,1413 @@ textarea:focus-visible,
   color: var(--obsidian-text-faint, #727681);
   font-weight: 700;
 }
+
+/* ==========================================================================
+   Obsidian Agent OS — Phase 3 Graph Explorer & Interactive Network
+   ========================================================================== */
+
+.obsidian-graph-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background: var(--obsidian-bg, #17181c);
+}
+
+.obsidian-graph-toolbar {
+  height: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  background: var(--obsidian-sidebar, #121317);
+  border-bottom: 1px solid var(--obsidian-border, #30323a);
+  gap: 12px;
+  user-select: none;
+}
+
+.obsidian-graph-toolbar__left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.obsidian-graph-toolbar__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--obsidian-text, #e6e7eb);
+}
+
+.obsidian-graph-mode-toggle {
+  display: flex;
+  align-items: center;
+  background: var(--obsidian-surface, #22242b);
+  border: 1px solid var(--obsidian-border, #30323a);
+  border-radius: 5px;
+  padding: 2px;
+}
+
+.obsidian-graph-depth {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--obsidian-surface, #22242b);
+  border: 1px solid var(--obsidian-border, #30323a);
+  border-radius: 5px;
+  padding: 2px 6px;
+}
+
+.obsidian-graph-depth__label {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--obsidian-text-faint, #727681);
+}
+
+.obsidian-depth-btn {
+  background: transparent;
+  border: none;
+  color: var(--obsidian-text-muted, #a0a3ad);
+  border-radius: 3px;
+  width: 18px;
+  height: 18px;
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 120ms ease;
+}
+
+.obsidian-depth-btn.is-active {
+  background: var(--obsidian-accent, #a78bfa);
+  color: #17181c;
+  font-weight: 700;
+}
+
+.obsidian-graph-toolbar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.obsidian-graph-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--obsidian-surface, #22242b);
+  border: 1px solid var(--obsidian-border, #30323a);
+  border-radius: 5px;
+  padding: 0 8px;
+  height: 28px;
+}
+
+.obsidian-graph-search__input {
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--obsidian-text, #e6e7eb);
+  font-size: 11.5px;
+  width: 130px;
+}
+
+.obsidian-graph-search__clear {
+  background: transparent;
+  border: none;
+  color: var(--obsidian-text-faint, #727681);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+}
+
+.obsidian-graph-body {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+.obsidian-graph-canvas-wrap {
+  flex: 1;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+  background: radial-gradient(circle at center, #1c1e24 0%, #17181c 100%);
+}
+
+.obsidian-graph-canvas-wrap:active {
+  cursor: grabbing;
+}
+
+.obsidian-graph-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.obsidian-graph-controls-overlay {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 10;
+}
+
+.obsidian-zoom-btn {
+  width: 28px;
+  height: 28px;
+  background: var(--obsidian-panel, #1c1e24);
+  border: 1px solid var(--obsidian-border, #30323a);
+  border-radius: 5px;
+  color: var(--obsidian-text-muted, #a0a3ad);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-family: var(--font-mono);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  transition: all 120ms ease;
+}
+
+.obsidian-zoom-btn:hover {
+  background: var(--obsidian-surface, #22242b);
+  color: var(--obsidian-text, #e6e7eb);
+  border-color: var(--obsidian-accent, #a78bfa);
+}
+
+/* Node & Edge Transitions */
+.obsidian-node, .obsidian-edge {
+  transition: opacity 160ms ease;
+}
+
+.obsidian-node.is-dimmed, .obsidian-edge.is-dimmed {
+  opacity: 0.15;
+}
+
+.obsidian-pulse-ring {
+  animation: obsidianNodePulse 2.4s infinite;
+}
+
+@keyframes obsidianNodePulse {
+  0% { transform: scale(0.96); opacity: 0.7; }
+  50% { transform: scale(1.18); opacity: 0.2; }
+  100% { transform: scale(0.96); opacity: 0.7; }
+}
+
+.obsidian-node-text {
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+}
+
+/* Graph Node Inspector (Right Pane) */
+.obsidian-graph-inspector {
+  width: 320px;
+  min-width: 320px;
+  background: var(--obsidian-panel, #1c1e24);
+  border-left: 1px solid var(--obsidian-border, #30323a);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  user-select: none;
+  z-index: 20;
+  animation: obsidianSlideLeft 140ms ease;
+}
+
+@keyframes obsidianSlideLeft {
+  from { transform: translateX(20px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+.obsidian-graph-inspector__header {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--obsidian-border, #30323a);
+  background: var(--obsidian-sidebar, #121317);
+}
+
+.obsidian-graph-inspector__type-tag {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.obsidian-graph-inspector__content {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.obsidian-graph-inspector__title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--obsidian-text, #e6e7eb);
+  line-height: 1.35;
+}
+
+.obsidian-graph-inspector__desc {
+  font-size: 12.5px;
+  color: var(--obsidian-text-muted, #a0a3ad);
+  line-height: 1.5;
+}
+
+.obsidian-graph-inspector__meta {
+  background: var(--obsidian-surface, #22242b);
+  border: 1px solid var(--obsidian-border, #30323a);
+  border-radius: 6px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.obsidian-graph-inspector__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.obsidian-graph-inspector__neighbors {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.obsidian-graph-inspector__neighbor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.obsidian-neighbor-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--obsidian-surface, #22242b);
+  border: 1px solid var(--obsidian-border, #30323a);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.obsidian-neighbor-item:hover {
+  background: rgba(167, 139, 250, 0.12);
+  border-color: var(--obsidian-accent, #a78bfa);
+}
+
+.obsidian-neighbor-arrow {
+  color: var(--obsidian-accent, #a78bfa);
+  font-weight: 700;
+}
+
+.obsidian-neighbor-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--obsidian-text, #e6e7eb);
+}
+
+.obsidian-neighbor-rel {
+  font-size: 9.5px;
+  font-family: var(--font-mono);
+  color: var(--obsidian-text-faint, #727681);
+}
+
+/* ==========================================================================
+   AGENT OPERATING SYSTEM & COMMAND CENTER (PHASE 4)
+   ========================================================================== */
+
+/* Command Center Switcher Pills */
+.agent-view-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--obsidian-bg-sidebar, #121317);
+  border: 1px solid var(--obsidian-border, #30323A);
+  border-radius: 6px;
+  padding: 2px;
+}
+
+.agent-view-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--obsidian-text-muted, #a0a3ad);
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 120ms ease;
+  white-space: nowrap;
+}
+
+.agent-view-pill:hover {
+  color: var(--obsidian-text, #e6e7eb);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.agent-view-pill.is-active {
+  color: var(--obsidian-text, #e6e7eb);
+  background: var(--obsidian-bg-elevated, #22242b);
+  border: 1px solid var(--obsidian-border, #30323A);
+  font-weight: 600;
+}
+
+.agent-pill-badge {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  padding: 1px 5px;
+  border-radius: 9999px;
+  background: rgba(167, 139, 250, 0.15);
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+.agent-pill-badge.is-warning {
+  background: rgba(229, 181, 103, 0.18);
+  color: var(--obsidian-warning, #e5b567);
+}
+
+/* Agent DAG Viewer */
+.agent-dag-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.agent-dag-header {
+  background: var(--obsidian-bg-surface, #1c1e24);
+  border: 1px solid var(--obsidian-border, #30323A);
+  border-radius: 6px;
+  padding: 12px 16px;
+}
+
+.agent-dag-header__badge {
+  display: inline-block;
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  color: var(--obsidian-accent, #a78bfa);
+  background: rgba(167, 139, 250, 0.12);
+  padding: 2px 7px;
+  border-radius: 3px;
+  margin-bottom: 6px;
+}
+
+.agent-dag-header__strategy {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--obsidian-text, #e6e7eb);
+  margin: 0;
+}
+
+.agent-dag-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.agent-dag-filters__pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dag-filter-btn {
+  background: var(--obsidian-bg-sidebar, #121317);
+  border: 1px solid var(--obsidian-border, #30323A);
+  color: var(--obsidian-text-muted, #a0a3ad);
+  padding: 3px 8px;
+  font-size: 11px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.dag-filter-btn:hover {
+  color: var(--obsidian-text, #e6e7eb);
+  border-color: var(--obsidian-border-focus, #454854);
+}
+
+.dag-filter-btn.is-active {
+  background: var(--obsidian-bg-elevated, #22242b);
+  color: var(--obsidian-text, #e6e7eb);
+  border-color: var(--obsidian-accent, #a78bfa);
+  font-weight: 600;
+}
+
+.dag-filter-btn.is-completed.is-active {
+  border-color: var(--obsidian-success, #8ccf9b);
+  color: var(--obsidian-success, #8ccf9b);
+}
+
+.dag-filter-btn.is-in-progress.is-active {
+  border-color: var(--obsidian-accent, #a78bfa);
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+.agent-dag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-dag-item {
+  background: var(--obsidian-bg-surface, #1c1e24);
+  border: 1px solid var(--obsidian-border, #30323A);
+  border-radius: 6px;
+  padding: 10px 14px;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.agent-dag-item:hover {
+  border-color: var(--obsidian-border-focus, #454854);
+  background: var(--obsidian-bg-elevated, #22242b);
+}
+
+.agent-dag-item.is-selected {
+  border-color: var(--obsidian-accent, #a78bfa);
+}
+
+.agent-dag-item__top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.agent-dag-item__expander {
+  background: transparent;
+  border: none;
+  color: var(--obsidian-text-faint, #727681);
+  padding: 2px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+}
+
+.agent-dag-item__id {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--obsidian-text-faint, #727681);
+}
+
+.agent-dag-item__priority {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--obsidian-text-muted, #a0a3ad);
+}
+
+.agent-dag-item__priority.is-p1 {
+  background: rgba(228, 124, 124, 0.15);
+  color: var(--obsidian-error, #e47c7c);
+}
+
+.agent-dag-item__title {
+  flex: 1;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--obsidian-text, #e6e7eb);
+}
+
+.agent-dag-item__chips {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+  padding-left: 24px;
+}
+
+.agent-dag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--obsidian-text-muted, #a0a3ad);
+  background: var(--obsidian-bg-sidebar, #121317);
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.agent-dag-chip code {
+  font-family: var(--font-mono);
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+.agent-dag-chip.is-deps {
+  font-family: var(--font-mono);
+  color: var(--obsidian-warning, #e5b567);
+  background: rgba(229, 181, 103, 0.1);
+}
+
+.agent-dag-item__details {
+  margin-top: 8px;
+  padding-top: 8px;
+  padding-left: 24px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.agent-dag-item__desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--obsidian-text-muted, #a0a3ad);
+  margin: 0 0 6px 0;
+}
+
+.agent-dag-item__notes pre {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--obsidian-bg-sidebar, #121317);
+  border: 1px solid var(--obsidian-border, #30323A);
+  border-radius: 4px;
+  padding: 8px;
+  color: var(--obsidian-text, #e6e7eb);
+  white-space: pre-wrap;
+  margin: 4px 0 0 0;
+}
+
+.dag-notes-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--obsidian-text-faint, #727681);
+}
+
+.dag-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  font-weight: 500;
+}
+
+.dag-status-badge.is-completed {
+  background: rgba(140, 207, 155, 0.12);
+  color: var(--obsidian-success, #8ccf9b);
+}
+
+.dag-status-badge.is-in-progress {
+  background: rgba(167, 139, 250, 0.15);
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+.dag-status-badge.is-blocked {
+  background: rgba(229, 181, 103, 0.15);
+  color: var(--obsidian-warning, #e5b567);
+}
+
+.dag-status-badge.is-failed {
+  background: rgba(228, 124, 124, 0.15);
+  color: var(--obsidian-error, #e47c7c);
+}
+
+.dag-status-badge.is-pending {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--obsidian-text-faint, #727681);
+}
+
+/* Sub-Agents View */
+.agent-subagents-view {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.agent-subagents-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.agent-subagents-header h4 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--obsidian-text, #e6e7eb);
+  margin: 0;
+}
+
+.agent-subagents-count {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--obsidian-text-muted, #a0a3ad);
+}
+
+.agent-hierarchy-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.agent-node {
+  background: var(--obsidian-bg-surface, #1c1e24);
+  border: 1px solid var(--obsidian-border, #30323A);
+  border-radius: 6px;
+  padding: 12px 16px;
+  display: flex;
+  gap: 12px;
+  position: relative;
+}
+
+.agent-node.is-supervisor {
+  border-color: var(--obsidian-accent, #a78bfa);
+  background: rgba(167, 139, 250, 0.04);
+}
+
+.agent-node__icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--obsidian-bg-elevated, #22242b);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--obsidian-accent, #a78bfa);
+  flex-shrink: 0;
+}
+
+.agent-node__content {
+  flex: 1;
+}
+
+.agent-node__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.agent-node__role {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--obsidian-text, #e6e7eb);
+}
+
+.agent-node__type {
+  font-size: 11px;
+  color: var(--obsidian-text-muted, #a0a3ad);
+}
+
+.agent-node__desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--obsidian-text-muted, #a0a3ad);
+  margin: 0;
+}
+
+.agent-hierarchy-children {
+  margin-left: 20px;
+  padding-left: 16px;
+  border-left: 2px dashed var(--obsidian-border, #30323A);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-node.is-specialist {
+  background: var(--obsidian-bg-surface, #1c1e24);
+}
+
+.agent-node__meta {
+  display: flex;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--obsidian-text-muted, #a0a3ad);
+}
+
+.agent-node__id code {
+  font-family: var(--font-mono);
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+.agent-node__metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+}
+
+.agent-node__metric.is-cost {
+  color: var(--obsidian-success, #8ccf9b);
+}
+
+.agent-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-weight: 600;
+}
+
+.agent-badge.is-supervisor {
+  background: rgba(167, 139, 250, 0.15);
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+.agent-badge.is-completed {
+  background: rgba(140, 207, 155, 0.12);
+  color: var(--obsidian-success, #8ccf9b);
+}
+
+.agent-badge.is-running {
+  background: rgba(167, 139, 250, 0.15);
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+.agent-badge.is-failed {
+  background: rgba(228, 124, 124, 0.15);
+  color: var(--obsidian-error, #e47c7c);
+}
+
+.agent-badge.is-idle {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--obsidian-text-faint, #727681);
+}
+
+/* Telemetry Dashboard */
+.agent-telemetry-dashboard {
+  padding: 16px;
+}
+
+.telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.telemetry-card {
+  background: var(--obsidian-bg-surface, #1c1e24);
+  border: 1px solid var(--obsidian-border, #30323A);
+  border-radius: 6px;
+  padding: 14px;
+}
+
+.telemetry-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.telemetry-card__title {
+  font-size: 10px;
+  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--obsidian-text-faint, #727681);
+}
+
+.telemetry-stat {
+  display: flex;
+  flex-direction: column;
+}
+
+.telemetry-stat__value {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--obsidian-text, #e6e7eb);
+}
+
+.telemetry-stat__value.is-accent {
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+.telemetry-stat__label {
+  font-size: 11px;
+  color: var(--obsidian-text-muted, #a0a3ad);
+  margin-top: 2px;
+}
+
+.telemetry-breakdown,
+.telemetry-substat {
+  margin-top: 8px;
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  color: var(--obsidian-text-faint, #727681);
+}
+
+.telemetry-badge {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--obsidian-text-muted, #a0a3ad);
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.telemetry-badge.is-currency {
+  background: rgba(140, 207, 155, 0.12);
+  color: var(--obsidian-success, #8ccf9b);
+}
+
+.telemetry-badge.is-health {
+  background: rgba(167, 139, 250, 0.12);
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+.telemetry-pill {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 3px;
+}
+
+.telemetry-pill.is-completed {
+  background: rgba(140, 207, 155, 0.15);
+  color: var(--obsidian-success, #8ccf9b);
+}
+
+.telemetry-pill.is-executing {
+  background: rgba(167, 139, 250, 0.15);
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+/* Agent Runs History */
+.agent-runs-history {
+  padding: 16px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.agent-runs-history__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.agent-runs-history__heading h4 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--obsidian-text, #e6e7eb);
+  margin: 0;
+}
+
+.agent-runs-count {
+  font-size: 11px;
+  color: var(--obsidian-text-muted, #a0a3ad);
+}
+
+.agent-runs-toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.agent-runs-search {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--obsidian-bg-sidebar, #121317);
+  border: 1px solid var(--obsidian-border, #30323A);
+  border-radius: 5px;
+  padding: 5px 10px;
+  color: var(--obsidian-text-muted, #a0a3ad);
+}
+
+.agent-runs-search input {
+  background: transparent;
+  border: none;
+  color: var(--obsidian-text, #e6e7eb);
+  font-size: 12px;
+  outline: none;
+  width: 100%;
+}
+
+.agent-runs-filter-pills {
+  display: flex;
+  gap: 4px;
+}
+
+.agent-run-filter-pill {
+  background: var(--obsidian-bg-sidebar, #121317);
+  border: 1px solid var(--obsidian-border, #30323A);
+  color: var(--obsidian-text-muted, #a0a3ad);
+  padding: 4px 8px;
+  font-size: 11px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.agent-run-filter-pill.is-active {
+  background: var(--obsidian-bg-elevated, #22242b);
+  color: var(--obsidian-text, #e6e7eb);
+  border-color: var(--obsidian-accent, #a78bfa);
+}
+
+.agent-runs-container {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.agent-runs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-run-card {
+  background: var(--obsidian-bg-surface, #1c1e24);
+  border: 1px solid var(--obsidian-border, #30323A);
+  border-radius: 6px;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.agent-run-card:hover {
+  background: var(--obsidian-bg-elevated, #22242b);
+  border-color: var(--obsidian-border-focus, #454854);
+}
+
+.agent-run-card.is-active {
+  border-color: var(--obsidian-accent, #a78bfa);
+}
+
+.agent-run-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.agent-run-card__id {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+.agent-run-card__objective {
+  font-size: 12.5px;
+  color: var(--obsidian-text, #e6e7eb);
+  line-height: 1.4;
+  margin: 0 0 10px 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.agent-run-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.agent-run-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  color: var(--obsidian-text-faint, #727681);
+}
+
+.agent-run-card__actions {
+  display: flex;
+  gap: 6px;
+}
+
+.agent-run-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  border-radius: 4px;
+  background: var(--obsidian-bg-sidebar, #121317);
+  border: 1px solid var(--obsidian-border, #30323A);
+  color: var(--obsidian-text-muted, #a0a3ad);
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.agent-run-action-btn:hover {
+  color: var(--obsidian-text, #e6e7eb);
+  border-color: var(--obsidian-accent, #a78bfa);
+}
+
+.agent-run-action-btn.is-primary {
+  background: rgba(167, 139, 250, 0.12);
+  color: var(--obsidian-accent, #a78bfa);
+  border-color: rgba(167, 139, 250, 0.3);
+}
+
+.run-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-weight: 500;
+}
+
+.run-badge.is-completed {
+  background: rgba(140, 207, 155, 0.12);
+  color: var(--obsidian-success, #8ccf9b);
+}
+
+.run-badge.is-executing {
+  background: rgba(167, 139, 250, 0.12);
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+.run-badge.is-approval {
+  background: rgba(229, 181, 103, 0.15);
+  color: var(--obsidian-warning, #e5b567);
+}
+
+.run-badge.is-failed {
+  background: rgba(228, 124, 124, 0.12);
+  color: var(--obsidian-error, #e47c7c);
+}
+
+/* Approvals View */
+.agent-approvals-view {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.agent-approvals-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.agent-approvals-header h4 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--obsidian-text, #e6e7eb);
+  margin: 0 0 4px 0;
+}
+
+.agent-approvals-sub {
+  font-size: 12px;
+  color: var(--obsidian-text-muted, #a0a3ad);
+  margin: 0;
+}
+
+.agent-approvals-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.agent-approvals-section__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--obsidian-text-muted, #a0a3ad);
+}
+
+.agent-approvals-section__title.is-pending {
+  color: var(--obsidian-warning, #e5b567);
+}
+
+.approval-card {
+  background: var(--obsidian-bg-surface, #1c1e24);
+  border: 1px solid var(--obsidian-border, #30323A);
+  border-radius: 6px;
+  padding: 14px;
+}
+
+.approval-card.is-pending {
+  border-color: rgba(229, 181, 103, 0.4);
+  background: rgba(229, 181, 103, 0.03);
+}
+
+.approval-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.approval-card__tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.approval-tool-badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--obsidian-text, #e6e7eb);
+}
+
+.approval-id-badge {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 6px;
+  border-radius: 3px;
+  color: var(--obsidian-text-faint, #727681);
+}
+
+.approval-status-pill.is-pending {
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(229, 181, 103, 0.15);
+  color: var(--obsidian-warning, #e5b567);
+  padding: 2px 7px;
+  border-radius: 3px;
+}
+
+.approval-card__params pre {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--obsidian-bg-sidebar, #121317);
+  border: 1px solid var(--obsidian-border, #30323A);
+  border-radius: 4px;
+  padding: 8px;
+  color: var(--obsidian-text, #e6e7eb);
+  overflow-x: auto;
+  margin: 6px 0;
+}
+
+.approval-card__decision {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  align-items: center;
+}
+
+.approval-note-input {
+  flex: 1;
+  background: var(--obsidian-bg-sidebar, #121317);
+  border: 1px solid var(--obsidian-border, #30323A);
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--obsidian-text, #e6e7eb);
+  outline: none;
+}
+
+.approval-decision-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.agent-audit-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.agent-audit-table th {
+  text-align: left;
+  padding: 8px 10px;
+  background: var(--obsidian-bg-sidebar, #121317);
+  color: var(--obsidian-text-faint, #727681);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--obsidian-border, #30323A);
+}
+
+.agent-audit-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  color: var(--obsidian-text-muted, #a0a3ad);
+}
+
+.audit-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+}
+
+.audit-badge.is-approved {
+  background: rgba(140, 207, 155, 0.12);
+  color: var(--obsidian-success, #8ccf9b);
+}
+
+.audit-badge.is-rejected {
+  background: rgba(228, 124, 124, 0.12);
+  color: var(--obsidian-error, #e47c7c);
+}
+
+.audit-run-btn {
+  background: transparent;
+  border: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--obsidian-accent, #a78bfa);
+  cursor: pointer;
+  padding: 0;
+}
+
+.audit-run-btn:hover {
+  text-decoration: underline;
+}
+
+/* Modal for Vault Export */
+.obsidian-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(4px);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.obsidian-modal {
+  background: var(--obsidian-bg-surface, #1c1e24);
+  border: 1px solid var(--obsidian-border, #30323A);
+  border-radius: 8px;
+  width: 100%;
+  max-width: 520px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.obsidian-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--obsidian-border, #30323A);
+}
+
+.obsidian-modal__title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--obsidian-accent, #a78bfa);
+}
+
+.obsidian-modal__title-group h3 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--obsidian-text, #e6e7eb);
+  margin: 0;
+}
+
+.obsidian-modal__close {
+  background: transparent;
+  border: none;
+  color: var(--obsidian-text-muted, #a0a3ad);
+  cursor: pointer;
+  padding: 4px;
+}
+
+.obsidian-modal__close:hover {
+  color: var(--obsidian-text, #e6e7eb);
+}
+
+.obsidian-modal__form {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.obsidian-modal__info-box {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  background: rgba(167, 139, 250, 0.08);
+  border: 1px solid rgba(167, 139, 250, 0.2);
+  border-radius: 6px;
+  padding: 10px 12px;
+  color: var(--obsidian-text-muted, #a0a3ad);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.obsidian-modal__info-box p {
+  margin: 0;
+}
+
+.obsidian-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.obsidian-modal__success {
+  padding: 28px 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.obsidian-modal__success h4 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--obsidian-text, #e6e7eb);
+  margin: 0;
+}
+
+.obsidian-modal__success p {
+  font-size: 12.5px;
+  color: var(--obsidian-text-muted, #a0a3ad);
+  max-width: 400px;
+  margin: 0;
+}
+
+.obsidian-modal__created-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+

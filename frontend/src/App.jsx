@@ -169,8 +169,25 @@ export default function App() {
       })
     }
     window.addEventListener("popstate", syncTab)
-    return () => window.removeEventListener("popstate", syncTab)
-  }, [])
+
+    const handleNavTab = (e) => {
+      const { tab, title } = e.detail || {}
+      if (tab) navigateToTab(tab, title)
+    }
+    const handleOpenVaultDoc = (e) => {
+      const { title } = e.detail || {}
+      navigateToTab("knowledge_vault", title)
+    }
+
+    window.addEventListener("ag-navigate-tab", handleNavTab)
+    window.addEventListener("ag-open-vault-doc", handleOpenVaultDoc)
+
+    return () => {
+      window.removeEventListener("popstate", syncTab)
+      window.removeEventListener("ag-navigate-tab", handleNavTab)
+      window.removeEventListener("ag-open-vault-doc", handleOpenVaultDoc)
+    }
+  }, [navigateToTab])
 
   const loadSchedulerStatus = useCallback(async (signal) => {
     if (statusRequestInFlight.current) return null
@@ -712,6 +729,12 @@ export default function App() {
               onNavigateToBrainstorm={(prompt) => {
                 setBrainstormPrompt(prompt)
                 navigateToTab("brainstorming")
+              }}
+              onNavigateToDoc={() => navigateToTab("knowledge_vault")}
+              onNavigateToIdea={() => navigateToTab("idea_vault")}
+              onNavigateToTrending={(tab) => {
+                setTrendingTab(tab || "frameworks")
+                navigateToTab("trending")
               }}
             />
           )}

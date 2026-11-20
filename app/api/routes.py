@@ -558,9 +558,14 @@ def compare_models_arena(req: ModelArenaCompareRequest) -> ModelArenaCompareResp
 # ---- Knowledge Graph -----------------------------------------------------
 
 @router.get("/kg/graph")
-def kg_graph() -> Dict[str, Any]:
+def kg_graph(
+    focus_id: Optional[str] = None,
+    depth: int = 2,
+    entity_type: Optional[str] = None,
+    limit: int = 120,
+) -> Dict[str, Any]:
 
-    return get_kg_graph()
+    return get_kg_graph(focus_id=focus_id, depth=depth, entity_type=entity_type, limit=limit)
 
 
 @router.get("/config/{config_key}")
@@ -2243,6 +2248,147 @@ def stream_deep_agent(request: DeepAgentRunRequest) -> StreamingResponse:
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.get("/deep-agent/runs")
+def list_deep_agent_runs_endpoint(
+    limit: int = 50,
+    offset: int = 0,
+    status: Optional[str] = None,
+) -> Dict[str, Any]:
+    from app.agent.deep_state import list_deep_agent_runs
+
+    return list_deep_agent_runs(limit=limit, offset=offset, status=status)
+
+
+@router.post("/deep-agent/runs/{run_id}/export-vault")
+def export_deep_agent_run_to_vault(
+    run_id: str,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    from app.agent.deep_state import load_deep_agent_result
+    from app.knowledge_base.storage import KnowledgeBaseStore
+    import app.database.db as db_module
+
+    data = load_deep_agent_result(run_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail=f"Deep Agent run '{run_id}' not found")
+
+    req = payload or {}
+    custom_title = req.get("title")
+    target_folder = req.get("folder") or "Agentic AI"
+    custom_tags = req.get("tags") or ["deep-agent", "agent-run", "autonomous-research"]
+
+    obj = data.get("objective") or "Deep Agent Run"
+    title = custom_title or (obj[:80] + ("..." if len(obj) > 80 else ""))
+
+    lines = [
+        f"# {title}",
+        "",
+        f"> **Status:** `{data.get('status', 'unknown')}` | **Run ID:** `{run_id}` | **Steps:** {data.get('total_steps', 0)}",
+        f"> **Completed:** {data.get('completed_at') or 'In progress'}",
+        "",
+        "## Executive Objective",
+        obj,
+        "",
+    ]
+
+    final_ans = data.get("final_answer")
+    if final_ans:
+        lines.extend([
+            "## Executive Synthesis & Findings",
+            final_ans,
+            "",
+        ])
+
+    plan = data.get("plan")
+    if isinstance(plan, dict) and plan.get("strategy"):
+        lines.extend([
+            "## Strategic Execution Plan",
+            plan["strategy"],
+            "",
+        ])
+
+    todos = data.get("todos") or []
+    if todos:
+        lines.extend(["### Task Breakdown (DAG Execution)", ""])
+        for t in todos:
+            status_mark = "x" if t.get("status") == "completed" else " "
+            ttitle = t.get("title", "")
+            tstatus = t.get("status", "pending")
+            tagent = f" (Agent: `{t.get('assigned_agent_id')}`)" if t.get("assigned_agent_id") else ""
+            lines.append(f"- [{status_mark}] **{ttitle}** `[{tstatus}]`{tagent}")
+            if t.get("description"):
+                lines.append(f"  - {t['description']}")
+            if t.get("notes"):
+                lines.append(f"  - *Notes:* {t['notes']}")
+        lines.append("")
+
+    sub_agents = data.get("sub_agents") or []
+    if sub_agents:
+        lines.extend(["## Delegated Sub-Agents", ""])
+        for sa in sub_agents:
+            role = sa.get("role", "Specialist")
+            stype = sa.get("specialist_type", "general")
+            sstat = sa.get("status", "active")
+            lines.append(f"- **{role}** (`{stype}`) — Status: `{sstat}`")
+        lines.append("")
+
+    sources = data.get("sources") or []
+    if sources:
+        lines.extend(["## Sources & Verified Citations", ""])
+        for s in sources:
+            if isinstance(s, dict):
+                surl = s.get("url") or s.get("link") or "#"
+                stitle = s.get("title") or surl
+                lines.append(f"- [{stitle}]({surl})")
+            elif isinstance(s, str):
+                lines.append(f"- <{s}>")
+        lines.append("")
+
+    artifacts = data.get("workspace_artifacts") or []
+    if artifacts:
+        lines.extend(["## Workspace Artifacts", ""])
+        for a in artifacts:
+            lines.append(f"- `{a}`")
+        lines.append("")
+
+    lines.extend([
+        "## Connected Knowledge",
+        "[[Agentic AI]] [[Deep Agent]] [[Autonomous Execution]] [[OpenAI Codex]]",
+        "",
+    ])
+
+    content = "\n".join(lines)
+
+    with db_module.SessionLocal() as db:
+        store = KnowledgeBaseStore(db=db)
+        doc = store.store_document(
+            title=title,
+            content=content,
+            source_url=f"/deep-agent/runs/{run_id}",
+            category=target_folder,
+            run_type="deep_agent",
+            run_id=run_id,
+            metadata={
+                "folder": target_folder,
+                "tags": custom_tags,
+                "run_id": run_id,
+                "status": data.get("status"),
+                "total_steps": data.get("total_steps"),
+            },
+        )
+        store.commit()
+        doc_id = doc.id
+        doc_title = doc.title
+
+    return {
+        "ok": True,
+        "document_id": doc_id,
+        "title": doc_title,
+        "folder": target_folder,
+        "message": f"Successfully exported Deep Agent run to Knowledge Vault under '{target_folder}'",
+    }
 
 
 @router.get("/deep-agent/runs/{run_id}", response_model=DeepAgentRunResponse)

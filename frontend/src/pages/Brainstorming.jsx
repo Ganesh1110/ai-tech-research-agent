@@ -17,9 +17,32 @@ import {
   CheckCircleIcon,
   GridIcon,
   TrophyIcon,
+  FolderIcon,
+  TerminalIcon,
+  CheckReportIcon,
+  MetricsIcon,
+  ClockIcon,
+  ChevronRightIcon,
 } from "../components/common/Icons"
 import { ModelArena } from "../components/brainstorming/ModelArena"
-import { runAgent, runOrchestrate, runDeepAgent, streamDeepAgent, decideDeepAgentApproval, fetchConfig, fetchWebSourceContent } from "../services/api"
+import {
+  runAgent,
+  runOrchestrate,
+  runDeepAgent,
+  streamDeepAgent,
+  decideDeepAgentApproval,
+  fetchConfig,
+  fetchWebSourceContent,
+  fetchDeepAgentRun,
+  fetchDeepAgentRunHierarchy,
+  exportDeepAgentRunToVault,
+} from "../services/api"
+import { AgentDAGViewer } from "../components/agent/AgentDAGViewer"
+import { AgentSubAgentTree } from "../components/agent/AgentSubAgentTree"
+import { AgentTelemetryCard } from "../components/agent/AgentTelemetryCard"
+import { AgentRunsHistory } from "../components/agent/AgentRunsHistory"
+import { AgentApprovalsView } from "../components/agent/AgentApprovalsView"
+import { AgentVaultExportModal } from "../components/agent/AgentVaultExportModal"
 import { FormattedMessage } from "../components/common/FormattedMessage"
 import { FeedbackButtons } from "../components/common/FeedbackButtons"
 import { detectSuitableSpecialists } from "./Feasibility"
@@ -218,6 +241,49 @@ export function Brainstorming({
     searchEngine: "all",
   })
   const [fetchedContentCache, setFetchedContentCache] = useState({})
+
+  // Phase 4: Agent Operating System state
+  const [activeRunData, setActiveRunData] = useState(() => {
+    const lastWithMeta = [...(activeSession?.messages || [])].reverse().find((m) => m.deepAgentMeta)
+    return lastWithMeta?.deepAgentMeta || null
+  })
+  const [exportModal, setExportModal] = useState({ isOpen: false, runId: null, defaultTitle: "" })
+
+  const handleSelectRun = async (runId) => {
+    try {
+      const data = await fetchDeepAgentRun(runId)
+      const hierarchy = await fetchDeepAgentRunHierarchy(runId).catch(() => null)
+      const meta = {
+        runId: data.run_id,
+        objective: data.objective,
+        status: data.status,
+        totalSteps: data.total_steps,
+        plan: data.plan,
+        todos: data.todos || [],
+        subAgents: (hierarchy?.agents ? Object.values(hierarchy.agents) : data.sub_agents) || [],
+        sources: data.sources || [],
+        workspaceArtifacts: data.workspace_artifacts || [],
+        pendingApprovals: data.pending_approvals || [],
+        selfCorrection: data.self_correction || null,
+        usage: data.usage || null,
+        finalAnswer: data.final_answer,
+      }
+      setActiveRunData(meta)
+      setWorkspaceView("dag")
+      toast.info(`Loaded agent run ${runId}`)
+    } catch (err) {
+      console.error("Failed to load run", err)
+      toast.error("Failed to load run: " + (err.message || err))
+    }
+  }
+
+  const handleOpenVaultExport = (runId, defaultTitle = "") => {
+    setExportModal({
+      isOpen: true,
+      runId: runId || activeRunData?.runId,
+      defaultTitle: defaultTitle || activeRunData?.objective || "",
+    })
+  }
 
   useEffect(() => {
     setRuntimeProvider(initialRuntimeProvider)
@@ -528,10 +594,21 @@ export function Brainstorming({
             (evt) => {
               if (evt.type === "step_start") {
                 setLiveProgress(`Executing Step ${evt.step} of ${evt.max_steps}... (stateless context flushed)`)
+                setActiveRunData((prev) => ({
+                  ...(prev || {}),
+                  objective: text.trim(),
+                  status: "executing",
+                  totalSteps: evt.step,
+                }))
               } else if (evt.type === "thought" && evt.thought) {
                 setLiveProgress(`Reasoning: ${evt.thought.slice(0, 90)}...`)
               } else if (evt.type === "tool_executed") {
                 setLiveProgress(`Tool ${evt.tool}: ${evt.summary || "done"}`)
+              } else if (evt.type === "todo_updated" && evt.todos) {
+                setActiveRunData((prev) => ({
+                  ...(prev || {}),
+                  todos: evt.todos,
+                }))
               }
             }
           )
@@ -560,7 +637,9 @@ export function Brainstorming({
           pendingApprovals: data.pending_approvals || [],
           selfCorrection: data.self_correction || null,
           usage: data.usage || null,
+          finalAnswer: data.final_answer,
         }
+        setActiveRunData(deepAgentMeta)
       } else if (mode === "orchestrate" || searchMode === "deep") {
         const data = await runOrchestrate({
           objective: text.trim(),
@@ -1058,48 +1137,98 @@ export function Brainstorming({
           </div>
 
           <div className="ag-header__right">
-            <div style={{ display: "inline-flex", background: "rgba(255,255,255,0.06)", borderRadius: "9999px", padding: "2px", marginRight: "0.25rem" }}>
+            <div className="agent-view-switcher">
               <button
                 type="button"
+                className={`agent-view-pill ${workspaceView === "chat" ? "is-active" : ""}`}
                 onClick={() => setWorkspaceView("chat")}
-                style={{
-                  background: workspaceView === "chat" ? "rgba(255,255,255,0.15)" : "transparent",
-                  color: workspaceView === "chat" ? "var(--text-primary)" : "var(--text-muted)",
-                  border: "none",
-                  borderRadius: "9999px",
-                  padding: "0.22rem 0.65rem",
-                  fontSize: "0.78rem",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.35rem",
-                }}
+                title="Interactive Autonomous Execution"
               >
-                <ChatIcon size={12} />
-                <span>Chat</span>
+                <TerminalIcon size={12} />
+                <span>Execution</span>
               </button>
+
               <button
                 type="button"
-                onClick={() => setWorkspaceView("arena")}
-                style={{
-                  background: workspaceView === "arena" ? "rgba(245, 158, 11, 0.2)" : "transparent",
-                  color: workspaceView === "arena" ? "var(--amber)" : "var(--text-muted)",
-                  border: "none",
-                  borderRadius: "9999px",
-                  padding: "0.22rem 0.65rem",
-                  fontSize: "0.78rem",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.35rem",
-                }}
+                className={`agent-view-pill ${workspaceView === "dag" ? "is-active" : ""}`}
+                onClick={() => setWorkspaceView("dag")}
+                title="Task Plan & DAG Tree"
               >
-                <TrophyIcon size={12} color="var(--amber)" />
-                <span>Model Arena</span>
+                <CheckReportIcon size={12} />
+                <span>Task DAG</span>
+                {activeRunData?.todos?.length > 0 && (
+                  <span className="agent-pill-badge">{activeRunData.todos.length}</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className={`agent-view-pill ${workspaceView === "hierarchy" ? "is-active" : ""}`}
+                onClick={() => setWorkspaceView("hierarchy")}
+                title="Sub-Agent Orchestration & Hierarchy"
+              >
+                <BrainIcon size={12} />
+                <span>Sub-Agents</span>
+                {activeRunData?.subAgents?.length > 0 && (
+                  <span className="agent-pill-badge">{activeRunData.subAgents.length}</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className={`agent-view-pill ${workspaceView === "telemetry" ? "is-active" : ""}`}
+                onClick={() => setWorkspaceView("telemetry")}
+                title="Financial & Performance Telemetry"
+              >
+                <MetricsIcon size={12} />
+                <span>Telemetry</span>
+              </button>
+
+              <button
+                type="button"
+                className={`agent-view-pill ${workspaceView === "runs" ? "is-active" : ""}`}
+                onClick={() => setWorkspaceView("runs")}
+                title="Agent Execution History"
+              >
+                <ClockIcon size={12} />
+                <span>Run History</span>
+              </button>
+
+              <button
+                type="button"
+                className={`agent-view-pill ${workspaceView === "approvals" ? "is-active" : ""}`}
+                onClick={() => setWorkspaceView("approvals")}
+                title="Human-in-the-Loop Governance & Approvals"
+              >
+                <ShieldCheckIcon size={12} />
+                <span>Approvals</span>
+                {activeRunData?.pendingApprovals?.length > 0 && (
+                  <span className="agent-pill-badge is-warning">{activeRunData.pendingApprovals.length}</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className={`agent-view-pill ${workspaceView === "arena" ? "is-active" : ""}`}
+                onClick={() => setWorkspaceView("arena")}
+                title="Model Benchmark Arena"
+              >
+                <TrophyIcon size={12} color="var(--obsidian-warning, #e5b567)" />
+                <span>Arena</span>
               </button>
             </div>
+
+            {activeRunData?.runId && (
+              <button
+                type="button"
+                className="agent-run-action-btn"
+                onClick={() => handleOpenVaultExport(activeRunData.runId, activeRunData.objective)}
+                title="Export active agent run to Knowledge Vault"
+              >
+                <FolderIcon size={12} />
+                <span>Save to Vault</span>
+              </button>
+            )}
 
             <span className="ag-header-pill">
               {runtimeProvider === "hosted" ? "Infospica · gemma-4" : "Local · llama3.1"}
@@ -1127,6 +1256,34 @@ export function Brainstorming({
 
         {workspaceView === "arena" ? (
           <ModelArena defaultPrompt={input || initialQuery} />
+        ) : workspaceView === "dag" ? (
+          <AgentDAGViewer
+            plan={activeRunData?.plan}
+            todos={activeRunData?.todos || []}
+          />
+        ) : workspaceView === "hierarchy" ? (
+          <AgentSubAgentTree
+            subAgents={activeRunData?.subAgents || []}
+          />
+        ) : workspaceView === "telemetry" ? (
+          <AgentTelemetryCard
+            usage={activeRunData?.usage}
+            selfCorrection={activeRunData?.selfCorrection}
+            totalSteps={activeRunData?.totalSteps}
+            status={activeRunData?.status}
+            runId={activeRunData?.runId}
+          />
+        ) : workspaceView === "runs" ? (
+          <AgentRunsHistory
+            onSelectRun={handleSelectRun}
+            onExportToVault={handleOpenVaultExport}
+            activeRunId={activeRunData?.runId}
+          />
+        ) : workspaceView === "approvals" ? (
+          <AgentApprovalsView
+            onSelectRun={handleSelectRun}
+            onDecisionMade={() => {}}
+          />
         ) : (
           <>
             {/* Scrollable Messages Stream */}
@@ -1554,6 +1711,50 @@ export function Brainstorming({
                                   }}
                                   compact={true}
                                 />
+
+                                <button
+                                  type="button"
+                                  className="ag-msg-action-btn"
+                                  onClick={() => {
+                                    const runId = m.deepAgentMeta?.runId
+                                    const title = extractCleanTopicOrTitle(m.content) || "Research Finding"
+                                    handleOpenVaultExport(runId, title)
+                                  }}
+                                  title="Save this finding as an Obsidian Markdown note in Knowledge Vault"
+                                >
+                                  <FolderIcon size={12} />
+                                  <span>Save to Vault</span>
+                                </button>
+
+                                {m.deepAgentMeta?.todos?.length > 0 && (
+                                  <button
+                                    type="button"
+                                    className="ag-msg-action-btn"
+                                    onClick={() => {
+                                      setActiveRunData(m.deepAgentMeta)
+                                      setWorkspaceView("dag")
+                                    }}
+                                    title="Inspect execution plan DAG tasks"
+                                  >
+                                    <CheckReportIcon size={12} />
+                                    <span>DAG ({m.deepAgentMeta.todos.length})</span>
+                                  </button>
+                                )}
+
+                                {m.deepAgentMeta?.subAgents?.length > 0 && (
+                                  <button
+                                    type="button"
+                                    className="ag-msg-action-btn"
+                                    onClick={() => {
+                                      setActiveRunData(m.deepAgentMeta)
+                                      setWorkspaceView("hierarchy")
+                                    }}
+                                    title="Inspect delegated sub-agents"
+                                  >
+                                    <BrainIcon size={12} />
+                                    <span>Agents ({m.deepAgentMeta.subAgents.length})</span>
+                                  </button>
+                                )}
                                 {onGenerateFeasibility && (
                                   <Button
                                     variant="secondary"
@@ -1950,6 +2151,17 @@ export function Brainstorming({
           </div>
         </aside>
       )}
+
+      {/* Phase 4: Export Agent Run to Knowledge Vault Modal */}
+      <AgentVaultExportModal
+        isOpen={exportModal.isOpen}
+        onClose={() => setExportModal({ isOpen: false, runId: null, defaultTitle: "" })}
+        runId={exportModal.runId}
+        defaultTitle={exportModal.defaultTitle}
+        onExportSuccess={() => {
+          toast.success("Note saved to Knowledge Vault")
+        }}
+      />
     </div>
   )
 }

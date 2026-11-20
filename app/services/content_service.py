@@ -14,8 +14,8 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.database.models import DashboardMetric, SystemConfig, TechResource, TrendingItem
-from app.knowledge_base.models import KnowledgeGraphEntity, KnowledgeGraphRelationship
+from app.database.models import DashboardMetric, SystemConfig, TechResource, TrendingItem, TechFramework, IdeaVaultItem
+from app.knowledge_base.models import KnowledgeGraphEntity, KnowledgeGraphRelationship, ResearchDocument
 
 logger = logging.getLogger(__name__)
 
@@ -522,9 +522,17 @@ def seed_kg_graph(db: Session) -> int:
     return len(db.scalars(select(KnowledgeGraphEntity.id)).all())
 
 
-def get_kg_graph() -> Dict[str, Any]:
+def get_kg_graph(
+    focus_id: Optional[str] = None,
+    depth: int = 2,
+    entity_type: Optional[str] = None,
+    limit: int = 120,
+) -> Dict[str, Any]:
 
-    """Return nodes and edges from the KB knowledge graph with live runtime synchronization."""
+    """Return nodes and edges from the KB knowledge graph, connecting core entities,
+    tech frameworks, research documents, and startup ideas with live runtime synchronization.
+    Supports local graph BFS traversal when focus_id is provided.
+    """
 
     from app.database.db import SessionLocal
     from app.config import settings
@@ -557,7 +565,6 @@ def get_kg_graph() -> Dict[str, Any]:
                 inf_entity.name = runtime_name
                 inf_entity.description = runtime_desc
                 inf_entity.entity_type = "Inference"
-                # Remove any duplicate inference entities from old schemas
                 for duplicate in inf_entities[1:]:
                     db.query(KnowledgeGraphRelationship).where(
                         (KnowledgeGraphRelationship.source_entity_id == duplicate.id)
@@ -641,56 +648,167 @@ def get_kg_graph() -> Dict[str, Any]:
         relationships = db.scalars(
             select(KnowledgeGraphRelationship).limit(100)
         ).all()
+        frameworks = db.scalars(select(TechFramework).limit(20)).all()
+        docs = db.scalars(
+            select(ResearchDocument).order_by(ResearchDocument.created_at.desc()).limit(35)
+        ).all()
+        ideas = db.scalars(select(IdeaVaultItem).limit(15)).all()
 
-    # Dynamic topological layout coordinates (960 x 510 viewport)
-    pos_map = {
-        "autonomous agent core": (460, 225),
-        "sqlite vector store": (825, 245),
-        "model context protocol": (150, 225),
-        "github collectors": (720, 95),
-        "arxiv research ingestion": (720, 395),
-        "global problem radar": (320, 395),
-    }
+    nodes_map: Dict[str, Dict[str, Any]] = {}
+    edges: List[Dict[str, Any]] = []
 
-    nodes = []
-    seen_positions = set()
-    for idx, e in enumerate(entities):
-        key = e.name.strip().lower()
-        if "infospica" in key or "ollama" in key or e.entity_type.lower() == "inference":
-            x, y = 320, 75
-        elif key in pos_map:
-            x, y = pos_map[key]
-        else:
-            angle = (idx * 0.9)
-            x = int(460 + 260 * math.cos(angle))
-            y = int(225 + 130 * math.sin(angle))
-
-        # Collision guard: Ensure no two nodes ever share the same coordinates
-        while (x, y) in seen_positions:
-            y += 45
-            x += 25
-        seen_positions.add((x, y))
-
-        nodes.append({
-            "id": f"node-{e.id}",
+    # 1. Base Entities
+    for e in entities:
+        nid = f"node-{e.id}"
+        nodes_map[nid] = {
+            "id": nid,
             "label": e.name,
             "type": e.entity_type,
+            "category": "Core Architecture",
             "description": e.description or "",
             "color": _entity_color(e.entity_type),
-            "x": x,
-            "y": y,
-        })
-
-    edges = [
-        {
-            "from": f"node-{r.source_entity_id}",
-            "to": f"node-{r.target_entity_id}",
-            "label": r.relationship_type,
         }
-        for r in relationships
-    ]
 
-    return {"nodes": nodes, "edges": edges}
+    for r in relationships:
+        from_id = f"node-{r.source_entity_id}"
+        to_id = f"node-{r.target_entity_id}"
+        if from_id in nodes_map and to_id in nodes_map:
+            edges.append({
+                "from": from_id,
+                "to": to_id,
+                "label": r.relationship_type,
+            })
+
+    agent_core_id = next((nid for nid, n in nodes_map.items() if "agent core" in n["label"].lower()), None)
+    mcp_id = next((nid for nid, n in nodes_map.items() if "model context" in n["label"].lower() or "mcp" in n["label"].lower()), None)
+    vector_id = next((nid for nid, n in nodes_map.items() if "vector" in n["label"].lower()), None)
+    radar_id = next((nid for nid, n in nodes_map.items() if "problem" in n["label"].lower()), None)
+
+    # 2. Tech Frameworks
+    framework_id_map = {}
+    for f in frameworks:
+        fid = f"framework-{f.id}"
+        framework_id_map[f.name.lower()] = fid
+        nodes_map[fid] = {
+            "id": fid,
+            "label": f.name,
+            "type": "Framework",
+            "category": f.category or "Framework",
+            "description": f.tagline or f.best_for or "",
+            "docs_url": f.docs_url or "",
+            "color": _entity_color("Framework"),
+        }
+        cat_lower = (f.category or "").lower()
+        if "agent" in cat_lower and agent_core_id:
+            edges.append({"from": agent_core_id, "to": fid, "label": "orchestrates with"})
+        elif ("mcp" in cat_lower or "protocol" in cat_lower) and mcp_id:
+            edges.append({"from": mcp_id, "to": fid, "label": "implements protocol"})
+        elif ("vector" in cat_lower or "rag" in cat_lower) and vector_id:
+            edges.append({"from": vector_id, "to": fid, "label": "indexes with"})
+        elif agent_core_id:
+            edges.append({"from": agent_core_id, "to": fid, "label": "utilizes framework"})
+
+    # 3. Research Documents
+    for d in docs:
+        did = f"doc-{d.id}"
+        nodes_map[did] = {
+            "id": did,
+            "label": d.title,
+            "type": "Document",
+            "category": d.category or "Research",
+            "doc_id": d.id,
+            "description": (d.content or "")[:200],
+            "color": _entity_color("Document"),
+        }
+        d_content_lower = (d.content or "").lower()
+        matched_fw = False
+        for fw_name, fid in framework_id_map.items():
+            if len(fw_name) > 3 and fw_name in d_content_lower:
+                edges.append({"from": did, "to": fid, "label": "analyzes"})
+                matched_fw = True
+        if not matched_fw and agent_core_id:
+            edges.append({"from": agent_core_id, "to": did, "label": "synthesizes research"})
+
+    # 4. Startup Ideas
+    for idea in ideas:
+        iid = f"idea-{idea.id}"
+        nodes_map[iid] = {
+            "id": iid,
+            "label": idea.title,
+            "type": "Startup Idea",
+            "category": "Startup Ideas",
+            "idea_id": idea.id,
+            "description": idea.problem_statement or idea.proposed_solution or "",
+            "validation_score": idea.validation_score,
+            "status": idea.status,
+            "color": _entity_color("Startup Idea"),
+        }
+        if radar_id:
+            edges.append({"from": radar_id, "to": iid, "label": "addresses market gap"})
+        elif agent_core_id:
+            edges.append({"from": agent_core_id, "to": iid, "label": "validated opportunity"})
+
+    # Filter by entity_type if requested
+    if entity_type:
+        target_type = entity_type.strip().lower()
+        filtered_ids = {nid for nid, n in nodes_map.items() if n["type"].lower() == target_type}
+        # Keep hubs for connectedness
+        if agent_core_id:
+            filtered_ids.add(agent_core_id)
+        nodes_map = {nid: n for nid, n in nodes_map.items() if nid in filtered_ids}
+        edges = [e for e in edges if e["from"] in filtered_ids and e["to"] in filtered_ids]
+
+    # Local Graph BFS if focus_id provided
+    if focus_id and focus_id in nodes_map:
+        adj: Dict[str, set] = {}
+        for e in edges:
+            adj.setdefault(e["from"], set()).add(e["to"])
+            adj.setdefault(e["to"], set()).add(e["from"])
+
+        visited = {focus_id}
+        frontier = {focus_id}
+        for _ in range(max(1, min(depth, 3))):
+            next_frontier = set()
+            for curr in frontier:
+                for neighbor in adj.get(curr, set()):
+                    if neighbor not in visited:
+                        visited.add(neighbor)
+                        next_frontier.add(neighbor)
+            frontier = next_frontier
+
+        nodes_map = {nid: n for nid, n in nodes_map.items() if nid in visited}
+        edges = [e for e in edges if e["from"] in visited and e["to"] in visited]
+
+    # Calculate connection degrees
+    for nid, node in nodes_map.items():
+        node["connections_count"] = sum(1 for e in edges if e["from"] == nid or e["to"] == nid)
+
+    # Dynamic topological layout coordinates (centered around primary hub)
+    center_x, center_y = 500, 300
+    nodes_list = list(nodes_map.values())[:limit]
+    total_nodes = len(nodes_list)
+
+    seen_positions = set()
+    for idx, node in enumerate(nodes_list):
+        if node["id"] == (focus_id or agent_core_id):
+            x, y = center_x, center_y
+        else:
+            angle = (2 * math.pi * idx) / max(1, total_nodes)
+            radius = 240 + (idx % 3) * 60
+            x = int(center_x + radius * math.cos(angle))
+            y = int(center_y + radius * 0.7 * math.sin(angle))
+
+        while (x, y) in seen_positions:
+            x += 24
+            y += 24
+        seen_positions.add((x, y))
+        node["x"] = x
+        node["y"] = y
+
+    valid_node_ids = {n["id"] for n in nodes_list}
+    filtered_edges = [e for e in edges if e["from"] in valid_node_ids and e["to"] in valid_node_ids]
+
+    return {"nodes": nodes_list, "edges": filtered_edges}
 
 
 def _entity_color(entity_type: str) -> str:

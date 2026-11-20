@@ -339,6 +339,46 @@ def load_deep_agent_result(run_id: str) -> Optional[Dict[str, Any]]:
         }
 
 
+def list_deep_agent_runs(
+    limit: int = 50,
+    offset: int = 0,
+    status: Optional[str] = None,
+) -> Dict[str, Any]:
+    """List persisted Deep Agent execution runs with status and metadata."""
+    import app.database.db as db_module
+    from app.database.models import DeepAgentRun
+
+    with db_module.SessionLocal() as db:
+        query = db.query(DeepAgentRun)
+        if status:
+            query = query.filter(DeepAgentRun.status == status)
+        total = query.count()
+        runs = (
+            query.order_by(DeepAgentRun.created_at.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
+        return {
+            "total": total,
+            "runs": [
+                {
+                    "run_id": r.run_id,
+                    "objective": redact_text(r.objective or ""),
+                    "status": r.status,
+                    "total_steps": r.total_steps,
+                    "has_final_answer": bool(r.final_answer),
+                    "sub_agents_count": len(r.sub_agents_json or []) if isinstance(r.sub_agents_json, list) else 0,
+                    "artifacts_count": len(r.workspace_artifacts_json or []) if isinstance(r.workspace_artifacts_json, list) else 0,
+                    "sources_count": len(r.sources_json or []) if isinstance(r.sources_json, list) else 0,
+                    "created_at": r.created_at.isoformat() if r.created_at else None,
+                    "completed_at": r.completed_at.isoformat() if r.completed_at else None,
+                }
+                for r in runs
+            ],
+        }
+
+
 def restore_session_from_run(session: DeepAgentSession, run_id: str) -> bool:
     """Restore plan, todos, and workspace artifacts from a persisted run into session."""
     saved = load_deep_agent_result(run_id)

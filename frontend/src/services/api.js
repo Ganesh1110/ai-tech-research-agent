@@ -399,8 +399,29 @@ export async function streamDeepAgent({
   return completedData
 }
 
+export async function fetchDeepAgentRuns({ limit = 50, offset = 0, status = null } = {}) {
+  const params = new URLSearchParams()
+  if (limit) params.set("limit", limit)
+  if (offset) params.set("offset", offset)
+  if (status) params.set("status", status)
+  const qs = params.toString() ? `?${params.toString()}` : ""
+  return apiFetch(`/deep-agent/runs${qs}`)
+}
+
 export async function fetchDeepAgentRun(runId) {
   return apiFetch(`/deep-agent/runs/${encodeURIComponent(runId)}`)
+}
+
+export async function fetchDeepAgentRunHierarchy(runId) {
+  return apiFetch(`/deep-agent/runs/${encodeURIComponent(runId)}/agents`)
+}
+
+export async function exportDeepAgentRunToVault(runId, payload = {}) {
+  return apiFetch(`/deep-agent/runs/${encodeURIComponent(runId)}/export-vault`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
 }
 
 export async function fetchDeepAgentApprovals(runId) {
@@ -527,8 +548,14 @@ export async function fetchProblemSources() {
   return apiFetch("/content/problem-sources")
 }
 
-export async function fetchKgGraph() {
-  return apiFetch("/kg/graph")
+export async function fetchKgGraph({ focusId = null, depth = 2, entityType = null, limit = 120 } = {}, options = {}) {
+  const params = new URLSearchParams()
+  if (focusId) params.set("focus_id", focusId)
+  if (depth) params.set("depth", String(depth))
+  if (entityType) params.set("entity_type", entityType)
+  if (limit) params.set("limit", String(limit))
+  const qs = params.toString()
+  return apiFetch(`/kg/graph${qs ? `?${qs}` : ""}`, options)
 }
 
 export async function fetchConfig(configKey) {
