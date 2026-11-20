@@ -282,6 +282,46 @@ class DocumentsResponse(BaseModel):
     count: int
 
 
+class DocumentDetail(BaseModel):
+    id: int
+    title: str
+    content: str
+    category: Optional[str] = None
+    run_type: Optional[str] = None
+    run_id: Optional[str] = None
+    created_at: Optional[str] = None
+    source_url: Optional[str] = None
+    metadata_json: Dict[str, Any] = Field(default_factory=dict)
+    tags: List[str] = Field(default_factory=list)
+    outgoing_links: List[str] = Field(default_factory=list)
+    backlinks: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class DocumentCreateRequest(BaseModel):
+    title: str
+    content: str
+    category: Optional[str] = "Research"
+    source_url: Optional[str] = None
+    run_type: Optional[str] = "user_note"
+    metadata: Optional[Dict[str, Any]] = None
+    tags: Optional[List[str]] = None
+
+
+class DocumentUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    content: Optional[str] = None
+    category: Optional[str] = None
+    source_url: Optional[str] = None
+    metadata: Optional[Dict[str, Any]] = None
+    tags: Optional[List[str]] = None
+
+
+class DocumentResolveResponse(BaseModel):
+    exists: bool
+    document: Optional[DocumentDetail] = None
+    title: str
+
+
 # ---- Evaluation ------------------------------------------------------
 
 class EvaluationResponse(BaseModel):

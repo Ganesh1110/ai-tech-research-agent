@@ -87,7 +87,86 @@ class KnowledgeBaseStore:
 
     def get_document(self, document_id: int) -> Optional[ResearchDocument]:
 
-        return self.db.query(ResearchDocument).get(document_id)
+        return self.db.get(ResearchDocument, document_id)
+
+    def find_document_by_title(self, title: str) -> Optional[ResearchDocument]:
+
+        clean = title.strip()
+        return (
+            self.db.query(ResearchDocument)
+            .filter(ResearchDocument.title.ilike(clean))
+            .first()
+        )
+
+    def update_document(
+        self,
+        document_id: int,
+        title: Optional[str] = None,
+        content: Optional[str] = None,
+        category: Optional[str] = None,
+        source_url: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Optional[ResearchDocument]:
+
+        doc = self.get_document(document_id)
+        if not doc:
+            return None
+        if title is not None:
+            doc.title = title
+        if content is not None:
+            doc.content = content
+        if category is not None:
+            doc.category = category
+        if source_url is not None:
+            doc.source_url = source_url
+        if metadata is not None:
+            doc.metadata_json = metadata
+
+        self.db.flush()
+        self.db.info["kb_corpus_dirty"] = True
+        CorpusCache.invalidate(self.db)
+        return doc
+
+    def delete_document(self, document_id: int) -> bool:
+
+        doc = self.get_document(document_id)
+        if not doc:
+            return False
+        self.db.delete(doc)
+        self.db.flush()
+        self.db.info["kb_corpus_dirty"] = True
+        CorpusCache.invalidate(self.db)
+        return True
+
+    def get_backlinks(self, document_id: int, title: str) -> List[Dict[str, Any]]:
+
+        clean_title = title.strip()
+        if not clean_title or len(clean_title) < 2:
+            return []
+        query_pattern = f"%{clean_title}%"
+        docs = (
+            self.db.query(ResearchDocument)
+            .filter(
+                ResearchDocument.id != document_id,
+                ResearchDocument.content.ilike(query_pattern),
+            )
+            .limit(20)
+            .all()
+        )
+        results = []
+        for d in docs:
+            idx = d.content.lower().find(clean_title.lower())
+            start = max(0, idx - 40)
+            end = min(len(d.content), idx + len(clean_title) + 60)
+            snippet = ("..." if start > 0 else "") + d.content[start:end].replace("\n", " ").strip() + ("..." if end < len(d.content) else "")
+            results.append({
+                "id": d.id,
+                "title": d.title,
+                "category": d.category or "General",
+                "snippet": snippet,
+                "created_at": d.created_at.isoformat() if d.created_at else None,
+            })
+        return results
 
     def list_documents(
 

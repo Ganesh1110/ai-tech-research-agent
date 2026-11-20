@@ -54,6 +54,10 @@ from app.api.schemas import (
     FeedbackResponse,
     DocumentsResponse,
     DocumentSummary,
+    DocumentDetail,
+    DocumentCreateRequest,
+    DocumentUpdateRequest,
+    DocumentResolveResponse,
     EvaluationResponse,
     HealthResponse,
     LLMProfileInfo,
@@ -2634,6 +2638,116 @@ def kb_documents(limit: int = 50) -> DocumentsResponse:
 
     finally:
 
+        store.close()
+
+
+def _format_doc_detail(doc, store) -> DocumentDetail:
+    import re
+    meta = dict(doc.metadata_json or {})
+    tags = meta.get("tags", [])
+    if not isinstance(tags, list):
+        tags = []
+    outgoing_links = re.findall(r"\[\[(.*?)\]\]", doc.content or "")
+    backlinks = store.get_backlinks(doc.id, doc.title)
+    return DocumentDetail(
+        id=doc.id,
+        title=doc.title,
+        content=doc.content,
+        category=doc.category,
+        run_type=doc.run_type,
+        run_id=doc.run_id,
+        created_at=doc.created_at.isoformat() if doc.created_at else None,
+        source_url=doc.source_url,
+        metadata_json=meta,
+        tags=tags,
+        outgoing_links=outgoing_links,
+        backlinks=backlinks,
+    )
+
+
+@router.get("/kb/documents/{document_id}", response_model=DocumentDetail)
+def kb_get_document(document_id: int) -> DocumentDetail:
+    store = KnowledgeBaseStore()
+    try:
+        doc = store.get_document(document_id)
+        if not doc:
+            raise HTTPException(status_code=404, detail=f"Document {document_id} not found")
+        return _format_doc_detail(doc, store)
+    finally:
+        store.close()
+
+
+@router.post("/kb/documents", response_model=DocumentDetail)
+def kb_create_document(request: DocumentCreateRequest) -> DocumentDetail:
+    store = KnowledgeBaseStore()
+    try:
+        meta = dict(request.metadata or {})
+        if request.tags:
+            meta["tags"] = request.tags
+        doc = store.store_document(
+            title=request.title,
+            content=request.content,
+            source_url=request.source_url,
+            category=request.category or "Research",
+            run_type=request.run_type or "user_note",
+            metadata=meta,
+        )
+        store.commit()
+        return _format_doc_detail(doc, store)
+    finally:
+        store.close()
+
+
+@router.patch("/kb/documents/{document_id}", response_model=DocumentDetail)
+def kb_update_document(document_id: int, request: DocumentUpdateRequest) -> DocumentDetail:
+    store = KnowledgeBaseStore()
+    try:
+        doc = store.get_document(document_id)
+        if not doc:
+            raise HTTPException(status_code=404, detail=f"Document {document_id} not found")
+        meta = dict(doc.metadata_json or {})
+        if request.metadata is not None:
+            meta.update(request.metadata)
+        if request.tags is not None:
+            meta["tags"] = request.tags
+        updated = store.update_document(
+            document_id=document_id,
+            title=request.title,
+            content=request.content,
+            category=request.category,
+            source_url=request.source_url,
+            metadata=meta,
+        )
+        store.commit()
+        return _format_doc_detail(updated, store)
+    finally:
+        store.close()
+
+
+@router.delete("/kb/documents/{document_id}")
+def kb_delete_document(document_id: int):
+    store = KnowledgeBaseStore()
+    try:
+        success = store.delete_document(document_id)
+        if not success:
+            raise HTTPException(status_code=404, detail=f"Document {document_id} not found")
+        store.commit()
+        return {"status": "ok", "deleted": True, "id": document_id}
+    finally:
+        store.close()
+
+
+@router.get("/kb/documents/resolve/{title:path}", response_model=DocumentResolveResponse)
+def kb_resolve_document(title: str) -> DocumentResolveResponse:
+    store = KnowledgeBaseStore()
+    try:
+        clean_title = title.strip()
+        doc = store.find_document_by_title(clean_title)
+        if not doc:
+            return DocumentResolveResponse(exists=False, document=None, title=clean_title)
+        detail = _format_doc_detail(doc, store)
+        return DocumentResolveResponse(exists=True, document=detail, title=clean_title)
+    finally:
         store.close()
 
 

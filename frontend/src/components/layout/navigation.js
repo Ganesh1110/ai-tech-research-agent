@@ -28,7 +28,7 @@ export const VAULT_NAV_SECTIONS = [
     label: "WORKSPACE",
     items: [
       { id: "overview", label: "Home", tabId: "overview", desc: "Intelligence briefing & active focus", icon: HomeIcon },
-      { id: "knowledge_vault", label: "Knowledge Vault", tabId: "graph", desc: "Connected markdown documents & vault", icon: FolderIcon, badge: "KB" },
+      { id: "knowledge_vault", label: "Knowledge Vault", tabId: "knowledge_vault", desc: "Connected markdown documents & vault", icon: FolderIcon, badge: "KB" },
       { id: "graph", label: "Graph Explorer", tabId: "graph", desc: "Interactive 2D knowledge network", icon: GraphIcon },
     ],
   },

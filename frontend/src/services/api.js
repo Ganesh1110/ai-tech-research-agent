@@ -445,6 +445,36 @@ export async function kbDocuments(limit = 50, options = {}) {
   return apiFetch(`/kb/documents?limit=${limit}`, options)
 }
 
+export async function getKbDocument(docId, options = {}) {
+  return apiFetch(`/kb/documents/${docId}`, options)
+}
+
+export async function createKbDocument(data) {
+  return apiFetch("/kb/documents", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+}
+
+export async function updateKbDocument(docId, data) {
+  return apiFetch(`/kb/documents/${docId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })
+}
+
+export async function deleteKbDocument(docId) {
+  return apiFetch(`/kb/documents/${docId}`, {
+    method: "DELETE",
+  })
+}
+
+export async function resolveKbDocument(title, options = {}) {
+  return apiFetch(`/kb/documents/resolve/${encodeURIComponent(title)}`, options)
+}
+
 // Evaluation Suite
 export async function runEvaluate() {
   return apiFetch("/evaluate/run", {

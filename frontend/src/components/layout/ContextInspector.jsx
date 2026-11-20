@@ -30,6 +30,70 @@ export function ContextInspector({
 
   const renderContextualBody = () => {
     switch (activeTab) {
+      case "knowledge_vault":
+        return (
+          <div className="obsidian-inspector__content">
+            <div className="obsidian-inspector__section">
+              <span className="obsidian-inspector__label">VAULT KNOWLEDGE CONTEXT</span>
+              <div className="obsidian-inspector__card">
+                <div className="obsidian-inspector__row">
+                  <span>Format</span>
+                  <span className="obsidian-inspector__value obsidian-inspector__value--accent">Markdown Notes</span>
+                </div>
+                <div className="obsidian-inspector__row">
+                  <span>Link Style</span>
+                  <span className="obsidian-inspector__value">Obsidian [[WikiLinks]]</span>
+                </div>
+                <div className="obsidian-inspector__row">
+                  <span>Indexed Documents</span>
+                  <span className="obsidian-inspector__value">{vaultStats?.total_documents ?? "38+"}</span>
+                </div>
+                <div className="obsidian-inspector__row">
+                  <span>Vector Chunks</span>
+                  <span className="obsidian-inspector__value">{vaultStats?.total_chunks ?? "—"}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="obsidian-inspector__section">
+              <span className="obsidian-inspector__label">VAULT NAVIGATION RULES</span>
+              <p className="obsidian-inspector__desc">
+                Click any <code>[[WikiLink]]</code> in a note to jump directly to the target document. If a link does not exist yet, you can create it with one click.
+              </p>
+            </div>
+
+            <div className="obsidian-inspector__section">
+              <span className="obsidian-inspector__label">CONNECTED WORKSPACE</span>
+              <div className="obsidian-inspector__actions">
+                <button
+                  type="button"
+                  className="obsidian-action-btn"
+                  onClick={() => onNavigateToTab?.("graph")}
+                >
+                  <GraphIcon size={13} />
+                  <span>Inspect Visual Graph</span>
+                </button>
+                <button
+                  type="button"
+                  className="obsidian-action-btn"
+                  onClick={() => onNavigateToTab?.("brainstorming")}
+                >
+                  <SparklesIcon size={13} />
+                  <span>Research in Deep Agent</span>
+                </button>
+                <button
+                  type="button"
+                  className="obsidian-action-btn"
+                  onClick={() => onNavigateToTab?.("idea_vault")}
+                >
+                  <LightbulbIcon size={13} />
+                  <span>Synthesize Startup Idea</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+
       case "brainstorming":
       case "feasibility":
         return (

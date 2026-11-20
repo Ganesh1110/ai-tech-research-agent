@@ -26,6 +26,7 @@ const ProductLab = React.lazy(() => import("./pages/ProductLab").then((m) => ({ 
 const GrowthCenter = React.lazy(() => import("./pages/GrowthCenter").then((m) => ({ default: m.GrowthCenter })))
 const IdeaVault = React.lazy(() => import("./pages/IdeaVault"))
 const ProblemRadar = React.lazy(() => import("./pages/ProblemRadar"))
+const KnowledgeVault = React.lazy(() => import("./pages/KnowledgeVault").then((m) => ({ default: m.KnowledgeVault })))
 
 function PageLoadingFallback() {
   return (
@@ -63,7 +64,7 @@ const DevStyleGuide = import.meta.env.DEV
   ? React.lazy(() => import("./pages/DevStyleGuide").then((m) => ({ default: m.DevStyleGuide })))
   : null
 
-const VALID_TABS = new Set(["overview", "discoveries", "trending", "models", "skills", "brainstorming", "feasibility", "graph", "metrics", "settings", "startup_studio", "product_lab", "growth_center", "idea_vault", "problem_radar"])
+const VALID_TABS = new Set(["overview", "knowledge_vault", "discoveries", "trending", "models", "skills", "brainstorming", "feasibility", "graph", "metrics", "settings", "startup_studio", "product_lab", "growth_center", "idea_vault", "problem_radar"])
 
 export default function App() {
   const toast = useToast()
@@ -584,6 +585,17 @@ export default function App() {
               onQuickBrainstorm={handleQuickBrainstorm}
               onTriggerProcess={handleTriggerProcess}
               isProcessing={isProcessing}
+            />
+          )}
+
+          {activeTab === "knowledge_vault" && (
+            <KnowledgeVault
+              onNavigateToBrainstorm={(prompt) => {
+                setBrainstormPrompt(prompt)
+                navigateToTab("brainstorming")
+              }}
+              onNavigateToIdeaVault={() => navigateToTab("idea_vault")}
+              onNavigateToGraph={() => navigateToTab("graph")}
             />
           )}
 
