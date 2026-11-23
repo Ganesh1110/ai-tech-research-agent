@@ -14466,3 +14466,21 @@ textarea:focus-visible,
 .agent-memory-action-btn.is-danger:hover {
   background: rgba(228, 124, 124, 0.12);
 }
+
+/* ---- Collapsed sidebar handling (via root class) ---- */
+.obsidian-app-shell.sidebar-collapsed .obsidian-sidebar {
+  width: 48px;
+  min-width: 48px;
+}
+
+/* ---- Collapsed inspector handling (via root class) ---- */
+.obsidian-app-shell.inspector-collapsed .obsidian-inspector {
+  width: 0;
+  min-width: 0;
+  display: none;
+}
+
+/* Ensure workspace expands when inspector is collapsed */
+.obsidian-app-shell.inspector-collapsed .obsidian-workspace {
+  flex: 1;
+}

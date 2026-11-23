@@ -7,3 +7,5 @@ APScheduler>=3.10,<4
 pydantic>=2.0,<3
 fastapi>=0.100,<1
 uvicorn>=0.20,<1
+
+Pygments>=2.0,<3
