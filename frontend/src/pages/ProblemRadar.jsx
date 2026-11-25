@@ -56,7 +56,36 @@ function getMeterTone(score) {
   return { label: "Steady", progressClass: "ui-progress--success" }
 }
 
-export default function ProblemRadar({ onNavigate }) {
+const STOP_WORDS = new Set([
+  "about", "after", "could", "every", "first", "found", "great", "might",
+  "other", "should", "still", "their", "there", "these", "thing", "think",
+  "those", "using", "where", "which", "while", "would", "people", "anyone",
+])
+
+function findRelatedDiscoveries(problem, discoveries) {
+  if (!discoveries || discoveries.length === 0) return { count: 0, keyword: "" }
+  const rawTerms = [
+    ...(problem.suggested_tech_stack || []),
+    ...(problem.title || "").split(/\W+/),
+  ]
+    .map((w) => String(w).toLowerCase().trim())
+    .filter((w) => w.length >= 4 && !STOP_WORDS.has(w))
+  const uniqueTerms = Array.from(new Set(rawTerms)).slice(0, 5)
+  if (uniqueTerms.length === 0) return { count: 0, keyword: "" }
+  let matches = 0
+  let topKeyword = uniqueTerms[0]
+  for (const d of discoveries) {
+    const text = `${d.title || ""} ${d.description || ""}`.toLowerCase()
+    const hit = uniqueTerms.find((t) => text.includes(t))
+    if (hit) {
+      matches += 1
+      if (matches === 1) topKeyword = hit
+    }
+  }
+  return { count: matches, keyword: topKeyword }
+}
+
+export default function ProblemRadar({ onNavigate, discoveries = [], onOpenDiscoverySearch }) {
   const confirmDialog = useConfirm()
   const toast = useToast()
 
@@ -481,6 +510,7 @@ export default function ProblemRadar({ onNavigate }) {
             const sevMeter = getMeterTone(prob.severity_score)
             const freqMeter = getMeterTone(prob.frequency_score)
             const srcTone = SOURCE_TONE[prob.source] || "neutral"
+            const related = findRelatedDiscoveries(prob, discoveries)
 
             return (
               <Card key={prob.id} variant="glass" interactive className="signal-card">
@@ -575,6 +605,16 @@ export default function ProblemRadar({ onNavigate }) {
                   </div>
 
                   <div className="signal-card__actions">
+                    {related.count > 0 && onOpenDiscoverySearch && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onOpenDiscoverySearch(related.keyword)}
+                        title={`View ${related.count} related discoveries matching "${related.keyword}"`}
+                      >
+                        <span>{related.count} related in Discoveries →</span>
+                      </Button>
+                    )}
                     {prob.source_url && (
                       <a
                         href={prob.source_url}

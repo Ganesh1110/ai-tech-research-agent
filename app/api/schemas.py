@@ -646,6 +646,15 @@ class LiveSearchDiscoveriesResponse(BaseModel):
     items: List[DiscoveryItemResponse] = []
 
 
+class BulkDeleteDiscoveriesRequest(BaseModel):
+    ids: List[int] = Field(..., min_length=1, max_length=500)
+
+
+class DiscoveryTriageRequest(BaseModel):
+    bookmarked: Optional[bool] = None
+    reviewed: Optional[bool] = None
+
+
 class RecommendationItemResponse(BaseModel):
     id: int
     discovered_item_id: int

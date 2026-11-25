@@ -63,6 +63,8 @@ const SUGGESTED_INQUIRIES = [
   "Google & Bing Search: Best Vector DB for 10M+ embeddings & pgvector benchmarks",
   "Suggest Security Guardrails & Tenant Isolation",
   "Search Google & Bing: DeepSeek-R1 local Ollama deployment benchmarks",
+  "Audit ethical hacking & security tools in my Discoveries for Kali/OSINT workflows",
+  "Synthesize today's Websites & Apps discoveries into product opportunities & MVP plans",
 ]
 
 const STORAGE_SESSIONS_KEY = "ag_brainstorm_sessions"

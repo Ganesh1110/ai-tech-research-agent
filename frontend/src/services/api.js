@@ -221,11 +221,27 @@ export async function deleteDiscovery(itemId) {
   })
 }
 
+export async function bulkDeleteDiscoveries(ids) {
+  return apiFetch("/autonomous/discoveries/bulk-delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  })
+}
+
 export async function submitDiscoveryFeedback(itemId, vote) {
   return apiFetch(`/autonomous/discoveries/${itemId}/feedback`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ vote }),
+  })
+}
+
+export async function triageDiscovery(itemId, { bookmarked = null, reviewed = null } = {}) {
+  return apiFetch(`/autonomous/discoveries/${itemId}/triage`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bookmarked, reviewed }),
   })
 }
 

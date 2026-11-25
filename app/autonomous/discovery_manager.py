@@ -431,32 +431,83 @@ class DiscoveryManager:
             else:
                 order_clause = DiscoveredItem.overall_score.desc()
 
-            # If no specific source is filtered, ensure diverse multi-source inclusion
-            # so high-volume GitHub repositories do not crowd out active RSS feeds (MarkTechPost, The Decoder)
-            if not source or source == "all":
+            # If no specific source/category is filtered, ensure diverse multi-source inclusion
+            # so high-volume GitHub repositories do not crowd out RSS feeds, Websites & Apps, or Ethical Hacking
+            if (not source or source == "all") and (limit and limit > 0):
                 rss_count = db.query(func.count(DiscoveredItem.id)).filter(
                     *conditions, DiscoveredItem.source == "rss"
                 ).scalar() or 0
+                apps_count = (
+                    db.query(func.count(DiscoveredItem.id)).filter(
+                        *conditions, DiscoveredItem.category == "applications"
+                    ).scalar() or 0
+                    if (not category or category == "all")
+                    else 0
+                )
+                sec_count = (
+                    db.query(func.count(DiscoveredItem.id)).filter(
+                        *conditions, DiscoveredItem.category == "ethical_hacking"
+                    ).scalar() or 0
+                    if (not category or category == "all")
+                    else 0
+                )
 
-                if rss_count > 0 and (limit and limit > 0):
-                    rss_quota = min(max(limit // 4, 12), rss_count)
-                    main_quota = max(limit - rss_quota, 1)
+                if rss_count > 0 or apps_count > 0 or sec_count > 0:
+                    rss_quota = min(max(limit // 5, 10), rss_count) if rss_count > 0 else 0
+                    apps_quota = min(max(limit // 5, 12), apps_count) if apps_count > 0 else 0
+                    sec_quota = min(max(limit // 8, 8), sec_count) if sec_count > 0 else 0
+                    main_quota = max(limit - rss_quota - apps_quota - sec_quota, 1)
+
+                    reserved_rows = []
+                    seen_ids = set()
+
+                    def _add_rows(q_rows):
+                        for r in q_rows:
+                            if r.id not in seen_ids:
+                                seen_ids.add(r.id)
+                                reserved_rows.append(r)
+
+                    if apps_quota > 0:
+                        _add_rows(
+                            db.execute(
+                                select(DiscoveredItem)
+                                .where(*conditions, DiscoveredItem.category == "applications")
+                                .order_by(order_clause)
+                                .limit(apps_quota)
+                            ).scalars().all()
+                        )
+                    if sec_quota > 0:
+                        _add_rows(
+                            db.execute(
+                                select(DiscoveredItem)
+                                .where(*conditions, DiscoveredItem.category == "ethical_hacking")
+                                .order_by(order_clause)
+                                .limit(sec_quota)
+                            ).scalars().all()
+                        )
+                    if rss_quota > 0:
+                        _add_rows(
+                            db.execute(
+                                select(DiscoveredItem)
+                                .where(*conditions, DiscoveredItem.source == "rss")
+                                .order_by(order_clause)
+                                .limit(rss_quota)
+                            ).scalars().all()
+                        )
 
                     main_rows = db.execute(
                         select(DiscoveredItem)
-                        .where(*conditions, DiscoveredItem.source != "rss")
+                        .where(
+                            *conditions,
+                            DiscoveredItem.source != "rss",
+                            DiscoveredItem.category.notin_(["applications", "ethical_hacking"]),
+                        )
                         .order_by(order_clause)
                         .limit(main_quota)
                     ).scalars().all()
+                    _add_rows(main_rows)
 
-                    rss_rows = db.execute(
-                        select(DiscoveredItem)
-                        .where(*conditions, DiscoveredItem.source == "rss")
-                        .order_by(order_clause)
-                        .limit(rss_quota)
-                    ).scalars().all()
-
-                    combined = list(main_rows) + list(rss_rows)
+                    combined = reserved_rows
                     if sort_by == "newest":
                         combined.sort(
                             key=lambda r: r.first_seen_at or datetime.min.replace(tzinfo=timezone.utc),
@@ -468,9 +519,7 @@ class DiscoveryManager:
                         combined.sort(key=lambda r: r.overall_score or 0.0, reverse=True)
                     rows = combined[:limit]
                 else:
-                    stmt = select(DiscoveredItem).where(*conditions).order_by(order_clause)
-                    if limit and limit > 0:
-                        stmt = stmt.limit(limit)
+                    stmt = select(DiscoveredItem).where(*conditions).order_by(order_clause).limit(limit)
                     rows = db.execute(stmt).scalars().all()
             else:
                 stmt = select(DiscoveredItem).where(*conditions).order_by(order_clause)

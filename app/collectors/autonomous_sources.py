@@ -224,11 +224,13 @@ def fetch_interesting_applications(
             "metadata": meta,
         })
 
-    # 1. RSS feeds for unique websites & launched apps (Show HN, Product Hunt, InternetIsBeautiful)
+    # 1. RSS feeds for unique websites & launched apps
     app_feeds = [
         ("hackernews", "https://hnrss.org/show"),
         ("producthunt", "https://www.producthunt.com/feed"),
         ("reddit", "https://www.reddit.com/r/InternetIsBeautiful/.rss"),
+        ("reddit", "https://www.reddit.com/r/UsefulWebsites/.rss"),
+        ("cooltools", "https://kk.org/cooltools/feed/"),
     ]
     with httpx.Client(timeout=http_timeout, follow_redirects=True) as client:
         for source_name, feed_url in app_feeds:
@@ -239,12 +241,18 @@ def fetch_interesting_applications(
                 for entry in parsed.entries[:10]:
                     link = entry.get("link") or ""
                     summary = entry.get("summary") or ""
-                    if source_name == "reddit" and not _is_valid_official_site(link):
-                        # Extract external site link from Reddit RSS content
+                    needs_external = (
+                        source_name == "reddit" and not _is_valid_official_site(link)
+                    ) or (source_name == "cooltools" and "kk.org" in link.lower())
+                    if needs_external:
                         content_blob = summary
                         if entry.get("content"):
                             content_blob += " " + " ".join(c.get("value", "") for c in entry.get("content", []))
-                        ext_links = [u for u in _HREF_RE.findall(content_blob) if _is_valid_official_site(u)]
+                        ext_links = [
+                            u
+                            for u in _HREF_RE.findall(content_blob)
+                            if _is_valid_official_site(u) and "kk.org" not in u.lower()
+                        ]
                         link = ext_links[0] if ext_links else ""
                     if not _is_valid_official_site(link):
                         continue

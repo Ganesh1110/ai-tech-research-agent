@@ -30,6 +30,23 @@ export const CATEGORY_LABELS = {
   trending_open_source: "Trending Open Source",
 };
 
+export const CATEGORY_CONSOLIDATION_MAP = {
+  emerging_experimental: "open_source",
+  deep_agents: "agentic_ai_systems",
+  ai_memory_orchestration: "agentic_ai_systems",
+  rag_knowledge_graphs: "ai_llm_apps",
+  ai_coding_devtools: "developer_tools",
+  computer_use_browser: "ai_automation",
+  mobile_react_native: "react_native",
+  voice_ai: "ai_llm_apps",
+};
+
+export function normalizeCategory(raw) {
+  if (!raw) return "ai_llm_apps";
+  const key = String(raw).trim().toLowerCase();
+  return CATEGORY_CONSOLIDATION_MAP[key] || key;
+}
+
 export function formatCategoryLabel(raw) {
   if (!raw) return "General";
   const key = String(raw).trim().toLowerCase();

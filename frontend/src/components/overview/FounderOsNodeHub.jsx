@@ -109,7 +109,11 @@ function buildHubModel({
   const embeddedChunks = kbStatsData?.embedded_chunks ?? 0
 
   const githubCount = countByDiscoverySource(discoveries, "github")
-  const openSourceCount = countByDiscoverySource(discoveries, "open_source") + countByDiscoverySource(discoveries, "github_trending")
+  const openSourceCount = discoveries.filter((d) => {
+    const src = (d.source || "").toLowerCase()
+    const cat = (d.category || "").toLowerCase()
+    return cat === "open_source" || src === "open_source" || src === "github_trending"
+  }).length
   const rssCount = countByDiscoverySource(discoveries, "rss")
 
   const hnCount = problemCounts?.hn ?? countByProblemSource(problemsList, "hackernews")
@@ -338,7 +342,7 @@ function buildHubModel({
       : "idle"
 
   const categoryOutcomeItems = Object.entries(categoryOutcomes)
-    .filter(([category]) => category !== "research_papers" && category !== "arxiv")
+    .filter(([category]) => category !== "research_papers" && category !== "arxiv" && category !== "datasets")
     .map(([category, outcome]) => {
     const s = String(outcome?.status || "").toLowerCase()
     const timeText = formatUtcShortTime(outcome?.finished_at)
@@ -445,6 +449,7 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
   error = "",
   onRetry,
   onNavigate,
+  onSelectCategory,
 }) {
   const model = useMemo(
     () =>
@@ -726,15 +731,21 @@ export const FounderOsNodeHub = memo(function FounderOsNodeHub({
           <span className="hub-category-strip__label">Collectors</span>
           <div className="hub-category-strip__items">
             {model.categoryOutcomeItems.map((item) => (
-              <span
+              <button
+                type="button"
                 key={item.category}
                 className="hub-category-chip"
-                title={item.tooltip}
+                title={`${item.tooltip || item.label} — Click to view in Discoveries`}
+                onClick={() => {
+                  if (onSelectCategory) onSelectCategory(item.category)
+                  else onNavigate?.("discoveries")
+                }}
+                style={{ cursor: "pointer" }}
               >
                 <StatusDot status={item.dotStatus} />
                 <span className="hub-category-chip__name">{item.label}</span>
                 <span className="hub-category-chip__status">{item.statusText}</span>
-              </span>
+              </button>
             ))}
           </div>
         </div>

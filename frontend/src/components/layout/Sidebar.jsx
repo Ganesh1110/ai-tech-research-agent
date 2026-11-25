@@ -27,7 +27,7 @@ export const NAV_GROUPS = [
       { id: "discoveries", label: "Discoveries", icon: SearchIcon },
       { id: "problem_radar", label: "Problem radar", icon: RadarIcon },
       { id: "trending", label: "Tech & frameworks", icon: FlameIcon },
-      { id: "models", label: "Models & datasets", icon: CubeIcon },
+      { id: "models", label: "AI Models", icon: CubeIcon },
       { id: "graph", label: "Knowledge graph", icon: GraphIcon },
     ],
   },

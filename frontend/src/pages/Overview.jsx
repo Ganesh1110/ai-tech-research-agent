@@ -106,6 +106,7 @@ export function Overview({
   initialLoading = false,
   onRetry,
   onNavigate,
+  onSelectDiscoveryCategory,
   onQuickBrainstorm,
   onTriggerProcess,
   isProcessing,
@@ -419,6 +420,38 @@ export function Overview({
         </Card>
       </div>
 
+      <Card variant="glass" style={{ padding: "0.85rem 1.1rem", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+          <Pill tone="violet">TODAY&apos;S DIGEST</Pill>
+          <span style={{ fontSize: "0.84rem", color: "var(--text-dim)" }}>
+            Quick jump into today&apos;s curated feeds:
+          </span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => onSelectDiscoveryCategory ? onSelectDiscoveryCategory("applications") : onNavigate("discoveries")}
+          >
+            <span>Websites &amp; Apps ({discoveries.filter((d) => (d.category || "").toLowerCase() === "applications").length})</span>
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => onSelectDiscoveryCategory ? onSelectDiscoveryCategory("ethical_hacking") : onNavigate("discoveries")}
+          >
+            <span>Ethical Hacking ({discoveries.filter((d) => (d.category || "").toLowerCase() === "ethical_hacking").length})</span>
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => onNavigate("problem_radar")}
+          >
+            <span>Problem Radar ({(problemCounts?.hn || 0) + (problemCounts?.reddit || 0)})</span>
+          </Button>
+        </div>
+      </Card>
+
       <FounderOsNodeHub
         stats={stats}
         schedulerStatus={schedulerStatus}
@@ -437,6 +470,7 @@ export function Overview({
         loading={initialLoading}
         onRetry={onRetry}
         onNavigate={onNavigate}
+        onSelectCategory={onSelectDiscoveryCategory}
       />
 
       <KpiCards

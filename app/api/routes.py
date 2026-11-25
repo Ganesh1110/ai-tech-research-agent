@@ -48,6 +48,8 @@ from app.api.schemas import (
     DeepAgentRunResponse,
     DiscoveriesResponse,
     DiscoveryItemResponse,
+    BulkDeleteDiscoveriesRequest,
+    DiscoveryTriageRequest,
     LiveSearchDiscoveriesRequest,
     LiveSearchDiscoveriesResponse,
     FeedbackRequest,
@@ -3492,6 +3494,24 @@ def live_search_discoveries(req: LiveSearchDiscoveriesRequest) -> LiveSearchDisc
     return LiveSearchDiscoveriesResponse(**result)
 
 
+@router.post("/autonomous/discoveries/bulk-delete")
+def bulk_delete_discoveries(req: BulkDeleteDiscoveriesRequest):
+    unique_ids = list(dict.fromkeys(req.ids))
+    with SessionLocal() as db:
+        from app.database.models import DiscoveryScore, Recommendation, RepoExperiment
+        db.query(DiscoveryScore).filter(DiscoveryScore.discovered_item_id.in_(unique_ids)).delete(synchronize_session=False)
+        db.query(Recommendation).filter(Recommendation.discovered_item_id.in_(unique_ids)).delete(synchronize_session=False)
+        db.query(RepoExperiment).filter(RepoExperiment.discovery_id.in_(unique_ids)).delete(synchronize_session=False)
+        deleted_count = (
+            db.query(DiscoveredItem)
+            .filter(DiscoveredItem.id.in_(unique_ids))
+            .delete(synchronize_session=False)
+        )
+        db.commit()
+
+    return {"status": "deleted", "deleted_count": deleted_count, "ids": unique_ids}
+
+
 @router.delete("/autonomous/discoveries/{item_id}")
 def delete_discovery(item_id: int):
     with SessionLocal() as db:
@@ -3532,6 +3552,29 @@ def set_discovery_feedback(item_id: int, req: FeedbackRequest) -> FeedbackRespon
             feedback_count=feedback_counts(db, DiscoveredItem)["total"],
             score=item.overall_score,
         )
+
+
+@router.put("/autonomous/discoveries/{item_id}/triage")
+def set_discovery_triage(item_id: int, req: DiscoveryTriageRequest):
+    from sqlalchemy.orm.attributes import flag_modified
+
+    with SessionLocal() as db:
+        item = db.get(DiscoveredItem, item_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Discovery not found")
+        meta = dict(item.metadata_json or {})
+        if req.bookmarked is not None:
+            meta["bookmarked"] = req.bookmarked
+        if req.reviewed is not None:
+            meta["reviewed"] = req.reviewed
+        item.metadata_json = meta
+        flag_modified(item, "metadata_json")
+        db.commit()
+        return {
+            "id": item.id,
+            "bookmarked": bool(meta.get("bookmarked", False)),
+            "reviewed": bool(meta.get("reviewed", False)),
+        }
 
 
 @router.get("/autonomous/recommendations", response_model=RecommendationsResponse)

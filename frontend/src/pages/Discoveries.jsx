@@ -20,6 +20,7 @@ import {
   ClockIcon,
   TerminalIcon,
   BookOpenIcon,
+  BookmarkIcon,
 } from "../components/common/Icons";
 import {
   runDeepRepoAnalysis,
@@ -30,6 +31,7 @@ import {
   updateRepoExperiment,
   deleteRepoExperiment,
   liveSearchDiscoveries,
+  createKbDocument,
 } from "../services/api";
 import { FeedbackButtons } from "../components/common/FeedbackButtons";
 import { getSectionKicker } from "../components/layout/navigation";
@@ -55,6 +57,7 @@ import {
   CATEGORY_LABELS,
   formatCategoryLabel,
   getTechnologyTags,
+  normalizeCategory,
 } from "../utils/categories";
 import { getSetupGuide, parseRepoInfo } from "../utils/setupGuide";
 
@@ -106,14 +109,23 @@ export function Discoveries({
   onNavigateToTrending,
   onFeedback,
   onDeleteDiscovery,
+  onBulkDeleteDiscoveries,
+  onTriageDiscovery,
   onFetchDiscoveries,
   initialSearch = "",
+  initialCategory = "all",
 }) {
   const toast = useToast();
-  const [filterCategory, setFilterCategory] = useState("all");
+  const [filterCategory, setFilterCategory] = useState(initialCategory || "all");
+  useEffect(() => {
+    if (initialCategory) {
+      setFilterCategory(initialCategory);
+    }
+  }, [initialCategory]);
   const [filterSource, setFilterSource] = useState("all");
   const [techFilter, setTechFilter] = useState("all"); // "all" | "react_native" | "qa_testing" | "php" | "typescript" | "javascript" | "python" | "ui_ux" | "mcp" | "web_apps" | "ai_agents"
   const [scoreTier, setScoreTier] = useState("all"); // "all" | "breakthrough" | "high" | "emerging"
+  const [triageFilter, setTriageFilter] = useState("all"); // "all" | "bookmarked" | "unreviewed"
   const [sortBy, setSortBy] = useState("score_desc"); // "score_desc" | "score_asc" | "newest" | "title"
   const [search, setSearch] = useState(initialSearch);
   const [viewMode, setViewMode] = useState("grid"); // "grid" | "list"
@@ -122,6 +134,8 @@ export function Discoveries({
   const [pageSize, setPageSize] = useState(12);
   const [radarLimit, setRadarLimit] = useState(100);
   const [isDeletingId, setIsDeletingId] = useState(null);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
   const [feedbackBusyId, setFeedbackBusyId] = useState(null);
   const [isLiveSearching, setIsLiveSearching] = useState(false);
@@ -219,7 +233,7 @@ export function Discoveries({
             r.ai_summary ||
             r.summary ||
             "No summary is available for this item yet.",
-          category: r.category || r.ai_category || "AI/LLM",
+          category: normalizeCategory(r.category || r.ai_category || "AI/LLM"),
           source: sourceName,
           sourceDisplay: r.source || "Web Search",
           url: r.url || r.source_url || "",
@@ -234,6 +248,8 @@ export function Discoveries({
           metadata: meta,
           isRepo,
           isOfficialApp,
+          isBookmarked: Boolean(meta.bookmarked),
+          isReviewed: Boolean(meta.reviewed),
           stars,
           forks,
           language,
@@ -318,6 +334,11 @@ export function Discoveries({
         matchScore = item.overall_score != null && item.overall_score >= 80;
       else if (scoreTier === "emerging")
         matchScore = item.overall_score != null && item.overall_score < 80;
+
+      const matchTriage =
+        triageFilter === "all" ||
+        (triageFilter === "bookmarked" && item.isBookmarked) ||
+        (triageFilter === "unreviewed" && !item.isReviewed);
 
       const sLower = search.trim().toLowerCase();
       const matchSearch = (() => {
@@ -418,7 +439,7 @@ export function Discoveries({
         }
       }
 
-      return matchCat && matchSource && matchScore && matchSearch && matchTech;
+      return matchCat && matchSource && matchScore && matchTriage && matchSearch && matchTech;
     });
 
     result.sort((a, b) => {
@@ -437,7 +458,7 @@ export function Discoveries({
     });
 
     return result;
-  }, [allItems, filterCategory, filterSource, techFilter, scoreTier, sortBy, search]);
+  }, [allItems, filterCategory, filterSource, techFilter, scoreTier, triageFilter, sortBy, search]);
 
   // Pagination slice
   const paginatedItems = useMemo(() => {
@@ -463,9 +484,11 @@ export function Discoveries({
     setFilterSource("all");
     setTechFilter("all");
     setScoreTier("all");
+    setTriageFilter("all");
     setSortBy("score_desc");
     setSearch("");
     setCurrentPage(1);
+    onFetchDiscoveries?.(radarLimit, null);
   };
 
   const handleTriggerLiveSearch = async () => {
@@ -544,11 +567,97 @@ export function Discoveries({
       if (selectedItem?.id === item.id) {
         setSelectedItem(null);
       }
+      setSelectedIds((prev) => {
+        if (!prev.has(item.id)) return prev;
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
       toast.success("Repository removed from discoveries");
     } catch (err) {
       toast.error(err?.message || "Failed to delete discovery");
     } finally {
       setIsDeletingId(null);
+    }
+  };
+
+  const toggleSelectItem = (id, e) => {
+    if (e) e.stopPropagation();
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const allOnPageSelected =
+    paginatedItems.length > 0 &&
+    paginatedItems.every((item) => selectedIds.has(item.id));
+
+  const toggleSelectAllOnPage = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allOnPageSelected) {
+        paginatedItems.forEach((item) => next.delete(item.id));
+      } else {
+        paginatedItems.forEach((item) => next.add(item.id));
+      }
+      return next;
+    });
+  };
+
+  const clearSelection = () => setSelectedIds(new Set());
+
+  const handleToggleBookmark = async (item, e) => {
+    if (e) e.stopPropagation();
+    if (!item?.id || !onTriageDiscovery) return;
+    const next = !item.isBookmarked;
+    try {
+      await onTriageDiscovery(item.id, { bookmarked: next });
+      toast.success(next ? "Saved to bookmarks" : "Removed from bookmarks");
+    } catch (err) {
+      toast.error(err?.message || "Failed to update bookmark");
+    }
+  };
+
+  const handleToggleReviewed = async (item, e) => {
+    if (e) e.stopPropagation();
+    if (!item?.id || !onTriageDiscovery) return;
+    const next = !item.isReviewed;
+    try {
+      await onTriageDiscovery(item.id, { reviewed: next });
+      toast.success(next ? "Marked as reviewed" : "Marked as unreviewed");
+    } catch (err) {
+      toast.error(err?.message || "Failed to update reviewed status");
+    }
+  };
+
+  const handleBulkDeleteSelected = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    const confirmed = window.confirm(
+      `Delete ${ids.length} selected discover${ids.length === 1 ? "y" : "ies"}? This action cannot be undone.`
+    );
+    if (!confirmed) return;
+    setIsBulkDeleting(true);
+    try {
+      if (onBulkDeleteDiscoveries) {
+        await onBulkDeleteDiscoveries(ids);
+      } else if (onDeleteDiscovery) {
+        for (const id of ids) {
+          await onDeleteDiscovery(id);
+        }
+      }
+      if (selectedItem && selectedIds.has(selectedItem.id)) {
+        setSelectedItem(null);
+      }
+      setSelectedIds(new Set());
+      toast.success(`Deleted ${ids.length} discover${ids.length === 1 ? "y" : "ies"}`);
+    } catch (err) {
+      toast.error(err?.message || "Failed to delete selected discoveries");
+    } finally {
+      setIsBulkDeleting(false);
     }
   };
 
@@ -1089,20 +1198,37 @@ export function Discoveries({
                   </button>
                 )}
                 {search.trim() && (
-                  <button
-                    type="button"
-                    className="disc-search-live-trigger"
-                    title={`Search live GitHub & Web sources for "${search}"`}
-                    onClick={handleTriggerLiveSearch}
-                    disabled={isLiveSearching}
-                  >
-                    {isLiveSearching ? (
-                      <span className="disc-live-spinner" />
-                    ) : (
-                      <SparklesIcon size={12} color="#06b6d4" />
-                    )}
-                    <span>{isLiveSearching ? "Searching…" : "Live Search"}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="disc-search-live-trigger"
+                      title={`Query all indexed discoveries in database for "${search}"`}
+                      onClick={() =>
+                        onFetchDiscoveries?.(radarLimit || 250, search.trim(), {
+                          source: filterSource,
+                          category: filterCategory,
+                          sortBy,
+                        })
+                      }
+                    >
+                      <SearchIcon size={12} color="#a78bfa" />
+                      <span>Search DB</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="disc-search-live-trigger"
+                      title={`Search live GitHub & Web sources for "${search}"`}
+                      onClick={handleTriggerLiveSearch}
+                      disabled={isLiveSearching}
+                    >
+                      {isLiveSearching ? (
+                        <span className="disc-live-spinner" />
+                      ) : (
+                        <SparklesIcon size={12} color="#06b6d4" />
+                      )}
+                      <span>{isLiveSearching ? "Searching…" : "Live Search"}</span>
+                    </button>
+                  </>
                 )}
               </div>
 
@@ -1208,6 +1334,26 @@ export function Discoveries({
                     <option value={0}>All Repos (Unlimited)</option>
                   </select>
                 </label>
+
+                <Button
+                  variant={triageFilter === "bookmarked" ? "primary" : "secondary"}
+                  size="sm"
+                  onClick={() => setTriageFilter((prev) => (prev === "bookmarked" ? "all" : "bookmarked"))}
+                  title="Show only bookmarked discoveries"
+                >
+                  <BookmarkIcon size={12} />
+                  <span>Saved</span>
+                </Button>
+
+                <Button
+                  variant={triageFilter === "unreviewed" ? "primary" : "secondary"}
+                  size="sm"
+                  onClick={() => setTriageFilter((prev) => (prev === "unreviewed" ? "all" : "unreviewed"))}
+                  title="Hide discoveries marked as reviewed"
+                >
+                  <CheckCircleIcon size={12} />
+                  <span>Hide Reviewed</span>
+                </Button>
 
                 {hasActiveFilters && (
                   <Button
@@ -1423,7 +1569,59 @@ export function Discoveries({
                 description="Start the autonomous scheduler or trigger a scan to populate GitHub and open-source discoveries."
               />
             )
-          ) : viewMode === "grid" ? (
+          ) : (
+            <>
+              {(onBulkDeleteDiscoveries || onDeleteDiscovery) && paginatedItems.length > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "0.75rem",
+                    flexWrap: "wrap",
+                    padding: "0.55rem 0.9rem",
+                    marginBottom: "0.75rem",
+                    borderRadius: "var(--radius-control, 12px)",
+                    background: selectedIds.size > 0 ? "rgba(167, 139, 250, 0.1)" : "rgba(28, 30, 36, 0.72)",
+                    border: selectedIds.size > 0 ? "1px solid rgba(167, 139, 250, 0.35)" : "1px solid var(--border-subtle, #30323a)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", cursor: "pointer", fontSize: "0.82rem", color: "var(--text)" }}>
+                      <input
+                        type="checkbox"
+                        checked={allOnPageSelected}
+                        onChange={toggleSelectAllOnPage}
+                        aria-label="Select all discoveries on current page"
+                        style={{ accentColor: "var(--obsidian-accent, #a78bfa)", width: 15, height: 15, cursor: "pointer" }}
+                      />
+                      <span>{allOnPageSelected ? "Deselect Page" : `Select Page (${paginatedItems.length})`}</span>
+                    </label>
+                    {selectedIds.size > 0 && (
+                      <Pill tone="violet">{selectedIds.size} selected</Pill>
+                    )}
+                  </div>
+
+                  {selectedIds.size > 0 && (
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <Button variant="ghost" size="sm" onClick={clearSelection} disabled={isBulkDeleting}>
+                        Clear
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={handleBulkDeleteSelected}
+                        loading={isBulkDeleting}
+                      >
+                        <TrashIcon size={13} />
+                        <span>Delete Selected ({selectedIds.size})</span>
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {viewMode === "grid" ? (
             /* GRID VIEW */
             <div className="disc-grid">
               {paginatedItems.map((item) => {
@@ -1449,15 +1647,28 @@ export function Discoveries({
                     t.label.toLowerCase() !== String(item.language).toLowerCase()
                 );
 
+                const isSelected = selectedIds.has(item.id);
                 return (
                   <Card
                     key={item.id}
                     variant="glass"
                     className={`disc-card ${isBreakthrough ? "is-breakthrough" : ""} ${isToday ? "disc-card--today disc-card--new" : ""}`.trim()}
+                    style={isSelected ? { borderColor: "var(--obsidian-accent, #a78bfa)", boxShadow: "0 0 0 1px rgba(167, 139, 250, 0.45)" } : undefined}
                     onClick={() => setSelectedItem(item)}
                   >
                     <div className="disc-card__header">
                       <div className="disc-card__header-left">
+                        {(onBulkDeleteDiscoveries || onDeleteDiscovery) && (
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => toggleSelectItem(item.id, e)}
+                            aria-label={`Select ${item.title}`}
+                            title="Select for bulk delete"
+                            style={{ accentColor: "var(--obsidian-accent, #a78bfa)", width: 15, height: 15, cursor: "pointer", flexShrink: 0 }}
+                          />
+                        )}
                         <button
                           type="button"
                           className="disc-cat-tag"
@@ -1653,6 +1864,28 @@ export function Discoveries({
 
                         {/* Symmetrical, compact icon buttons for secondary actions */}
                         <div className="disc-icon-group">
+                          {onTriageDiscovery && (
+                            <>
+                              <button
+                                type="button"
+                                className="disc-icon-btn"
+                                onClick={(e) => handleToggleBookmark(item, e)}
+                                title={item.isBookmarked ? "Remove bookmark" : "Save / Bookmark"}
+                                style={item.isBookmarked ? { color: "#fbbf24", borderColor: "rgba(251, 191, 36, 0.4)" } : undefined}
+                              >
+                                <BookmarkIcon size={13} color={item.isBookmarked ? "#fbbf24" : undefined} />
+                              </button>
+                              <button
+                                type="button"
+                                className="disc-icon-btn"
+                                onClick={(e) => handleToggleReviewed(item, e)}
+                                title={item.isReviewed ? "Mark unreviewed" : "Mark reviewed"}
+                                style={item.isReviewed ? { color: "var(--success-text, #34d399)" } : undefined}
+                              >
+                                <CheckCircleIcon size={13} color={item.isReviewed ? "var(--success-text, #34d399)" : undefined} />
+                              </button>
+                            </>
+                          )}
                           {onNavigateToBrainstorm && (
                             <button
                               type="button"
@@ -1707,6 +1940,17 @@ export function Discoveries({
                 <table className="disc-table" aria-label="Discoveries list">
                   <thead>
                     <tr>
+                      {(onBulkDeleteDiscoveries || onDeleteDiscovery) && (
+                        <th style={{ width: 34 }}>
+                          <input
+                            type="checkbox"
+                            checked={allOnPageSelected}
+                            onChange={toggleSelectAllOnPage}
+                            aria-label="Select all discoveries on current page"
+                            style={{ accentColor: "var(--obsidian-accent, #a78bfa)", width: 15, height: 15, cursor: "pointer" }}
+                          />
+                        </th>
+                      )}
                       <th>Score</th>
                       <th>Title &amp; Insight</th>
                       <th>Category</th>
@@ -1719,6 +1963,17 @@ export function Discoveries({
                       const isBreakthrough = item.overall_score >= 90;
                       return (
                         <tr key={item.id} onClick={() => setSelectedItem(item)}>
+                          {(onBulkDeleteDiscoveries || onDeleteDiscovery) && (
+                            <td onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.has(item.id)}
+                                onChange={(e) => toggleSelectItem(item.id, e)}
+                                aria-label={`Select ${item.title}`}
+                                style={{ accentColor: "var(--obsidian-accent, #a78bfa)", width: 15, height: 15, cursor: "pointer" }}
+                              />
+                            </td>
+                          )}
                           <td className="disc-table__score-cell">
                             <Pill tone={isBreakthrough ? "success" : "cyan"}>
                               {item.overall_score == null
@@ -1883,6 +2138,8 @@ export function Discoveries({
                 </table>
               </div>
             </Card>
+          )}
+            </>
           )}
 
           {/* 6. Pagination Footer */}
@@ -2533,6 +2790,27 @@ export function Discoveries({
                       ? "Citation Copied"
                       : "Copy Citation"}
                   </span>
+                </Button>
+
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={async () => {
+                    try {
+                      await createKbDocument({
+                        title: selectedItem.title,
+                        category: formatCategoryLabel(selectedItem.category),
+                        content: `# ${selectedItem.title}\n\n- **Category:** [[${formatCategoryLabel(selectedItem.category)}]]\n- **Source:** ${selectedItem.source}\n- **URL:** ${selectedItem.url}\n- **Score:** ${selectedItem.overall_score ?? "Unscored"}/100\n\n## Summary\n\n${selectedItem.description || "No summary provided."}\n`,
+                        tags: [selectedItem.category, selectedItem.source].filter(Boolean),
+                      });
+                      toast.success(`Saved "${selectedItem.title}" to Knowledge Vault`);
+                    } catch (err) {
+                      toast.error(err?.message || "Failed to save to Knowledge Vault");
+                    }
+                  }}
+                >
+                  <BookOpenIcon size={14} />
+                  <span>Save to Vault</span>
                 </Button>
 
                 {onDeleteDiscovery && (

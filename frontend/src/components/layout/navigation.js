@@ -47,7 +47,7 @@ export const VAULT_NAV_SECTIONS = [
       { id: "discoveries", label: "Discoveries", tabId: "discoveries", desc: "Scored intelligence signals", icon: SearchIcon },
       { id: "problem_radar", label: "Problem Radar", tabId: "problem_radar", desc: "Developer pain points & market gaps", icon: RadarIcon },
       { id: "trending", label: "Tech & Frameworks", tabId: "trending", desc: "GitHub momentum & open source", icon: FlameIcon },
-      { id: "models", label: "Models & Datasets", tabId: "models", desc: "Weights, benchmarks & architectures", icon: CubeIcon },
+      { id: "models", label: "AI Models", tabId: "models", desc: "Foundation models & architectures", icon: CubeIcon },
       { id: "skills", label: "Skills & MCP", tabId: "skills", desc: "Model Context Protocol & capabilities", icon: PuzzleIcon },
     ],
   },

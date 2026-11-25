@@ -50,7 +50,9 @@ import {
   autonomousStop,
   autonomousDiscoveries,
   deleteDiscovery,
+  bulkDeleteDiscoveries,
   submitDiscoveryFeedback,
+  triageDiscovery,
   autonomousRecommendations,
   autonomousCycles,
   autonomousJobs,
@@ -102,6 +104,7 @@ export default function App() {
   const [isProcessing, setIsProcessing] = useState(false)
   const [brainstormPrompt, setBrainstormPrompt] = useState("")
   const [discoverySearch, setDiscoverySearch] = useState("")
+  const [discoveryCategory, setDiscoveryCategory] = useState("all")
   const [feasibilityIdea, setFeasibilityIdea] = useState("")
   const [feasibilitySpecialists, setFeasibilitySpecialists] = useState("")
   const [trendingTab, setTrendingTab] = useState("frameworks")
@@ -409,9 +412,23 @@ export default function App() {
     setTotalDiscoveriesCount((prev) => Math.max(0, prev - 1))
   }, [])
 
-  const handleFetchDiscoveries = useCallback(async (limit = 100, search = null) => {
+  const handleBulkDeleteDiscoveries = useCallback(async (itemIds) => {
+    const res = await bulkDeleteDiscoveries(itemIds)
+    const idSet = new Set(itemIds)
+    setDiscoveries((prev) => prev.filter((d) => !idSet.has(d.id)))
+    const removed = res?.deleted_count ?? itemIds.length
+    setTotalDiscoveriesCount((prev) => Math.max(0, prev - removed))
+    return res
+  }, [])
+
+  const handleFetchDiscoveries = useCallback(async (limit = 100, search = null, filters = {}) => {
     try {
-      const res = await autonomousDiscoveries(limit, 0.0, {}, { search })
+      const res = await autonomousDiscoveries(limit, 0.0, {}, {
+        search,
+        source: filters?.source,
+        category: filters?.category,
+        sortBy: filters?.sortBy,
+      })
       if (res?.items) {
         setDiscoveries(res.items)
       }
@@ -422,6 +439,25 @@ export default function App() {
       toast.error(err?.message || "Failed to load discoveries")
     }
   }, [toast])
+
+  const handleTriageDiscovery = useCallback(async (itemId, payload) => {
+    const res = await triageDiscovery(itemId, payload)
+    setDiscoveries((prev) =>
+      prev.map((d) =>
+        d.id === itemId
+          ? {
+              ...d,
+              metadata: {
+                ...(d.metadata || d.metadata_json || {}),
+                bookmarked: res.bookmarked,
+                reviewed: res.reviewed,
+              },
+            }
+          : d
+      )
+    )
+    return res
+  }, [])
 
   // Process next job
   async function handleTriggerProcess() {
@@ -599,6 +635,10 @@ export default function App() {
               initialLoading={initialLoading}
               onRetry={() => loadInitialData()}
               onNavigate={navigateToTab}
+              onSelectDiscoveryCategory={(cat) => {
+                setDiscoveryCategory(cat || "all")
+                navigateToTab("discoveries")
+              }}
               onQuickBrainstorm={handleQuickBrainstorm}
               onTriggerProcess={handleTriggerProcess}
               isProcessing={isProcessing}
@@ -627,6 +667,8 @@ export default function App() {
 
           {activeTab === "problem_radar" && (
             <ProblemRadar
+              discoveries={discoveries}
+              onOpenDiscoverySearch={(q) => handleQuickSearchDiscoveries(q)}
               onNavigate={(tab) => {
                 if (tab === "idea-vault") navigateToTab("idea_vault")
                 else navigateToTab(tab)
@@ -665,6 +707,7 @@ export default function App() {
               discoveries={discoveries}
               totalCount={totalDiscoveriesCount}
               initialSearch={discoverySearch}
+              initialCategory={discoveryCategory}
               rawItems={kbDocs}
               isLoading={initialLoading}
               backendReachable={backendReachable}
@@ -672,6 +715,8 @@ export default function App() {
               onFeedback={handleDiscoveryFeedback}
               onSelectCategory={(cat) => console.log(cat)}
               onDeleteDiscovery={handleDeleteDiscovery}
+              onBulkDeleteDiscoveries={handleBulkDeleteDiscoveries}
+              onTriageDiscovery={handleTriageDiscovery}
               onFetchDiscoveries={handleFetchDiscoveries}
               onNavigateToBrainstorm={(prompt) => {
                 setBrainstormPrompt(prompt)
