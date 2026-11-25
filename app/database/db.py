@@ -202,6 +202,8 @@ def migrate_database():
 
         DiscoveredItem,
 
+        DeletedDiscovery,
+
         DiscoveryScore,
 
         Recommendation,

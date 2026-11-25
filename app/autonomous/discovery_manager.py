@@ -15,6 +15,7 @@ from sqlalchemy import select
 from app.config import settings
 from app.database.db import SessionLocal
 from app.database.models import (
+    DeletedDiscovery,
     DiscoveredItem,
     DiscoveryScore,
 )
@@ -69,6 +70,15 @@ class DiscoveryManager:
         now = datetime.now(timezone.utc)
 
         with SessionLocal() as db:
+            tombstone = db.execute(
+                select(DeletedDiscovery.id).where(
+                    DeletedDiscovery.external_id == external_id,
+                    DeletedDiscovery.source == source,
+                )
+            ).scalar_one_or_none()
+            if tombstone is not None:
+                return True
+
             stmt = select(DiscoveredItem).where(
                 DiscoveredItem.external_id == external_id,
                 DiscoveredItem.source == source,
@@ -336,6 +346,15 @@ class DiscoveryManager:
 
         with SessionLocal() as db:
 
+            tombstone = db.execute(
+                select(DeletedDiscovery.id).where(
+                    DeletedDiscovery.external_id == item_data["external_id"],
+                    DeletedDiscovery.source == item_data["source"],
+                )
+            ).scalar_one_or_none()
+            if tombstone is not None:
+                return None
+
             item = DiscoveredItem(
 
                 external_id=item_data["external_id"],
@@ -396,6 +415,7 @@ class DiscoveryManager:
         category: Optional[str] = None,
         sort_by: Optional[str] = None,
         search: Optional[str] = None,
+        momentum_only: bool = False,
     ) -> List[Dict[str, Any]]:
         from sqlalchemy import func, or_
 
@@ -412,6 +432,8 @@ class DiscoveryManager:
                 conditions.append(DiscoveredItem.source == source)
             if category and category != "all":
                 conditions.append(DiscoveredItem.category == category)
+            if momentum_only:
+                conditions.append(DiscoveredItem.last_changed_at.isnot(None))
 
             if search and search.strip():
                 clean_terms = [w.strip() for w in search.strip().split() if len(w.strip()) > 1]
@@ -426,6 +448,8 @@ class DiscoveryManager:
 
             if sort_by == "newest":
                 order_clause = DiscoveredItem.first_seen_at.desc()
+            elif sort_by == "momentum":
+                order_clause = DiscoveredItem.last_changed_at.desc()
             elif sort_by == "score_asc":
                 order_clause = DiscoveredItem.overall_score.asc()
             else:
@@ -554,6 +578,10 @@ class DiscoveryManager:
                     "first_seen_at": r.first_seen_at.isoformat()
 
                     if r.first_seen_at else None,
+
+                    "last_changed_at": r.last_changed_at.isoformat()
+
+                    if r.last_changed_at else None,
 
                 }
 

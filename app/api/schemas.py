@@ -623,8 +623,12 @@ class DiscoveryItemResponse(BaseModel):
     overall_score: Optional[float] = None
     recommendation_level: Optional[str] = None
     first_seen_at: Optional[str] = None
+    last_changed_at: Optional[str] = None
+    has_momentum: bool = False
     feedback_vote: Optional[int] = None
     metadata: Optional[Dict[str, Any]] = None
+    install_snippet: Optional[Dict[str, str]] = None
+    fit_match: Optional[Dict[str, Any]] = None
 
 
 class DiscoveriesResponse(BaseModel):
@@ -648,6 +652,14 @@ class LiveSearchDiscoveriesResponse(BaseModel):
 
 class BulkDeleteDiscoveriesRequest(BaseModel):
     ids: List[int] = Field(..., min_length=1, max_length=500)
+
+
+class CompareDiscoveriesRequest(BaseModel):
+    ids: List[int] = Field(..., min_length=2, max_length=4)
+
+
+class SaveDiscoveryToIdeaRequest(BaseModel):
+    target_idea_id: Optional[int] = None
 
 
 class DiscoveryTriageRequest(BaseModel):

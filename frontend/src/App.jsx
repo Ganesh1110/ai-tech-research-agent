@@ -428,6 +428,7 @@ export default function App() {
         source: filters?.source,
         category: filters?.category,
         sortBy: filters?.sortBy,
+        momentumOnly: filters?.momentumOnly,
       })
       if (res?.items) {
         setDiscoveries(res.items)

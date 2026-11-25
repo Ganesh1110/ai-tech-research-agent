@@ -198,13 +198,38 @@ export async function autonomousProcess() {
   })
 }
 
-export async function autonomousDiscoveries(limit = 100, minScore = 0.0, options = {}, { source, category, sortBy, search } = {}) {
+export async function autonomousDiscoveries(limit = 100, minScore = 0.0, options = {}, { source, category, sortBy, search, momentumOnly } = {}) {
   let url = `/autonomous/discoveries?limit=${limit}&min_score=${minScore}`
   if (source && source !== "all") url += `&source=${encodeURIComponent(source)}`
   if (category && category !== "all") url += `&category=${encodeURIComponent(category)}`
   if (sortBy) url += `&sort_by=${encodeURIComponent(sortBy)}`
   if (search && search.trim()) url += `&search=${encodeURIComponent(search.trim())}`
+  if (momentumOnly) url += `&momentum_only=true`
   return apiFetch(url, options)
+}
+
+export async function discoveryTopicClusters(limit = 9) {
+  return apiFetch(`/autonomous/discoveries/clusters?limit=${limit}`)
+}
+
+export async function semanticSearchDiscoveries(query, limit = 30) {
+  return apiFetch(`/autonomous/discoveries/semantic-search?q=${encodeURIComponent(query)}&limit=${limit}`)
+}
+
+export async function compareDiscoveries(ids) {
+  return apiFetch("/autonomous/discoveries/compare", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  })
+}
+
+export async function saveDiscoveryToIdeaVault(itemId, targetIdeaId = null) {
+  return apiFetch(`/autonomous/discoveries/${itemId}/idea-vault`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target_idea_id: targetIdeaId }),
+  })
 }
 
 export async function liveSearchDiscoveries(query, limit = 15) {

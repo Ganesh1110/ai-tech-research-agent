@@ -49,6 +49,8 @@ from app.api.schemas import (
     DiscoveriesResponse,
     DiscoveryItemResponse,
     BulkDeleteDiscoveriesRequest,
+    CompareDiscoveriesRequest,
+    SaveDiscoveryToIdeaRequest,
     DiscoveryTriageRequest,
     LiveSearchDiscoveriesRequest,
     LiveSearchDiscoveriesResponse,
@@ -172,6 +174,7 @@ from app.config import settings
 from app.database.db import SessionLocal
 from app.database.models import (
     DiscoveredItem,
+    DeletedDiscovery,
     DiscoveryScore,
     StartupOpportunity,
     WeeklyBriefing,
@@ -3453,7 +3456,10 @@ def autonomous_discoveries(
     category: Optional[str] = None,
     sort_by: Optional[str] = None,
     search: Optional[str] = None,
+    momentum_only: bool = False,
 ) -> DiscoveriesResponse:
+    from app.services.discovery_intelligence import enrich_discovery_items
+
     dm = DiscoveryManager()
     items = dm.get_top_items(
         limit=limit,
@@ -3462,9 +3468,11 @@ def autonomous_discoveries(
         category=category,
         sort_by=sort_by,
         search=search,
+        momentum_only=momentum_only,
     )
     with SessionLocal() as db:
         from sqlalchemy import func
+        enrich_discovery_items(db, items)
         q = db.query(func.count(DiscoveredItem.id)).filter(
             DiscoveredItem.source != "arxiv"
         )
@@ -3472,6 +3480,8 @@ def autonomous_discoveries(
             q = q.filter(DiscoveredItem.source == source)
         if category and category != "all":
             q = q.filter(DiscoveredItem.category == category)
+        if momentum_only:
+            q = q.filter(DiscoveredItem.last_changed_at.isnot(None))
         total_in_db = q.scalar() or len(items)
 
     return DiscoveriesResponse(
@@ -3479,6 +3489,68 @@ def autonomous_discoveries(
         count=len(items),
         total_count=total_in_db,
     )
+
+
+@router.get("/autonomous/discoveries/clusters")
+def discovery_topic_clusters(limit: int = 9) -> Dict[str, Any]:
+    from app.services.discovery_intelligence import get_topic_clusters
+
+    with SessionLocal() as db:
+        clusters = get_topic_clusters(db, limit_clusters=limit)
+    return {"clusters": clusters, "count": len(clusters)}
+
+
+@router.get("/autonomous/discoveries/semantic-search", response_model=DiscoveriesResponse)
+def semantic_search_discoveries_endpoint(
+    q: str,
+    limit: int = 30,
+) -> DiscoveriesResponse:
+    from app.services.discovery_intelligence import semantic_search_discoveries
+
+    query = (q or "").strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="Search query cannot be empty")
+    with SessionLocal() as db:
+        items = semantic_search_discoveries(db, query=query, limit=limit)
+    return DiscoveriesResponse(
+        items=[DiscoveryItemResponse(**i) for i in items],
+        count=len(items),
+        total_count=len(items),
+    )
+
+
+@router.post("/autonomous/discoveries/compare")
+def compare_discoveries_endpoint(req: CompareDiscoveriesRequest) -> Dict[str, Any]:
+    from app.services.discovery_intelligence import compare_discoveries
+
+    with SessionLocal() as db:
+        return compare_discoveries(db, req.ids)
+
+
+@router.post("/autonomous/discoveries/{item_id}/idea-vault")
+def save_discovery_to_idea_vault_endpoint(
+    item_id: int,
+    req: SaveDiscoveryToIdeaRequest,
+) -> Dict[str, Any]:
+    from app.services.discovery_intelligence import save_discovery_to_idea_vault
+
+    with SessionLocal() as db:
+        try:
+            idea, created_new = save_discovery_to_idea_vault(
+                db, item_id=item_id, target_idea_id=req.target_idea_id
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {
+            "status": "created" if created_new else "attached",
+            "created_new": created_new,
+            "idea": {
+                "id": idea.id,
+                "title": idea.title,
+                "status": idea.status,
+                "tags": idea.tags or [],
+            },
+        }
 
 
 @router.post(
@@ -3494,19 +3566,42 @@ def live_search_discoveries(req: LiveSearchDiscoveriesRequest) -> LiveSearchDisc
     return LiveSearchDiscoveriesResponse(**result)
 
 
+def _delete_discoveries_by_ids(db, item_ids: List[int]) -> int:
+    """Record tombstones for deleted discoveries, cascade-delete children, and remove items."""
+    from app.database.models import Recommendation
+
+    rows = (
+        db.query(DiscoveredItem.external_id, DiscoveredItem.source)
+        .filter(DiscoveredItem.id.in_(item_ids))
+        .all()
+    )
+    if rows:
+        ext_ids = list({r[0] for r in rows})
+        existing_pairs = set(
+            db.query(DeletedDiscovery.external_id, DeletedDiscovery.source)
+            .filter(DeletedDiscovery.external_id.in_(ext_ids))
+            .all()
+        )
+        for ext_id, src in rows:
+            if (ext_id, src) not in existing_pairs:
+                db.add(DeletedDiscovery(external_id=ext_id, source=src))
+                existing_pairs.add((ext_id, src))
+
+    db.query(DiscoveryScore).filter(DiscoveryScore.discovered_item_id.in_(item_ids)).delete(synchronize_session=False)
+    db.query(Recommendation).filter(Recommendation.discovered_item_id.in_(item_ids)).delete(synchronize_session=False)
+    db.query(RepoExperiment).filter(RepoExperiment.discovery_id.in_(item_ids)).delete(synchronize_session=False)
+    return (
+        db.query(DiscoveredItem)
+        .filter(DiscoveredItem.id.in_(item_ids))
+        .delete(synchronize_session=False)
+    )
+
+
 @router.post("/autonomous/discoveries/bulk-delete")
 def bulk_delete_discoveries(req: BulkDeleteDiscoveriesRequest):
     unique_ids = list(dict.fromkeys(req.ids))
     with SessionLocal() as db:
-        from app.database.models import DiscoveryScore, Recommendation, RepoExperiment
-        db.query(DiscoveryScore).filter(DiscoveryScore.discovered_item_id.in_(unique_ids)).delete(synchronize_session=False)
-        db.query(Recommendation).filter(Recommendation.discovered_item_id.in_(unique_ids)).delete(synchronize_session=False)
-        db.query(RepoExperiment).filter(RepoExperiment.discovery_id.in_(unique_ids)).delete(synchronize_session=False)
-        deleted_count = (
-            db.query(DiscoveredItem)
-            .filter(DiscoveredItem.id.in_(unique_ids))
-            .delete(synchronize_session=False)
-        )
+        deleted_count = _delete_discoveries_by_ids(db, unique_ids)
         db.commit()
 
     return {"status": "deleted", "deleted_count": deleted_count, "ids": unique_ids}
@@ -3519,12 +3614,7 @@ def delete_discovery(item_id: int):
         if item is None:
             raise HTTPException(status_code=404, detail="Discovery not found")
 
-        # Cascade delete related entries
-        from app.database.models import DiscoveryScore, Recommendation, RepoExperiment
-        db.query(DiscoveryScore).filter(DiscoveryScore.discovered_item_id == item_id).delete(synchronize_session=False)
-        db.query(Recommendation).filter(Recommendation.discovered_item_id == item_id).delete(synchronize_session=False)
-        db.query(RepoExperiment).filter(RepoExperiment.discovery_id == item_id).delete(synchronize_session=False)
-        db.delete(item)
+        _delete_discoveries_by_ids(db, [item_id])
         db.commit()
 
     return {"status": "deleted", "id": item_id}

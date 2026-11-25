@@ -32,6 +32,10 @@ import {
   deleteRepoExperiment,
   liveSearchDiscoveries,
   createKbDocument,
+  discoveryTopicClusters,
+  semanticSearchDiscoveries,
+  compareDiscoveries,
+  saveDiscoveryToIdeaVault,
 } from "../services/api";
 import { FeedbackButtons } from "../components/common/FeedbackButtons";
 import { getSectionKicker } from "../components/layout/navigation";
@@ -140,6 +144,15 @@ export function Discoveries({
   const [feedbackBusyId, setFeedbackBusyId] = useState(null);
   const [isLiveSearching, setIsLiveSearching] = useState(false);
   const [liveDiscoveredItems, setLiveDiscoveredItems] = useState([]);
+  const [isSemanticSearching, setIsSemanticSearching] = useState(false);
+  const [semanticResults, setSemanticResults] = useState(null);
+  const [momentumOnly, setMomentumOnly] = useState(false);
+  const [topicClusters, setTopicClusters] = useState([]);
+  const [showClusters, setShowClusters] = useState(false);
+  const [compareModalData, setCompareModalData] = useState(null);
+  const [isComparing, setIsComparing] = useState(false);
+  const [savingIdeaId, setSavingIdeaId] = useState(null);
+  const [copiedSnippetId, setCopiedSnippetId] = useState(null);
 
   // Deep Repo Investigation Dossier state
   const [dossierModalItem, setDossierModalItem] = useState(null);
@@ -179,9 +192,9 @@ export function Discoveries({
 
   // Merge discoveries, live searched items, and raw research items ensuring normalized schema
   const allItems = useMemo(() => {
-    const base = discoveries.length > 0 ? discoveries : rawItems;
+    const base = semanticResults !== null ? semanticResults : (discoveries.length > 0 ? discoveries : rawItems);
     // Combine liveDiscoveredItems at the top and deduplicate
-    const merged = [...liveDiscoveredItems, ...base];
+    const merged = semanticResults !== null ? [...base] : [...liveDiscoveredItems, ...base];
     const seen = new Set();
     const uniqueBase = [];
     for (const it of merged) {
@@ -243,6 +256,10 @@ export function Discoveries({
             (score >= 90 ? "breakthrough" : score >= 82 ? "high" : "keep"),
           first_seen_at:
             r.first_seen_at || r.discovered_at || r.published_at || null,
+          last_changed_at: r.last_changed_at || null,
+          has_momentum: Boolean(r.has_momentum || (meta.change_log && meta.change_log.length > 0) || r.last_changed_at),
+          install_snippet: r.install_snippet || null,
+          fit_match: r.fit_match || null,
           feedback_vote: r.feedback_vote ?? null,
           feedbackEnabled: discoveries.length > 0,
           metadata: meta,
@@ -439,7 +456,9 @@ export function Discoveries({
         }
       }
 
-      return matchCat && matchSource && matchScore && matchTriage && matchSearch && matchTech;
+      const matchMomentum = !momentumOnly || item.has_momentum;
+
+      return matchCat && matchSource && matchScore && matchTriage && matchSearch && matchTech && matchMomentum;
     });
 
     result.sort((a, b) => {
@@ -458,7 +477,7 @@ export function Discoveries({
     });
 
     return result;
-  }, [allItems, filterCategory, filterSource, techFilter, scoreTier, triageFilter, sortBy, search]);
+  }, [allItems, filterCategory, filterSource, techFilter, scoreTier, triageFilter, sortBy, search, momentumOnly]);
 
   // Pagination slice
   const paginatedItems = useMemo(() => {
@@ -476,6 +495,8 @@ export function Discoveries({
     filterSource !== "all" ||
     techFilter !== "all" ||
     scoreTier !== "all" ||
+    momentumOnly ||
+    semanticResults !== null ||
     search.trim() !== "" ||
     sortBy !== "score_desc";
 
@@ -485,6 +506,8 @@ export function Discoveries({
     setTechFilter("all");
     setScoreTier("all");
     setTriageFilter("all");
+    setMomentumOnly(false);
+    setSemanticResults(null);
     setSortBy("score_desc");
     setSearch("");
     setCurrentPage(1);
@@ -658,6 +681,78 @@ export function Discoveries({
       toast.error(err?.message || "Failed to delete selected discoveries");
     } finally {
       setIsBulkDeleting(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    discoveryTopicClusters(8)
+      .then((res) => {
+        if (active && res?.clusters) setTopicClusters(res.clusters);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSemanticSearch = async () => {
+    const q = search.trim();
+    if (!q) return;
+    setIsSemanticSearching(true);
+    try {
+      const res = await semanticSearchDiscoveries(q, 40);
+      setSemanticResults(res?.items || []);
+      toast.success(`Semantic search found ${res?.count || 0} matching discoveries`);
+    } catch (err) {
+      toast.error(err?.message || "Semantic search failed");
+    } finally {
+      setIsSemanticSearching(false);
+    }
+  };
+
+  const handleCompareSelected = async () => {
+    const ids = Array.from(selectedIds).slice(0, 4);
+    if (ids.length < 2) {
+      toast.error("Select 2 to 4 discoveries to compare");
+      return;
+    }
+    setIsComparing(true);
+    try {
+      const res = await compareDiscoveries(ids);
+      setCompareModalData(res);
+    } catch (err) {
+      toast.error(err?.message || "Failed to compare discoveries");
+    } finally {
+      setIsComparing(false);
+    }
+  };
+
+  const handleSaveToIdeaVault = async (item, e) => {
+    if (e) e.stopPropagation();
+    if (!item?.id) return;
+    setSavingIdeaId(item.id);
+    try {
+      const res = await saveDiscoveryToIdeaVault(item.id);
+      toast.success(`Saved "${res?.idea?.title || item.title}" to Idea Vault`);
+    } catch (err) {
+      toast.error(err?.message || "Failed to save to Idea Vault");
+    } finally {
+      setSavingIdeaId(null);
+    }
+  };
+
+  const handleCopyInstallSnippet = async (item, e) => {
+    if (e) e.stopPropagation();
+    const cmd = item?.install_snippet?.command;
+    if (!cmd) return;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopiedSnippetId(item.id);
+      setTimeout(() => setCopiedSnippetId((prev) => (prev === item.id ? null : prev)), 1800);
+      toast.success("Install command copied");
+    } catch {
+      toast.error("Failed to copy command");
     }
   };
 
@@ -1217,6 +1312,16 @@ export function Discoveries({
                     <button
                       type="button"
                       className="disc-search-live-trigger"
+                      title={`Semantic intent search across all indexed discoveries for "${search}"`}
+                      onClick={handleSemanticSearch}
+                      disabled={isSemanticSearching}
+                    >
+                      <BrainIcon size={12} color="#34d399" />
+                      <span>{isSemanticSearching ? "Matching…" : "Semantic"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="disc-search-live-trigger"
                       title={`Search live GitHub & Web sources for "${search}"`}
                       onClick={handleTriggerLiveSearch}
                       disabled={isLiveSearching}
@@ -1354,6 +1459,37 @@ export function Discoveries({
                   <CheckCircleIcon size={12} />
                   <span>Hide Reviewed</span>
                 </Button>
+
+                <Button
+                  variant={momentumOnly ? "warning" : "secondary"}
+                  size="sm"
+                  onClick={() => {
+                    const next = !momentumOnly;
+                    setMomentumOnly(next);
+                    onFetchDiscoveries?.(radarLimit || 100, search.trim() || null, {
+                      source: filterSource,
+                      category: filterCategory,
+                      sortBy,
+                      momentumOnly: next,
+                    });
+                  }}
+                  title="Show discoveries with star surges or major release updates"
+                >
+                  <FlameIcon size={12} />
+                  <span>Surges &amp; Releases</span>
+                </Button>
+
+                {topicClusters.length > 0 && (
+                  <Button
+                    variant={showClusters ? "primary" : "secondary"}
+                    size="sm"
+                    onClick={() => setShowClusters((prev) => !prev)}
+                    title="Browse emerging topic clusters and weekly velocity"
+                  >
+                    <BoltIcon size={12} />
+                    <span>Topic Clusters ({topicClusters.length})</span>
+                  </Button>
+                )}
 
                 {hasActiveFilters && (
                   <Button
@@ -1604,6 +1740,17 @@ export function Discoveries({
 
                   {selectedIds.size > 0 && (
                     <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      {selectedIds.size >= 2 && selectedIds.size <= 4 && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={handleCompareSelected}
+                          loading={isComparing}
+                        >
+                          <BoltIcon size={13} color="#34d399" />
+                          <span>Compare ({selectedIds.size})</span>
+                        </Button>
+                      )}
                       <Button variant="ghost" size="sm" onClick={clearSelection} disabled={isBulkDeleting}>
                         Clear
                       </Button>
@@ -1694,6 +1841,20 @@ export function Discoveries({
                             <span className="disc-badge-pulse" />
                             <span>NEW TODAY</span>
                           </span>
+                        )}
+                        {item.has_momentum && (
+                          <Pill tone="amber" size="sm" title="Star surge or recent release update detected">
+                            🔥 SURGE
+                          </Pill>
+                        )}
+                        {item.fit_match?.fit_score > 0 && (
+                          <Pill
+                            tone="green"
+                            size="sm"
+                            title={item.fit_match.reason || "Matches your founder stack & Idea Vault"}
+                          >
+                            Fit {Math.round(item.fit_match.fit_score)}%
+                          </Pill>
                         )}
                       </div>
 
@@ -1794,6 +1955,52 @@ export function Discoveries({
                       )}
 
                       <p className="disc-card__desc">{item.description}</p>
+
+                      {item.fit_match?.matched_ideas?.length > 0 && (
+                        <div style={{ marginTop: "0.35rem", fontSize: "0.75rem", color: "#34d399" }}>
+                          Matches Idea: <strong>{item.fit_match.matched_ideas[0].title}</strong>
+                        </div>
+                      )}
+
+                      {item.install_snippet?.command && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          style={{
+                            marginTop: "0.5rem",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "0.4rem",
+                            padding: "0.3rem 0.5rem",
+                            borderRadius: "8px",
+                            background: "rgba(15, 17, 23, 0.75)",
+                            border: "1px solid rgba(255,255,255,0.08)",
+                            fontFamily: "var(--font-mono, monospace)",
+                            fontSize: "0.72rem",
+                            color: "var(--text-muted)",
+                          }}
+                        >
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            <strong style={{ color: "#38bdf8", marginRight: "0.35rem" }}>
+                              {item.install_snippet.label}
+                            </strong>
+                            {item.install_snippet.command}
+                          </span>
+                          <button
+                            type="button"
+                            className="disc-icon-btn"
+                            onClick={(e) => handleCopyInstallSnippet(item, e)}
+                            title="Copy quick-try command"
+                            style={{ flexShrink: 0 }}
+                          >
+                            {copiedSnippetId === item.id ? (
+                              <CheckCircleIcon size={12} color="#34d399" />
+                            ) : (
+                              <CopyIcon size={12} />
+                            )}
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     <div className="disc-card__footer">
@@ -1914,6 +2121,15 @@ export function Discoveries({
                             ) : (
                               <CopyIcon size={13} />
                             )}
+                          </button>
+                          <button
+                            type="button"
+                            className="disc-icon-btn"
+                            onClick={(e) => handleSaveToIdeaVault(item, e)}
+                            title="Save to Idea Vault"
+                            disabled={savingIdeaId === item.id}
+                          >
+                            <SparklesIcon size={13} color="#fbbf24" />
                           </button>
                           {onDeleteDiscovery && (
                             <button
@@ -2106,7 +2322,16 @@ export function Discoveries({
                                   Brainstorm
                                 </Button>
                               )}
-                              {onDeleteDiscovery && (
+                              <button
+                            type="button"
+                            className="disc-icon-btn"
+                            onClick={(e) => handleSaveToIdeaVault(item, e)}
+                            title="Save to Idea Vault"
+                            disabled={savingIdeaId === item.id}
+                          >
+                            <SparklesIcon size={13} color="#fbbf24" />
+                          </button>
+                          {onDeleteDiscovery && (
                                 <Button
                                   variant="ghost"
                                   size="sm"
@@ -3764,6 +3989,181 @@ export function Discoveries({
           </div>
         );
       })()}
+
+      {/* Topic Clusters Drawer */}
+      {showClusters && topicClusters.length > 0 && (
+        <div
+          className="disc-modal-backdrop"
+          onClick={() => setShowClusters(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Topic Velocity Clusters"
+        >
+          <div
+            className="disc-modal"
+            style={{ maxWidth: "820px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="disc-modal__header">
+              <div>
+                <h2 className="disc-modal__title">Topic &amp; Velocity Clusters</h2>
+                <p style={{ margin: "0.25rem 0 0", fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                  Emerging themes ranked by 7-day discovery velocity and star surges. Click a cluster to search.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="disc-icon-btn"
+                onClick={() => setShowClusters(false)}
+                aria-label="Close topic clusters"
+              >
+                <XIcon size={16} />
+              </button>
+            </div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))",
+                gap: "0.75rem",
+                padding: "1rem 1.25rem",
+                maxHeight: "65vh",
+                overflowY: "auto",
+              }}
+            >
+              {topicClusters.map((cluster) => (
+                <div
+                  key={cluster.slug}
+                  onClick={() => {
+                    const kw = cluster.label.split("&")[0].trim();
+                    setSearch(kw);
+                    setShowClusters(false);
+                    semanticSearchDiscoveries(kw, 40)
+                      .then((res) => setSemanticResults(res?.items || []))
+                      .catch(() => {});
+                  }}
+                  style={{
+                    cursor: "pointer",
+                    padding: "0.85rem",
+                    borderRadius: "12px",
+                    background: "rgba(28, 30, 38, 0.85)",
+                    border: "1px solid var(--border-subtle, #30323a)",
+                  }}
+                >
+                  <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "0.35rem" }}>
+                    {cluster.label}
+                  </div>
+                  <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginBottom: "0.5rem" }}>
+                    <Pill tone="violet" size="sm">{cluster.total_count} items</Pill>
+                    <Pill tone="green" size="sm">+{cluster.new_7d_count} (7d)</Pill>
+                    {cluster.surge_count > 0 && (
+                      <Pill tone="amber" size="sm">🔥 {cluster.surge_count} surges</Pill>
+                    )}
+                  </div>
+                  <div style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}>
+                    Avg score: <strong>{cluster.avg_score}</strong>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Side-by-Side Comparison Matrix Modal */}
+      {compareModalData && (
+        <div
+          className="disc-modal-backdrop"
+          onClick={() => setCompareModalData(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Discovery Comparison Matrix"
+        >
+          <div
+            className="disc-modal"
+            style={{ maxWidth: "960px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="disc-modal__header">
+              <div>
+                <h2 className="disc-modal__title">Side-by-Side Comparison Matrix</h2>
+                <p style={{ margin: "0.25rem 0 0", fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                  Comparing {compareModalData.count} selected discoveries across quality, stack fit, and effort.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="disc-icon-btn"
+                onClick={() => setCompareModalData(null)}
+                aria-label="Close comparison modal"
+              >
+                <XIcon size={16} />
+              </button>
+            </div>
+            <div style={{ padding: "1rem 1.25rem", overflowX: "auto" }}>
+              <table className="disc-table" style={{ width: "100%" }}>
+                <thead>
+                  <tr>
+                    <th>Metric</th>
+                    {(compareModalData.items || []).map((c) => (
+                      <th key={c.id}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                          <span>{c.title}</span>
+                          {compareModalData.recommended_id === c.id && (
+                            <Pill tone="green" size="sm">Top Pick</Pill>
+                          )}
+                        </div>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Overall Score</strong></td>
+                    {(compareModalData.items || []).map((c) => (
+                      <td key={c.id}>{Math.round(c.overall_score || 0)}/100</td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td><strong>Stack / Language</strong></td>
+                    {(compareModalData.items || []).map((c) => (
+                      <td key={c.id}>{c.language}</td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td><strong>Stars / Forks</strong></td>
+                    {(compareModalData.items || []).map((c) => (
+                      <td key={c.id}>{c.stars.toLocaleString()} ★ / {c.forks.toLocaleString()}</td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td><strong>Integration Effort</strong></td>
+                    {(compareModalData.items || []).map((c) => (
+                      <td key={c.id}>{c.integration_effort}</td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td><strong>Personalized Fit</strong></td>
+                    {(compareModalData.items || []).map((c) => (
+                      <td key={c.id}>
+                        {c.fit_match?.fit_score ? `${Math.round(c.fit_match.fit_score)}%` : "—"}
+                        {c.fit_match?.reason ? ` (${c.fit_match.reason})` : ""}
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td><strong>Install Command</strong></td>
+                    {(compareModalData.items || []).map((c) => (
+                      <td key={c.id} style={{ fontFamily: "var(--font-mono, monospace)", fontSize: "0.75rem" }}>
+                        {c.install_snippet?.command || "—"}
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

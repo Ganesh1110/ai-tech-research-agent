@@ -609,6 +609,32 @@ class DiscoveredItem(Base):
     )
 
 
+class DeletedDiscovery(Base):
+    """Tombstone record for user-deleted discoveries so scanners do not re-add them."""
+
+    __tablename__ = "deleted_discoveries"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "external_id",
+            "source",
+            name="uq_deleted_discovery_external_source",
+        ),
+        Index("idx_deleted_discovery_deleted_at", "deleted_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+
+    external_id: Mapped[str] = mapped_column(String(500), nullable=False)
+
+    source: Mapped[str] = mapped_column(String(100), nullable=False)
+
+    deleted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+
 class DiscoveryScore(Base):
 
     """Ranking factor scores for a discovered item."""
@@ -1745,6 +1771,8 @@ __all__ = [
     "DiscoveryCycle",
 
     "DiscoveredItem",
+
+    "DeletedDiscovery",
 
     "DiscoveryScore",
 
