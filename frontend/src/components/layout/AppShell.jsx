@@ -178,6 +178,7 @@ export function AppShell({
           onToggleCollapse={handleToggleSidebar}
           vaultStats={vaultStats}
           healthData={healthData}
+          newDiscoveriesCount={totalDiscoveriesCount}
         />
 
         {/* Center Main Workspace */}
