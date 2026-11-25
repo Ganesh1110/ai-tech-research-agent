@@ -1240,7 +1240,7 @@ def main():
 
             [
 
-                "github", "mcp_skills", "ai_models", "datasets",
+                "github", "mcp_skills", "ai_models", "applications", "ethical_hacking",
 
                 "research_papers", "developer_tools", "react_native",
 

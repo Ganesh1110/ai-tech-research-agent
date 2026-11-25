@@ -23,8 +23,9 @@ from app.collectors.arxiv import fetch_arxiv_papers
 from app.collectors.autonomous_sources import (
     fetch_ai_automation_feeds,
     fetch_ai_models,
-    fetch_datasets,
+    fetch_ethical_hacking_tools,
     fetch_github_category,
+    fetch_interesting_applications,
 )
 from app.config import settings
 
@@ -68,7 +69,9 @@ class JobWorker:
 
             "ai_models_collector": self._handle_ai_models,
 
-            "datasets_collector": self._handle_datasets,
+            "applications_collector": self._handle_applications,
+
+            "ethical_hacking_collector": self._handle_ethical_hacking,
 
             "arxiv_collector": self._handle_arxiv,
 
@@ -239,9 +242,13 @@ class JobWorker:
 
         return self._run_collector("ai_models", self._collect_ai_models, job)
 
-    def _handle_datasets(self, job: Dict[str, Any]) -> Dict[str, Any]:
+    def _handle_applications(self, job: Dict[str, Any]) -> Dict[str, Any]:
 
-        return self._run_collector("datasets", self._collect_datasets, job)
+        return self._run_collector("applications", self._collect_applications, job)
+
+    def _handle_ethical_hacking(self, job: Dict[str, Any]) -> Dict[str, Any]:
+
+        return self._run_collector("ethical_hacking", self._collect_ethical_hacking, job)
 
     def _handle_arxiv(self, job: Dict[str, Any]) -> Dict[str, Any]:
         # In GitHub-first discovery mode, raw arXiv academic papers are deprioritized / skipped
@@ -481,8 +488,11 @@ class JobWorker:
     def _collect_ai_models(self) -> list:
         return fetch_ai_models(limit=max(settings.GITHUB_RESULTS_PER_TOPIC, 1))
 
-    def _collect_datasets(self) -> list:
-        return fetch_datasets(limit=max(settings.GITHUB_RESULTS_PER_TOPIC, 1))
+    def _collect_applications(self) -> list:
+        return fetch_interesting_applications(limit=max(settings.GITHUB_RESULTS_PER_TOPIC, 15))
+
+    def _collect_ethical_hacking(self) -> list:
+        return fetch_ethical_hacking_tools(limit=max(settings.GITHUB_RESULTS_PER_TOPIC, 15))
 
     def _collect_developer_tools(self) -> list:
         topic = self._get_rotating_topic("developer_tools", self._DEV_TOOLS_TOPICS)

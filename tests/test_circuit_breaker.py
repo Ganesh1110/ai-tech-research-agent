@@ -134,9 +134,11 @@ class TestCircuitBreaker(unittest.TestCase):
         for _ in range(3):
             self.cb.record_result("discovery:github", new_items=0, max_strikes=3, now=now)
 
+        from app.autonomous.coordinator import DISCOVERY_CATEGORIES
+
         enqueued_count = coordinator.enqueue_collection_jobs(cycle.id)
-        # Total categories is 9. With github paused, 8 should be enqueued.
-        self.assertEqual(enqueued_count, 8)
+        # With github paused, all remaining categories should be enqueued.
+        self.assertEqual(enqueued_count, len(DISCOVERY_CATEGORIES) - 1)
 
         # Verify no github_collector job was enqueued for this cycle
         jobs = jq.list_jobs()

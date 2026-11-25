@@ -199,9 +199,13 @@ export function Discoveries({
         else if (sourceName.includes("hacker")) sourceName = "hackernews";
 
         const meta = r.metadata || r.metadata_json || {};
+        const isOfficialApp =
+          String(r.category || "").toLowerCase() === "applications" ||
+          Boolean(meta.official_site && !(r.url && r.url.includes("github.com")));
         const isRepo =
-          sourceName === "github" ||
-          Boolean(r.url && r.url.includes("github.com"));
+          !isOfficialApp &&
+          (sourceName === "github" ||
+            Boolean(r.url && r.url.includes("github.com")));
         const stars = meta.stars ?? null;
         const forks = meta.forks ?? null;
         const language = meta.language ?? null;
@@ -229,6 +233,7 @@ export function Discoveries({
           feedbackEnabled: discoveries.length > 0,
           metadata: meta,
           isRepo,
+          isOfficialApp,
           stars,
           forks,
           language,
@@ -1597,9 +1602,13 @@ export function Discoveries({
                             rel="noreferrer"
                             onClick={(e) => e.stopPropagation()}
                             className="disc-visit-btn"
-                            title="Open repository or article link in new tab"
+                            title={
+                              item.isOfficialApp
+                                ? "Open official website in new tab"
+                                : "Open repository or article link in new tab"
+                            }
                           >
-                            <span>Visit</span>
+                            <span>{item.isOfficialApp ? "Official Site" : "Visit"}</span>
                             <ExternalLinkIcon size={11} />
                           </a>
                         )}

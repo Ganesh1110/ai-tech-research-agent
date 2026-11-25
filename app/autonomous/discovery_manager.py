@@ -275,6 +275,8 @@ class DiscoveryManager:
         ]
         hits = sum(1 for t in mature_terms if t in corpus)
         base_score = min(hits / 3.0 * 100.0, 100.0)
+        if metadata.get("official_site"):
+            base_score = max(base_score, 65.0)
 
         stars = int(metadata.get("stars") or 0)
         forks = int(metadata.get("forks") or 0)
@@ -401,6 +403,7 @@ class DiscoveryManager:
             conditions = [
                 (DiscoveredItem.overall_score.isnot(None)),
                 (DiscoveredItem.overall_score >= min_score),
+                (DiscoveredItem.category != "datasets"),
             ]
             if getattr(settings, "DISABLE_ARXIV_PRIMARY_DISCOVERY", True):
                 conditions.append(DiscoveredItem.source != "arxiv")

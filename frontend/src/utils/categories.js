@@ -24,7 +24,8 @@ export const CATEGORY_LABELS = {
   ui_ux_tools: "UI / UX & Design Systems",
   frameworks_runtimes: "Frameworks (JS, TS, PHP)",
   qa_testing_tools: "QA & Testing Tools",
-  datasets: "Datasets",
+  applications: "Websites & Apps",
+  ethical_hacking: "Ethical Hacking",
   open_source: "Open Source",
   trending_open_source: "Trending Open Source",
 };

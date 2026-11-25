@@ -150,6 +150,211 @@ def fetch_datasets(limit: int = 20) -> List[Dict[str, Any]]:
     return _fetch_hf_repositories(HF_DATASETS, "datasets", "", limit)
 
 
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_HREF_RE = re.compile(r'href=["\'](https?://[^"\']+)["\']', re.IGNORECASE)
+_APP_TOPICS = [
+    "topic:self-hosted",
+    "topic:productivity",
+    "topic:web-app",
+    "topic:desktop-app",
+]
+_ETHICAL_HACKING_TOPICS = [
+    "topic:ethical-hacking",
+    "topic:pentesting",
+    "topic:kali-linux",
+    "topic:osint",
+    "topic:cybersecurity",
+]
+
+
+def _clean_html(text: str, max_len: int = 320) -> str:
+    cleaned = _HTML_TAG_RE.sub(" ", text or "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if len(cleaned) > max_len:
+        return cleaned[: max_len - 3].rstrip() + "..."
+    return cleaned
+
+
+def _is_valid_official_site(url: Optional[str]) -> bool:
+    if not url or not isinstance(url, str):
+        return False
+    u = url.strip()
+    if not (u.startswith("https://") or u.startswith("http://")):
+        return False
+    lower = u.lower()
+    blocked_hosts = (
+        "github.com",
+        "reddit.com",
+        "redd.it",
+        "news.ycombinator.com",
+        "twitter.com",
+        "x.com",
+        "youtube.com",
+    )
+    return not any(host in lower for host in blocked_hosts)
+
+
+def fetch_interesting_applications(
+    timeout: float = 12.0,
+    limit: int = 20,
+) -> List[Dict[str, Any]]:
+    """Fetch interesting websites and applications with their official site links."""
+    results: List[Dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    failures: List[str] = []
+    http_timeout = httpx.Timeout(timeout, connect=min(timeout, 4.0), read=timeout)
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; AI-Tech-Research-Agent/3.0)"}
+
+    def _add_app(title: str, url: str, description: str, source: str, published_at: Any = None, extra_meta: Optional[Dict[str, Any]] = None) -> None:
+        clean_url = (url or "").strip().rstrip("/")
+        if not clean_url or clean_url in seen_urls:
+            return
+        seen_urls.add(clean_url)
+        meta = {"official_site": True, "official_url": clean_url}
+        if extra_meta:
+            meta.update(extra_meta)
+        results.append({
+            "external_id": clean_url,
+            "title": (title or "Untitled App").strip(),
+            "url": clean_url,
+            "description": _clean_html(description) or "Useful web application / official site.",
+            "source": source,
+            "category": "applications",
+            "published_at": published_at,
+            "metadata": meta,
+        })
+
+    # 1. RSS feeds for unique websites & launched apps (Show HN, Product Hunt, InternetIsBeautiful)
+    app_feeds = [
+        ("hackernews", "https://hnrss.org/show"),
+        ("producthunt", "https://www.producthunt.com/feed"),
+        ("reddit", "https://www.reddit.com/r/InternetIsBeautiful/.rss"),
+    ]
+    with httpx.Client(timeout=http_timeout, follow_redirects=True) as client:
+        for source_name, feed_url in app_feeds:
+            try:
+                response = client.get(feed_url, headers=headers)
+                response.raise_for_status()
+                parsed = feedparser.parse(response.content)
+                for entry in parsed.entries[:10]:
+                    link = entry.get("link") or ""
+                    summary = entry.get("summary") or ""
+                    if source_name == "reddit" and not _is_valid_official_site(link):
+                        # Extract external site link from Reddit RSS content
+                        content_blob = summary
+                        if entry.get("content"):
+                            content_blob += " " + " ".join(c.get("value", "") for c in entry.get("content", []))
+                        ext_links = [u for u in _HREF_RE.findall(content_blob) if _is_valid_official_site(u)]
+                        link = ext_links[0] if ext_links else ""
+                    if not _is_valid_official_site(link):
+                        continue
+                    title = re.sub(r"^Show HN:\s*", "", entry.get("title", ""), flags=re.IGNORECASE).strip()
+                    _add_app(
+                        title=title,
+                        url=link,
+                        description=summary,
+                        source=source_name,
+                        published_at=entry.get("published"),
+                        extra_meta={"feed_url": feed_url},
+                    )
+            except Exception as exc:
+                failures.append(f"{feed_url}: {exc}")
+
+    # 2. GitHub projects that have an explicit official homepage URL
+    try:
+        topic = _APP_TOPICS[_CATEGORY_PAGE_MAP.get("applications_topic", 0) % len(_APP_TOPICS)]
+        _CATEGORY_PAGE_MAP["applications_topic"] = _CATEGORY_PAGE_MAP.get("applications_topic", 0) + 1
+        params = {
+            "q": topic,
+            "sort": "stars",
+            "order": "desc",
+            "per_page": min(max(limit, 15), 50),
+        }
+        with httpx.Client(timeout=httpx.Timeout(15.0, connect=5.0), headers=get_headers()) as client:
+            resp = client.get(GITHUB_SEARCH, params=params)
+            if resp.status_code == 200:
+                for repo in resp.json().get("items", []):
+                    homepage = (repo.get("homepage") or "").strip()
+                    if not _is_valid_official_site(homepage):
+                        continue
+                    _add_app(
+                        title=repo.get("name") or repo.get("full_name", "App"),
+                        url=homepage,
+                        description=repo.get("description") or "",
+                        source="web",
+                        published_at=repo.get("created_at"),
+                        extra_meta={"source_repo": repo.get("html_url")},
+                    )
+    except Exception as exc:
+        failures.append(f"github_apps: {exc}")
+
+    if not results and failures:
+        raise RuntimeError("All application discovery sources failed: " + "; ".join(failures))
+    return results[:limit] if limit > 0 else results
+
+
+def fetch_ethical_hacking_tools(
+    timeout: float = 12.0,
+    limit: int = 20,
+) -> List[Dict[str, Any]]:
+    """Fetch ethical hacking, pentesting, OSINT, and Kali Linux-style tools."""
+    results: List[Dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    failures: List[str] = []
+
+    # 1. Rotating GitHub security / Kali / OSINT topics
+    try:
+        idx = _CATEGORY_PAGE_MAP.get("ethical_hacking_topic", 0)
+        topic = _ETHICAL_HACKING_TOPICS[idx % len(_ETHICAL_HACKING_TOPICS)]
+        _CATEGORY_PAGE_MAP["ethical_hacking_topic"] = idx + 1
+        gh_items = fetch_github_category("ethical_hacking", topic, sort="stars", order="desc")
+        for item in gh_items:
+            if item["url"] not in seen_urls:
+                seen_urls.add(item["url"])
+                results.append(item)
+    except Exception as exc:
+        failures.append(f"github_ethical_hacking: {exc}")
+
+    # 2. Security & Kali Linux RSS feeds
+    sec_feeds = [
+        ("kali", "https://www.kali.org/rss.xml"),
+        ("kitploit", "https://www.kitploit.com/feeds/posts/default?alt=rss"),
+    ]
+    http_timeout = httpx.Timeout(timeout, connect=min(timeout, 4.0), read=timeout)
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; AI-Tech-Research-Agent/3.0)"}
+    with httpx.Client(timeout=http_timeout, follow_redirects=True) as client:
+        for source_name, feed_url in sec_feeds:
+            try:
+                response = client.get(feed_url, headers=headers)
+                response.raise_for_status()
+                parsed = feedparser.parse(response.content)
+                for entry in parsed.entries[:8]:
+                    url = (entry.get("link") or "").strip()
+                    if not url or url in seen_urls:
+                        continue
+                    seen_urls.add(url)
+                    results.append({
+                        "external_id": url,
+                        "title": (entry.get("title") or "Security Tool").strip(),
+                        "url": url,
+                        "description": _clean_html(entry.get("summary") or ""),
+                        "source": "rss",
+                        "category": "ethical_hacking",
+                        "published_at": entry.get("published"),
+                        "metadata": {
+                            "feed_url": feed_url,
+                            "source_name": source_name,
+                            "official_site": True,
+                        },
+                    })
+            except Exception as exc:
+                failures.append(f"{feed_url}: {exc}")
+
+    if not results and failures:
+        raise RuntimeError("All ethical hacking sources failed: " + "; ".join(failures))
+    return results[:limit] if limit > 0 else results
+
+
 def fetch_ai_automation_feeds(
     timeout: float = 12.0,
     feeds: Optional[List[str]] = None,

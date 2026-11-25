@@ -20,7 +20,8 @@ DISCOVERY_CATEGORIES: List[str] = [
     "github",
     "mcp_skills",
     "ai_models",
-    "datasets",
+    "applications",
+    "ethical_hacking",
     "research_papers",
     "developer_tools",
     "react_native",
@@ -38,7 +39,9 @@ CATEGORY_WORKER_MAP: Dict[str, str] = {
 
     "ai_models": "ai_models_collector",
 
-    "datasets": "datasets_collector",
+    "applications": "applications_collector",
+
+    "ethical_hacking": "ethical_hacking_collector",
 
     "research_papers": "arxiv_collector",
 
