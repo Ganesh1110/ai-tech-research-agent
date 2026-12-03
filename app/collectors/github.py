@@ -110,8 +110,38 @@ GITHUB_CATEGORIES: Dict[str, Dict[str, Any]] = {
         "strategy": "stars",
     },
     "qa_testing_tools": {
-        "name": "QA & Automated Testing Tools",
+        "name": "QA, Selenium & Automated Testing Tools",
         "query": "topic:testing",
+        "strategy": "stars",
+    },
+    "java_ecosystem": {
+        "name": "Java & Spring Boot Ecosystem",
+        "query": "topic:java language:Java",
+        "strategy": "stars",
+    },
+    "php_ecosystem": {
+        "name": "PHP, Laravel & Symfony Ecosystem",
+        "query": "topic:php language:PHP",
+        "strategy": "stars",
+    },
+    "python_ecosystem": {
+        "name": "Python Frameworks & Libraries",
+        "query": "topic:python language:Python",
+        "strategy": "stars",
+    },
+    "ml_deep_learning": {
+        "name": "Machine Learning & Deep Learning",
+        "query": "topic:deep-learning",
+        "strategy": "stars",
+    },
+    "seo_growth": {
+        "name": "SEO, Analytics & Growth Tools",
+        "query": "topic:seo",
+        "strategy": "stars",
+    },
+    "devops_cloud": {
+        "name": "DevOps, Docker & Cloud Infrastructure",
+        "query": "topic:devops",
         "strategy": "stars",
     },
 }
@@ -121,14 +151,20 @@ def classify_repository(title: str, description: str = "", topics: Optional[List
     raw_topics = [str(t).lower() for t in (topics or [])]
     text = f"{title} {description} {' '.join(raw_topics)} {language}".lower()
 
-    if any(t in text for t in ["playwright", "cypress", "selenium", "vitest", "jest", "pytest", "unit test", "e2e", "qa automation", "testing-framework", "test runner", "load testing", "locust", "k6", "artillery", "gatling", "mocking", "assertion", "test-automation", "security testing", "penetration testing", "api testing", "postman alternative", "bruno", "hoppscotch", "fuzzing", "regression testing", "testing-tools", "qa"]):
+    if any(t in text for t in ["playwright", "cypress", "selenium", "appium", "testng", "junit", "restassured", "vitest", "jest", "pytest", "unit test", "e2e", "qa automation", "testing-framework", "test runner", "load testing", "locust", "k6", "artillery", "gatling", "mocking", "assertion", "test-automation", "security testing", "penetration testing", "api testing", "postman alternative", "bruno", "hoppscotch", "fuzzing", "regression testing", "testing-tools", "qa"]):
         return "qa_testing_tools"
+    if any(t in text for t in ["seo", "search engine optimization", "sitemap", "core web vitals", "lighthouse", "structured data", "schema.org", "backlink", "keyword research", "web analytics"]):
+        return "seo_growth"
+    if any(t in text for t in ["pytorch", "tensorflow", "keras", "deep-learning", "deep learning", "neural network", "machine learning", "scikit-learn", "computer vision", "yolo", "diffusion"]):
+        return "ml_deep_learning"
     if any(t in text for t in ["mcp-server", "model-context-protocol", "mcp server", "mcp client", "mcp tool"]):
         return "mcp_ecosystem"
     if any(t in text for t in ["ui library", "ui-library", "design-system", "design system", "component library", "tailwind", "shadcn", "ui kit", "ui-kit", "glass-carousel", "carousel", "splash-motion", "skia-chart", "date-picker", "picker", "animation", "chart", "icons", "radix", "lucide", "css-framework", "css"]):
         return "ui_ux_tools"
-    if any(t in text for t in ["laravel", "symfony", "php-framework", "nextjs", "next.js", "remix", "nuxt", "vue", "fastify", "bun", "deno", "astro", "svelte", "express", "django", "fastapi", "spring boot", "framework"]):
+    if any(t in text for t in ["laravel", "symfony", "php-framework", "nextjs", "next.js", "remix", "nuxt", "vue", "fastify", "bun", "deno", "astro", "svelte", "express", "django", "fastapi", "spring boot", "spring-boot", "quarkus", "micronaut", "framework"]):
         return "frameworks_runtimes"
+    if any(t in text for t in ["docker", "kubernetes", "terraform", "ansible", "ci/cd", "github actions", "helm", "prometheus", "grafana", "devops"]):
+        return "devops_cloud"
     if any(t in text for t in ["web app", "web-app", "saas", "dashboard", "admin panel", "fullstack", "webapp", "boilerplate", "api client", "headless cms", "cms", "ecommerce", "crm"]):
         return "web_application_tools"
     if any(t in text for t in ["react-native", "react native", "expo", "android", "ios", "flutter", "swiftui", "kotlin"]):

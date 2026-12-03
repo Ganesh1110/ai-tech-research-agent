@@ -25,12 +25,86 @@ RSS_FEEDS = {
     "ai-news": [
         "https://www.marktechpost.com/feed/",
         "https://the-decoder.com/feed/",
+        "https://tldr.tech/api/rss/ai",
+        "https://tldr.tech/api/rss/tech",
     ],
 
-    "agentic-ai": [],
+    "agentic-ai": [
+        "https://blog.langchain.dev/rss/",
+        "https://simonwillison.net/atom/everything/",
+        "https://openai.com/news/rss.xml",
+    ],
 
     "automation": [
         "https://blog.n8n.io/rss/",
+    ],
+
+    "engineering": [
+        "https://github.blog/feed/",
+        "https://blog.cloudflare.com/rss/",
+        "https://netflixtechblog.com/feed",
+        "https://vercel.com/atom",
+        "https://blog.bytebytego.com/feed",
+        "https://martinfowler.com/feed.atom",
+        "https://newsletter.pragmaticengineer.com/feed",
+    ],
+
+    "devtools": [
+        "https://changelog.com/feed",
+        "https://lobste.rs/rss",
+        "https://dev.to/feed/tag/opensource",
+        "https://tldr.tech/api/rss/webdev",
+        "https://cprss.s3.amazonaws.com/javascriptweekly.com.xml",
+        "https://css-tricks.com/feed/",
+    ],
+
+    "devops": [
+        "https://tldr.tech/api/rss/devops",
+        "https://kubernetes.io/feed.xml",
+        "https://www.docker.com/blog/feed/",
+    ],
+
+    "security": [
+        "https://tldr.tech/api/rss/infosec",
+        "https://krebsonsecurity.com/feed/",
+    ],
+
+    "design": [
+        "https://tldr.tech/api/rss/design",
+    ],
+
+    "qa-testing": [
+        "https://www.selenium.dev/blog/index.xml",
+        "https://www.ministryoftesting.com/feeds/blogs",
+        "https://dev.to/feed/tag/testing",
+    ],
+
+    "java": [
+        "https://spring.io/blog.atom",
+        "https://dev.to/feed/tag/java",
+    ],
+
+    "php": [
+        "https://laravel-news.com/feed",
+        "https://symfony.com/blog/rss.xml",
+    ],
+
+    "python": [
+        "https://realpython.com/atom.xml",
+        "https://blog.python.org/feeds/posts/default",
+        "https://pycoders.com/feed",
+    ],
+
+    "ml-dl": [
+        "https://pytorch.org/blog/feed.xml",
+        "https://blog.tensorflow.org/feeds/posts/default",
+    ],
+
+    "seo": [
+        "https://developers.google.com/search/blog/atom.xml",
+        "https://www.searchenginejournal.com/feed/",
+        "https://moz.com/blog/feed",
+        "https://tldr.tech/api/rss/marketing",
     ],
 }
 

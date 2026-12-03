@@ -392,23 +392,41 @@ export function Discoveries({
             text.includes("react native") ||
             text.includes("expo") ||
             text.includes("mobile_react_native");
+        } else if (techFilter === "react") {
+          matchTech =
+            (text.includes("react") && !text.includes("react-native") && !text.includes("react native")) ||
+            text.includes("nextjs") ||
+            text.includes("next.js") ||
+            text.includes("vite");
         } else if (techFilter === "qa_testing") {
           matchTech =
             text.includes("qa") ||
             text.includes("playwright") ||
             text.includes("cypress") ||
             text.includes("selenium") ||
+            text.includes("appium") ||
+            text.includes("testng") ||
+            text.includes("junit") ||
             text.includes("vitest") ||
             text.includes("jest") ||
             text.includes("pytest") ||
             text.includes("testing") ||
             text.includes("bruno") ||
             text.includes("e2e");
+        } else if (techFilter === "java") {
+          matchTech =
+            text.includes("java") && !text.includes("javascript") ||
+            text.includes("spring boot") ||
+            text.includes("spring-boot") ||
+            text.includes("maven") ||
+            text.includes("gradle") ||
+            String(item.language).toLowerCase() === "java";
         } else if (techFilter === "php") {
           matchTech =
             text.includes("php") ||
             text.includes("laravel") ||
             text.includes("symfony") ||
+            text.includes("wordpress") ||
             String(item.language).toLowerCase() === "php";
         } else if (techFilter === "typescript") {
           matchTech =
@@ -427,7 +445,35 @@ export function Discoveries({
             text.includes("python") ||
             String(item.language).toLowerCase() === "python" ||
             text.includes("fastapi") ||
-            text.includes("django");
+            text.includes("django") ||
+            text.includes("flask");
+        } else if (techFilter === "ml_dl") {
+          matchTech =
+            text.includes("machine learning") ||
+            text.includes("deep learning") ||
+            text.includes("deep-learning") ||
+            text.includes("pytorch") ||
+            text.includes("tensorflow") ||
+            text.includes("keras") ||
+            text.includes("scikit") ||
+            text.includes("neural") ||
+            text.includes("ml_deep_learning");
+        } else if (techFilter === "seo") {
+          matchTech =
+            text.includes("seo") ||
+            text.includes("search engine") ||
+            text.includes("core web vitals") ||
+            text.includes("sitemap") ||
+            text.includes("lighthouse") ||
+            text.includes("seo_growth");
+        } else if (techFilter === "devops") {
+          matchTech =
+            text.includes("docker") ||
+            text.includes("kubernetes") ||
+            text.includes("terraform") ||
+            text.includes("ci/cd") ||
+            text.includes("devops") ||
+            text.includes("devops_cloud");
         } else if (techFilter === "ui_ux") {
           matchTech =
             text.includes("ui") ||
@@ -1350,16 +1396,21 @@ export function Discoveries({
                     onChange={(e) => setTechFilter(e.target.value)}
                   >
                     <option value="all">All Tech Stacks</option>
-                    <option value="react_native">📱 React Native / Expo</option>
-                    <option value="qa_testing">🧪 QA & Testing (Playwright, Jest, Vitest)</option>
+                    <option value="qa_testing">🧪 QA, Selenium &amp; Testing</option>
+                    <option value="python">🐍 Python / FastAPI / Django</option>
+                    <option value="java">☕ Java &amp; Spring Boot</option>
                     <option value="php">🐘 PHP / Laravel / Symfony</option>
+                    <option value="react">⚛️ React &amp; Next.js</option>
+                    <option value="react_native">📱 React Native / Expo</option>
                     <option value="typescript">⚡ TypeScript</option>
                     <option value="javascript">🟡 JavaScript</option>
-                    <option value="python">🐍 Python / FastAPI</option>
-                    <option value="ui_ux">🎨 UI / UX & Design Systems</option>
-                    <option value="web_apps">🌐 Web Apps & SaaS</option>
+                    <option value="ml_dl">🧠 AI / ML / Deep Learning</option>
+                    <option value="ai_agents">🤖 AI Agents &amp; LLMs</option>
+                    <option value="seo">📈 SEO &amp; Growth Analytics</option>
+                    <option value="devops">🐳 DevOps, Docker &amp; Cloud</option>
+                    <option value="ui_ux">🎨 UI / UX &amp; Design Systems</option>
+                    <option value="web_apps">🌐 Web Apps &amp; SaaS</option>
                     <option value="mcp">🔌 MCP Protocol</option>
-                    <option value="ai_agents">🤖 AI Agents</option>
                   </select>
                 </label>
 

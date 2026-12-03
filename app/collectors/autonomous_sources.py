@@ -227,10 +227,12 @@ def fetch_interesting_applications(
     # 1. RSS feeds for unique websites & launched apps
     app_feeds = [
         ("hackernews", "https://hnrss.org/show"),
+        ("hackernews", "https://hnrss.org/frontpage"),
         ("producthunt", "https://www.producthunt.com/feed"),
         ("reddit", "https://www.reddit.com/r/InternetIsBeautiful/.rss"),
         ("reddit", "https://www.reddit.com/r/UsefulWebsites/.rss"),
         ("cooltools", "https://kk.org/cooltools/feed/"),
+        ("lobsters", "https://lobste.rs/rss"),
     ]
     with httpx.Client(timeout=http_timeout, follow_redirects=True) as client:
         for source_name, feed_url in app_feeds:
@@ -373,6 +375,16 @@ def fetch_ai_automation_feeds(
         "https://blog.langchain.dev/rss/",
         "https://www.marktechpost.com/feed/",
         "https://the-decoder.com/feed/",
+        "https://simonwillison.net/atom/everything/",
+        "https://github.blog/feed/",
+        "https://blog.cloudflare.com/rss/",
+        "https://changelog.com/feed",
+        "https://dev.to/feed/tag/ai",
+        "https://tldr.tech/api/rss/tech",
+        "https://tldr.tech/api/rss/ai",
+        "https://blog.bytebytego.com/feed",
+        "https://cprss.s3.amazonaws.com/javascriptweekly.com.xml",
+        "https://pycoders.com/feed",
     ]
     results: List[Dict[str, Any]] = []
     failures = []
