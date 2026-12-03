@@ -59,7 +59,7 @@ trap cleanup SIGINT SIGTERM EXIT
 
 # 4. Start Backend Server (FastAPI / Uvicorn on :8000)
 echo -e "${GREEN}🚀 Starting Backend API on http://localhost:8000 ...${NC}"
-"$PYTHON_BIN" -m uvicorn app.api.server:app --reload --workers 1 --port 8000 &
+"$PYTHON_BIN" -m uvicorn app.api.server:app --reload --workers 1 --port 8000 --host 0.0.0.0 &
 BACKEND_PID=$!
 
 # Wait briefly for backend port to initialize
