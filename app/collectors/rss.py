@@ -14,12 +14,23 @@ DEFAULT_RSS_TIMEOUT_SECONDS = 12.0
 RSS_FEEDS = {
     "react-native": [
         "https://reactnative.dev/blog/rss.xml",
+        "https://blog.expo.dev/feed",
+        "https://www.callstack.com/blog/rss.xml",
+        "https://blog.swmansion.com/feed",
     ],
 
     "ai-llm": [
         "https://huggingface.co/blog/feed.xml",
         "https://www.marktechpost.com/feed/",
         "https://the-decoder.com/feed/",
+        "https://deepmind.google/blog/rss.xml",
+        "https://bair.berkeley.edu/blog/feed.xml",
+        "https://lilianweng.github.io/index.xml",
+        "https://magazine.sebastianraschka.com/feed",
+        "https://eugeneyan.com/rss/",
+        "https://www.llamaindex.ai/blog/rss.xml",
+        "https://hamel.dev/index.xml",
+        "https://www.latent.space/feed",
     ],
 
     "ai-news": [
@@ -47,6 +58,13 @@ RSS_FEEDS = {
         "https://blog.bytebytego.com/feed",
         "https://martinfowler.com/feed.atom",
         "https://newsletter.pragmaticengineer.com/feed",
+        "https://engineering.fb.com/feed/",
+        "https://stripe.com/blog/feed.rss",
+        "https://discord.com/blog/rss.xml",
+        "https://dropbox.tech/feed",
+        "https://www.uber.com/en-US/blog/engineering/rss/",
+        "https://medium.com/feed/airbnb-engineering",
+        "https://stackoverflow.blog/feed/",
     ],
 
     "devtools": [
@@ -56,27 +74,69 @@ RSS_FEEDS = {
         "https://tldr.tech/api/rss/webdev",
         "https://cprss.s3.amazonaws.com/javascriptweekly.com.xml",
         "https://css-tricks.com/feed/",
+        "https://hnrss.org/newest?points=100",
+        "https://lwn.net/headlines/rss",
+        "https://www.smashingmagazine.com/feed/",
+        "https://web.dev/feed.xml",
+    ],
+
+    "frontend": [
+        "https://react.dev/rss.xml",
+        "https://nextjs.org/feed.xml",
+        "https://devblogs.microsoft.com/typescript/feed/",
+        "https://tailwindcss.com/feeds/feed.xml",
+        "https://nodejs.org/en/feed/blog.xml",
     ],
 
     "devops": [
         "https://tldr.tech/api/rss/devops",
         "https://kubernetes.io/feed.xml",
         "https://www.docker.com/blog/feed/",
+        "https://www.hashicorp.com/blog/feed.xml",
+        "https://grafana.com/blog/index.xml",
+        "https://github.com/docker/compose/releases.atom",
+        "https://github.com/kubernetes/kubernetes/releases.atom",
+    ],
+
+    "cloud": [
+        "https://aws.amazon.com/blogs/architecture/feed/",
+        "https://aws.amazon.com/about-aws/whats-new/recent/feed/",
+        "https://cloudblog.withgoogle.com/rss/",
+        "https://azure.microsoft.com/en-us/blog/feed/",
+    ],
+
+    "data-databases": [
+        "https://www.postgresql.org/news.rss",
+        "https://www.mongodb.com/blog/rss",
+        "https://redis.io/blog/feed/",
+        "https://supabase.com/rss.xml",
+        "https://clickhouse.com/blog/rss.xml",
     ],
 
     "security": [
         "https://tldr.tech/api/rss/infosec",
         "https://krebsonsecurity.com/feed/",
+        "https://www.bleepingcomputer.com/feed/",
+        "https://feeds.feedburner.com/TheHackersNews",
+        "https://www.schneier.com/feed/atom/",
+        "https://portswigger.net/research/rss",
+        "https://googleprojectzero.blogspot.com/feeds/posts/default",
     ],
 
     "design": [
         "https://tldr.tech/api/rss/design",
+        "https://www.figma.com/blog/feed/",
+        "https://sidebar.io/feed.xml",
+        "https://www.nngroup.com/feed/rss/",
     ],
 
     "qa-testing": [
         "https://www.selenium.dev/blog/index.xml",
         "https://www.ministryoftesting.com/feeds/blogs",
         "https://dev.to/feed/tag/testing",
+        "https://github.com/microsoft/playwright/releases.atom",
+        "https://www.cypress.io/blog/rss.xml",
+        "https://testguild.com/feed/",
     ],
 
     "java": [
@@ -105,6 +165,21 @@ RSS_FEEDS = {
         "https://www.searchenginejournal.com/feed/",
         "https://moz.com/blog/feed",
         "https://tldr.tech/api/rss/marketing",
+    ],
+
+    "leadership-oss": [
+        "https://www.linuxfoundation.org/blog/rss.xml",
+        "https://blogs.apache.org/foundation/feed/entries/atom",
+        "https://www.cncf.io/blog/feed/",
+        "https://opensource.googleblog.com/feeds/posts/default",
+        "https://lethain.com/feeds/",
+        "https://www.svpg.com/feed/",
+        "https://feed.infoq.com/",
+    ],
+
+    "community": [
+        "https://www.reddit.com/r/ExperiencedDevs/.rss",
+        "https://www.reddit.com/r/LocalLLaMA/.rss",
     ],
 }
 
