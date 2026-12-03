@@ -22,7 +22,7 @@ import {
   ShieldCheckIcon,
   TerminalIcon,
 } from "../common/Icons"
-import { VAULT_NAV_SECTIONS } from "../layout/navigation"
+import { PUBLIC_MODE, VAULT_NAV_SECTIONS } from "../layout/navigation"
 import { kbDocuments } from "../../services/api"
 
 export function CommandPalette({
@@ -46,23 +46,25 @@ export function CommandPalette({
       setSelectedIndex(0)
       setTimeout(() => inputRef.current?.focus(), 50)
 
-      setLoadingDocs(true)
-      kbDocuments(100)
-        .then((res) => {
-          if (Array.isArray(res)) {
-            setVaultDocs(res)
-          } else if (res && Array.isArray(res.documents)) {
-            setVaultDocs(res.documents)
-          }
-        })
-        .catch(() => {})
-        .finally(() => setLoadingDocs(false))
+      if (!PUBLIC_MODE) {
+        setLoadingDocs(true)
+        kbDocuments(100)
+          .then((res) => {
+            if (Array.isArray(res)) {
+              setVaultDocs(res)
+            } else if (res && Array.isArray(res.documents)) {
+              setVaultDocs(res.documents)
+            }
+          })
+          .catch(() => {})
+          .finally(() => setLoadingDocs(false))
+      }
     }
   }, [isOpen])
 
   // Build command and document items
   const allCommands = useMemo(() => {
-    const actionItems = [
+    const actionItems = PUBLIC_MODE ? [] : [
       {
         id: "act_new_note",
         category: "VAULT ACTIONS",

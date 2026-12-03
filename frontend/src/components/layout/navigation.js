@@ -22,7 +22,9 @@ import {
   SparklesIcon,
 } from "../common/Icons"
 
-export const VAULT_NAV_SECTIONS = [
+export const PUBLIC_MODE = true
+
+const ALL_VAULT_NAV_SECTIONS = [
   {
     id: "workspace",
     label: "WORKSPACE",
@@ -76,6 +78,10 @@ export const VAULT_NAV_SECTIONS = [
     ],
   },
 ]
+
+export const VAULT_NAV_SECTIONS = PUBLIC_MODE
+  ? ALL_VAULT_NAV_SECTIONS.filter((section) => section.id === "research")
+  : ALL_VAULT_NAV_SECTIONS
 
 // Backward compatibility with previous NAV_SECTIONS format
 export const NAV_SECTIONS = VAULT_NAV_SECTIONS.map((section) => ({

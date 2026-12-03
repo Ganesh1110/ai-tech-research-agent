@@ -66,16 +66,13 @@ const DevStyleGuide = import.meta.env.DEV
   ? React.lazy(() => import("./pages/DevStyleGuide").then((m) => ({ default: m.DevStyleGuide })))
   : null
 
-const VALID_TABS = new Set(["overview", "knowledge_vault", "discoveries", "trending", "models", "skills", "brainstorming", "feasibility", "graph", "metrics", "settings", "startup_studio", "product_lab", "growth_center", "idea_vault", "problem_radar"])
+const VALID_TABS = new Set(["discoveries", "problem_radar", "trending", "models", "skills"])
 
 export default function App() {
   const toast = useToast()
   const tabFromLocation = () => {
-    if (import.meta.env.DEV && (window.location.pathname === "/dev" || new URLSearchParams(window.location.search).get("tab") === "dev")) {
-      return "dev"
-    }
     const tab = new URLSearchParams(window.location.search).get("tab")
-    return VALID_TABS.has(tab) ? tab : "overview"
+    return VALID_TABS.has(tab) ? tab : "discoveries"
   }
   const [activeTab, setActiveTab] = useState(tabFromLocation)
   const [tabs, setTabs] = useState(() => {
@@ -83,7 +80,10 @@ export default function App() {
       const saved = localStorage.getItem("obsidian_workspace_tabs")
       if (saved) {
         const parsed = JSON.parse(saved)
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed
+        if (Array.isArray(parsed)) {
+          const filtered = parsed.filter((t) => t && VALID_TABS.has(t.id))
+          if (filtered.length > 0) return filtered
+        }
       }
     } catch (e) {}
     const initial = tabFromLocation()
@@ -668,61 +668,26 @@ export default function App() {
 
           {activeTab === "problem_radar" && (
             <ProblemRadar
+              publicMode
               discoveries={discoveries}
               onOpenDiscoverySearch={(q) => handleQuickSearchDiscoveries(q)}
-              onNavigate={(tab) => {
-                if (tab === "idea-vault") navigateToTab("idea_vault")
-                else navigateToTab(tab)
-              }}
-            />
-          )}
-
-          {activeTab === "startup_studio" && (
-            <StartupStudio
-              onNavigateToBrainstorm={(prompt) => {
-                setBrainstormPrompt(prompt)
-                navigateToTab("brainstorming")
-              }}
-              onNavigateToProductLab={() => navigateToTab("product_lab")}
-            />
-          )}
-
-          {activeTab === "product_lab" && (
-            <ProductLab
-              onNavigateToBrainstorm={(prompt) => {
-                setBrainstormPrompt(prompt)
-                navigateToTab("brainstorming")
-              }}
-            />
-          )}
-
-          {activeTab === "growth_center" && (
-            <GrowthCenter
-              backendReachable={backendReachable}
-              onRetry={() => loadInitialData()}
+              onNavigate={(tab) => navigateToTab(tab)}
             />
           )}
 
           {activeTab === "discoveries" && (
             <Discoveries
+              publicMode
               discoveries={discoveries}
               totalCount={totalDiscoveriesCount}
               initialSearch={discoverySearch}
               initialCategory={discoveryCategory}
-              rawItems={kbDocs}
+              rawItems={[]}
               isLoading={initialLoading}
               backendReachable={backendReachable}
               onRetry={() => loadInitialData()}
-              onFeedback={handleDiscoveryFeedback}
               onSelectCategory={(cat) => console.log(cat)}
-              onDeleteDiscovery={handleDeleteDiscovery}
-              onBulkDeleteDiscoveries={handleBulkDeleteDiscoveries}
-              onTriageDiscovery={handleTriageDiscovery}
               onFetchDiscoveries={handleFetchDiscoveries}
-              onNavigateToBrainstorm={(prompt) => {
-                setBrainstormPrompt(prompt)
-                navigateToTab("brainstorming")
-              }}
               onNavigateToTrending={(tab) => {
                 setTrendingTab(tab || "repos")
                 navigateToTab("trending")
@@ -733,10 +698,6 @@ export default function App() {
           {activeTab === "trending" && (
             <Trending
               initialTab={trendingTab}
-              onBrainstormWithFramework={(prompt) => {
-                setBrainstormPrompt(prompt)
-                navigateToTab("brainstorming")
-              }}
             />
           )}
 

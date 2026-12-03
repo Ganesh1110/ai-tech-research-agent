@@ -85,7 +85,7 @@ function findRelatedDiscoveries(problem, discoveries) {
   return { count: matches, keyword: topKeyword }
 }
 
-export default function ProblemRadar({ onNavigate, discoveries = [], onOpenDiscoverySearch }) {
+export default function ProblemRadar({ publicMode = false, onNavigate, discoveries = [], onOpenDiscoverySearch }) {
   const confirmDialog = useConfirm()
   const toast = useToast()
 
@@ -279,26 +279,28 @@ export default function ProblemRadar({ onNavigate, discoveries = [], onOpenDisco
         subtitle="Autonomous discovery scanning Reddit, Hacker News, and public developer channels for friction, complaints, and unmet needs."
         icon={<RadarIcon size={20} />}
         actions={
-          <div className="signal-card__actions">
-            <Button
-              variant="primary"
-              pill
-              loading={scanning}
-              onClick={handleScan}
-            >
-              <RadarIcon size={14} />
-              {scanning ? "Scanning Feeds..." : "Scan Problem Feeds"}
-            </Button>
-            <Button
-              variant="secondary"
-              pill
-              onClick={() => setShowAddModal((v) => !v)}
-              aria-expanded={showAddModal}
-            >
-              <PlusIcon size={14} />
-              Log Pain Point
-            </Button>
-          </div>
+          !publicMode ? (
+            <div className="signal-card__actions">
+              <Button
+                variant="primary"
+                pill
+                loading={scanning}
+                onClick={handleScan}
+              >
+                <RadarIcon size={14} />
+                {scanning ? "Scanning Feeds..." : "Scan Problem Feeds"}
+              </Button>
+              <Button
+                variant="secondary"
+                pill
+                onClick={() => setShowAddModal((v) => !v)}
+                aria-expanded={showAddModal}
+              >
+                <PlusIcon size={14} />
+                Log Pain Point
+              </Button>
+            </div>
+          ) : null
         }
       />
 
@@ -626,15 +628,17 @@ export default function ProblemRadar({ onNavigate, discoveries = [], onOpenDisco
                       </a>
                     )}
 
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      loading={isConverting}
-                      onClick={() => handleConvertToIdea(prob)}
-                    >
-                      <LightbulbIcon size={14} />
-                      {isConverting ? "Converting..." : "Turn into Idea"}
-                    </Button>
+                    {!publicMode && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        loading={isConverting}
+                        onClick={() => handleConvertToIdea(prob)}
+                      >
+                        <LightbulbIcon size={14} />
+                        {isConverting ? "Converting..." : "Turn into Idea"}
+                      </Button>
+                    )}
                   </div>
                 </div>
               </Card>
