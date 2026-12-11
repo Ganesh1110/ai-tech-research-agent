@@ -6,6 +6,6 @@
     "start": "./run.sh",
     "dev": "./run.sh",
     "frontend": "npm run dev --prefix frontend",
-    "backend": ".venv/bin/python -m uvicorn app.api.server:app --reload --workers 1 --port 8000"
+    "backend": ".venv/bin/python -m uvicorn app.api.server:app --reload --workers 1 --port 8220"
   }
 }

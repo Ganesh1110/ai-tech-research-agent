@@ -425,7 +425,7 @@ services:
   backend:
     build: .
     ports:
-      - "8000:8000"
+      - "8220:8220"
     environment:
       - DATABASE_URL=${hasPostgres ? "postgresql://postgres:postgres@db:5432/app" : "sqlite:///./app.db"}
       ${hasRedis ? "- REDIS_URL=redis://redis:6379/0" : ""}

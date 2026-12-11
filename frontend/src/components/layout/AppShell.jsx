@@ -14,7 +14,7 @@ import { VaultSidebar } from "./VaultSidebar"
 import { WorkspaceTabs } from "./WorkspaceTabs"
 import { ContextInspector } from "./ContextInspector"
 import { CommandPalette } from "../common/CommandPalette"
-import { getSectionKicker, getTabMeta } from "./navigation"
+import { PUBLIC_MODE, getSectionKicker, getTabMeta } from "./navigation"
 
 export function AppShell({
   tabs,
@@ -120,28 +120,32 @@ export function AppShell({
             title="Open Command Palette (⌘P or ⌘K)"
           >
             <SearchIcon size={13} color="var(--obsidian-text-muted, #A0A3AD)" />
-            <span className="obsidian-search-trigger__text">Search vault & execute commands...</span>
+            <span className="obsidian-search-trigger__text">
+              {PUBLIC_MODE ? "Search research pages..." : "Search vault & execute commands..."}
+            </span>
             <kbd className="obsidian-kbd">⌘P</kbd>
           </button>
         </div>
 
         {/* Right Status Controls */}
         <div className="obsidian-titlebar__right">
-          {/* Autonomous Scheduler Status */}
-          <div className="obsidian-status-pill">
-            <button
-              type="button"
-              className={`obsidian-scheduler-toggle ${isSchedulerRunning ? "is-running" : "is-paused"}`}
-              onClick={onToggleScheduler}
-              title={isSchedulerRunning ? "Autonomous engine active. Click to pause." : "Autonomous engine paused. Click to start."}
-            >
-              <span className="obsidian-pulse-dot" />
-              <span className="obsidian-status-pill__label">
-                {isSchedulerRunning ? `Scanning (${nextScanCountdown})` : "Autonomous Paused"}
-              </span>
-              {isSchedulerRunning ? <SquareIcon size={10} /> : <PlayIcon size={10} />}
-            </button>
-          </div>
+          {/* Autonomous Scheduler Status (private mode only) */}
+          {!PUBLIC_MODE && (
+            <div className="obsidian-status-pill">
+              <button
+                type="button"
+                className={`obsidian-scheduler-toggle ${isSchedulerRunning ? "is-running" : "is-paused"}`}
+                onClick={onToggleScheduler}
+                title={isSchedulerRunning ? "Autonomous engine active. Click to pause." : "Autonomous engine paused. Click to start."}
+              >
+                <span className="obsidian-pulse-dot" />
+                <span className="obsidian-status-pill__label">
+                  {isSchedulerRunning ? `Scanning (${nextScanCountdown})` : "Autonomous Paused"}
+                </span>
+                {isSchedulerRunning ? <SquareIcon size={10} /> : <PlayIcon size={10} />}
+              </button>
+            </div>
+          )}
 
           {/* Runtime Chip */}
           <div className={`obsidian-runtime-chip ${backendReachable === false ? "is-offline" : ""}`}>

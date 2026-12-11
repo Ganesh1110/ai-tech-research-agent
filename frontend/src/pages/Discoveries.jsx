@@ -102,6 +102,7 @@ function formatStatCount(num) {
 }
 
 export function Discoveries({
+  publicMode = false,
   discoveries = [],
   totalCount = null,
   rawItems = [],
@@ -391,23 +392,41 @@ export function Discoveries({
             text.includes("react native") ||
             text.includes("expo") ||
             text.includes("mobile_react_native");
+        } else if (techFilter === "react") {
+          matchTech =
+            (text.includes("react") && !text.includes("react-native") && !text.includes("react native")) ||
+            text.includes("nextjs") ||
+            text.includes("next.js") ||
+            text.includes("vite");
         } else if (techFilter === "qa_testing") {
           matchTech =
             text.includes("qa") ||
             text.includes("playwright") ||
             text.includes("cypress") ||
             text.includes("selenium") ||
+            text.includes("appium") ||
+            text.includes("testng") ||
+            text.includes("junit") ||
             text.includes("vitest") ||
             text.includes("jest") ||
             text.includes("pytest") ||
             text.includes("testing") ||
             text.includes("bruno") ||
             text.includes("e2e");
+        } else if (techFilter === "java") {
+          matchTech =
+            text.includes("java") && !text.includes("javascript") ||
+            text.includes("spring boot") ||
+            text.includes("spring-boot") ||
+            text.includes("maven") ||
+            text.includes("gradle") ||
+            String(item.language).toLowerCase() === "java";
         } else if (techFilter === "php") {
           matchTech =
             text.includes("php") ||
             text.includes("laravel") ||
             text.includes("symfony") ||
+            text.includes("wordpress") ||
             String(item.language).toLowerCase() === "php";
         } else if (techFilter === "typescript") {
           matchTech =
@@ -426,7 +445,35 @@ export function Discoveries({
             text.includes("python") ||
             String(item.language).toLowerCase() === "python" ||
             text.includes("fastapi") ||
-            text.includes("django");
+            text.includes("django") ||
+            text.includes("flask");
+        } else if (techFilter === "ml_dl") {
+          matchTech =
+            text.includes("machine learning") ||
+            text.includes("deep learning") ||
+            text.includes("deep-learning") ||
+            text.includes("pytorch") ||
+            text.includes("tensorflow") ||
+            text.includes("keras") ||
+            text.includes("scikit") ||
+            text.includes("neural") ||
+            text.includes("ml_deep_learning");
+        } else if (techFilter === "seo") {
+          matchTech =
+            text.includes("seo") ||
+            text.includes("search engine") ||
+            text.includes("core web vitals") ||
+            text.includes("sitemap") ||
+            text.includes("lighthouse") ||
+            text.includes("seo_growth");
+        } else if (techFilter === "devops") {
+          matchTech =
+            text.includes("docker") ||
+            text.includes("kubernetes") ||
+            text.includes("terraform") ||
+            text.includes("ci/cd") ||
+            text.includes("devops") ||
+            text.includes("devops_cloud");
         } else if (techFilter === "ui_ux") {
           matchTech =
             text.includes("ui") ||
@@ -1319,20 +1366,22 @@ export function Discoveries({
                       <BrainIcon size={12} color="#34d399" />
                       <span>{isSemanticSearching ? "Matching…" : "Semantic"}</span>
                     </button>
-                    <button
-                      type="button"
-                      className="disc-search-live-trigger"
-                      title={`Search live GitHub & Web sources for "${search}"`}
-                      onClick={handleTriggerLiveSearch}
-                      disabled={isLiveSearching}
-                    >
-                      {isLiveSearching ? (
-                        <span className="disc-live-spinner" />
-                      ) : (
-                        <SparklesIcon size={12} color="#06b6d4" />
-                      )}
-                      <span>{isLiveSearching ? "Searching…" : "Live Search"}</span>
-                    </button>
+                    {!publicMode && (
+                      <button
+                        type="button"
+                        className="disc-search-live-trigger"
+                        title={`Search live GitHub & Web sources for "${search}"`}
+                        onClick={handleTriggerLiveSearch}
+                        disabled={isLiveSearching}
+                      >
+                        {isLiveSearching ? (
+                          <span className="disc-live-spinner" />
+                        ) : (
+                          <SparklesIcon size={12} color="#06b6d4" />
+                        )}
+                        <span>{isLiveSearching ? "Searching…" : "Live Search"}</span>
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -1347,16 +1396,21 @@ export function Discoveries({
                     onChange={(e) => setTechFilter(e.target.value)}
                   >
                     <option value="all">All Tech Stacks</option>
-                    <option value="react_native">📱 React Native / Expo</option>
-                    <option value="qa_testing">🧪 QA & Testing (Playwright, Jest, Vitest)</option>
+                    <option value="qa_testing">🧪 QA, Selenium &amp; Testing</option>
+                    <option value="python">🐍 Python / FastAPI / Django</option>
+                    <option value="java">☕ Java &amp; Spring Boot</option>
                     <option value="php">🐘 PHP / Laravel / Symfony</option>
+                    <option value="react">⚛️ React &amp; Next.js</option>
+                    <option value="react_native">📱 React Native / Expo</option>
                     <option value="typescript">⚡ TypeScript</option>
                     <option value="javascript">🟡 JavaScript</option>
-                    <option value="python">🐍 Python / FastAPI</option>
-                    <option value="ui_ux">🎨 UI / UX & Design Systems</option>
-                    <option value="web_apps">🌐 Web Apps & SaaS</option>
+                    <option value="ml_dl">🧠 AI / ML / Deep Learning</option>
+                    <option value="ai_agents">🤖 AI Agents &amp; LLMs</option>
+                    <option value="seo">📈 SEO &amp; Growth Analytics</option>
+                    <option value="devops">🐳 DevOps, Docker &amp; Cloud</option>
+                    <option value="ui_ux">🎨 UI / UX &amp; Design Systems</option>
+                    <option value="web_apps">🌐 Web Apps &amp; SaaS</option>
                     <option value="mcp">🔌 MCP Protocol</option>
-                    <option value="ai_agents">🤖 AI Agents</option>
                   </select>
                 </label>
 
@@ -1440,25 +1494,29 @@ export function Discoveries({
                   </select>
                 </label>
 
-                <Button
-                  variant={triageFilter === "bookmarked" ? "primary" : "secondary"}
-                  size="sm"
-                  onClick={() => setTriageFilter((prev) => (prev === "bookmarked" ? "all" : "bookmarked"))}
-                  title="Show only bookmarked discoveries"
-                >
-                  <BookmarkIcon size={12} />
-                  <span>Saved</span>
-                </Button>
+                {!publicMode && (
+                  <>
+                    <Button
+                      variant={triageFilter === "bookmarked" ? "primary" : "secondary"}
+                      size="sm"
+                      onClick={() => setTriageFilter((prev) => (prev === "bookmarked" ? "all" : "bookmarked"))}
+                      title="Show only bookmarked discoveries"
+                    >
+                      <BookmarkIcon size={12} />
+                      <span>Saved</span>
+                    </Button>
 
-                <Button
-                  variant={triageFilter === "unreviewed" ? "primary" : "secondary"}
-                  size="sm"
-                  onClick={() => setTriageFilter((prev) => (prev === "unreviewed" ? "all" : "unreviewed"))}
-                  title="Hide discoveries marked as reviewed"
-                >
-                  <CheckCircleIcon size={12} />
-                  <span>Hide Reviewed</span>
-                </Button>
+                    <Button
+                      variant={triageFilter === "unreviewed" ? "primary" : "secondary"}
+                      size="sm"
+                      onClick={() => setTriageFilter((prev) => (prev === "unreviewed" ? "all" : "unreviewed"))}
+                      title="Hide discoveries marked as reviewed"
+                    >
+                      <CheckCircleIcon size={12} />
+                      <span>Hide Reviewed</span>
+                    </Button>
+                  </>
+                )}
 
                 <Button
                   variant={momentumOnly ? "warning" : "secondary"}
@@ -1707,7 +1765,7 @@ export function Discoveries({
             )
           ) : (
             <>
-              {(onBulkDeleteDiscoveries || onDeleteDiscovery) && paginatedItems.length > 0 && (
+              {(onBulkDeleteDiscoveries || onDeleteDiscovery || publicMode) && paginatedItems.length > 0 && (
                 <div
                   style={{
                     display: "flex",
@@ -1754,15 +1812,17 @@ export function Discoveries({
                       <Button variant="ghost" size="sm" onClick={clearSelection} disabled={isBulkDeleting}>
                         Clear
                       </Button>
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        onClick={handleBulkDeleteSelected}
-                        loading={isBulkDeleting}
-                      >
-                        <TrashIcon size={13} />
-                        <span>Delete Selected ({selectedIds.size})</span>
-                      </Button>
+                      {(onBulkDeleteDiscoveries || onDeleteDiscovery) && (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={handleBulkDeleteSelected}
+                          loading={isBulkDeleting}
+                        >
+                          <TrashIcon size={13} />
+                          <span>Delete Selected ({selectedIds.size})</span>
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1847,7 +1907,7 @@ export function Discoveries({
                             🔥 SURGE
                           </Pill>
                         )}
-                        {item.fit_match?.fit_score > 0 && (
+                        {!publicMode && item.fit_match?.fit_score > 0 && (
                           <Pill
                             tone="green"
                             size="sm"
@@ -1956,7 +2016,7 @@ export function Discoveries({
 
                       <p className="disc-card__desc">{item.description}</p>
 
-                      {item.fit_match?.matched_ideas?.length > 0 && (
+                      {!publicMode && item.fit_match?.matched_ideas?.length > 0 && (
                         <div style={{ marginTop: "0.35rem", fontSize: "0.75rem", color: "#34d399" }}>
                           Matches Idea: <strong>{item.fit_match.matched_ideas[0].title}</strong>
                         </div>
@@ -2033,7 +2093,7 @@ export function Discoveries({
                       </div>
 
                       <div className="disc-card__footer-right">
-                        {isMcpItem(item) && (
+                        {!publicMode && isMcpItem(item) && (
                           <button
                             type="button"
                             className="disc-cta-btn disc-cta-btn--mcp"
@@ -2045,7 +2105,7 @@ export function Discoveries({
                             <span>Connect MCP</span>
                           </button>
                         )}
-                        {item.isRepo && (
+                        {!publicMode && item.isRepo && (
                           <button
                             type="button"
                             className="disc-cta-btn disc-cta-btn--primary"
@@ -2056,7 +2116,7 @@ export function Discoveries({
                             <span>Investigate</span>
                           </button>
                         )}
-                        {item.isRepo && (
+                        {!publicMode && item.isRepo && (
                           <button
                             type="button"
                             className="disc-cta-btn disc-cta-btn--secondary"
@@ -2122,15 +2182,17 @@ export function Discoveries({
                               <CopyIcon size={13} />
                             )}
                           </button>
-                          <button
-                            type="button"
-                            className="disc-icon-btn"
-                            onClick={(e) => handleSaveToIdeaVault(item, e)}
-                            title="Save to Idea Vault"
-                            disabled={savingIdeaId === item.id}
-                          >
-                            <SparklesIcon size={13} color="#fbbf24" />
-                          </button>
+                          {!publicMode && (
+                            <button
+                              type="button"
+                              className="disc-icon-btn"
+                              onClick={(e) => handleSaveToIdeaVault(item, e)}
+                              title="Save to Idea Vault"
+                              disabled={savingIdeaId === item.id}
+                            >
+                              <SparklesIcon size={13} color="#fbbf24" />
+                            </button>
+                          )}
                           {onDeleteDiscovery && (
                             <button
                               type="button"
@@ -2322,15 +2384,17 @@ export function Discoveries({
                                   Brainstorm
                                 </Button>
                               )}
-                              <button
-                            type="button"
-                            className="disc-icon-btn"
-                            onClick={(e) => handleSaveToIdeaVault(item, e)}
-                            title="Save to Idea Vault"
-                            disabled={savingIdeaId === item.id}
-                          >
-                            <SparklesIcon size={13} color="#fbbf24" />
-                          </button>
+                              {!publicMode && (
+                            <button
+                              type="button"
+                              className="disc-icon-btn"
+                              onClick={(e) => handleSaveToIdeaVault(item, e)}
+                              title="Save to Idea Vault"
+                              disabled={savingIdeaId === item.id}
+                            >
+                              <SparklesIcon size={13} color="#fbbf24" />
+                            </button>
+                          )}
                           {onDeleteDiscovery && (
                                 <Button
                                   variant="ghost"
@@ -3017,26 +3081,28 @@ export function Discoveries({
                   </span>
                 </Button>
 
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={async () => {
-                    try {
-                      await createKbDocument({
-                        title: selectedItem.title,
-                        category: formatCategoryLabel(selectedItem.category),
-                        content: `# ${selectedItem.title}\n\n- **Category:** [[${formatCategoryLabel(selectedItem.category)}]]\n- **Source:** ${selectedItem.source}\n- **URL:** ${selectedItem.url}\n- **Score:** ${selectedItem.overall_score ?? "Unscored"}/100\n\n## Summary\n\n${selectedItem.description || "No summary provided."}\n`,
-                        tags: [selectedItem.category, selectedItem.source].filter(Boolean),
-                      });
-                      toast.success(`Saved "${selectedItem.title}" to Knowledge Vault`);
-                    } catch (err) {
-                      toast.error(err?.message || "Failed to save to Knowledge Vault");
-                    }
-                  }}
-                >
-                  <BookOpenIcon size={14} />
-                  <span>Save to Vault</span>
-                </Button>
+                {!publicMode && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={async () => {
+                      try {
+                        await createKbDocument({
+                          title: selectedItem.title,
+                          category: formatCategoryLabel(selectedItem.category),
+                          content: `# ${selectedItem.title}\n\n- **Category:** [[${formatCategoryLabel(selectedItem.category)}]]\n- **Source:** ${selectedItem.source}\n- **URL:** ${selectedItem.url}\n- **Score:** ${selectedItem.overall_score ?? "Unscored"}/100\n\n## Summary\n\n${selectedItem.description || "No summary provided."}\n`,
+                          tags: [selectedItem.category, selectedItem.source].filter(Boolean),
+                        });
+                        toast.success(`Saved "${selectedItem.title}" to Knowledge Vault`);
+                      } catch (err) {
+                        toast.error(err?.message || "Failed to save to Knowledge Vault");
+                      }
+                    }}
+                  >
+                    <BookOpenIcon size={14} />
+                    <span>Save to Vault</span>
+                  </Button>
+                )}
 
                 {onDeleteDiscovery && (
                   <Button
@@ -3079,7 +3145,7 @@ export function Discoveries({
                   </Button>
                 )}
 
-                {selectedItem.isRepo && (
+                {!publicMode && selectedItem.isRepo && (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -3093,7 +3159,7 @@ export function Discoveries({
                   </Button>
                 )}
 
-                {isMcpItem(selectedItem) && (
+                {!publicMode && isMcpItem(selectedItem) && (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -3105,7 +3171,7 @@ export function Discoveries({
                   </Button>
                 )}
 
-                {selectedItem.isRepo && (
+                {!publicMode && selectedItem.isRepo && (
                   <Button
                     variant="ghost"
                     size="sm"

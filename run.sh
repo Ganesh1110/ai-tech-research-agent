@@ -55,11 +55,11 @@ cleanup() {
     exit 0
 }
 
-trap cleanup SIGINT SIGTERM EXIT
+trap cleanup SIGINT SIGTERM
 
-# 4. Start Backend Server (FastAPI / Uvicorn on :8000)
-echo -e "${GREEN}🚀 Starting Backend API on http://localhost:8000 ...${NC}"
-"$PYTHON_BIN" -m uvicorn app.api.server:app --reload --workers 1 --port 8000 --host 0.0.0.0 &
+# 4. Start Backend Server (FastAPI / Uvicorn on :8220)
+echo -e "${GREEN}🚀 Starting Backend API on http://localhost:8220 ...${NC}"
+"$PYTHON_BIN" -m uvicorn app.api.server:app --reload --workers 1 --port 8220 --host 0.0.0.0 > backend.log 2>&1 &
 BACKEND_PID=$!
 
 # Wait briefly for backend port to initialize
@@ -67,16 +67,13 @@ sleep 1.5
 
 # 5. Start Frontend Dev Server (Vite on :5173)
 echo -e "${GREEN}⚡ Starting Frontend UI on http://localhost:5173 ...${NC}"
-(cd frontend && npm run dev) &
+(cd frontend && npm run dev > frontend.log 2>&1) &
 FRONTEND_PID=$!
 
 echo -e "${CYAN}-------------------------------------------------------------------${NC}"
 echo -e "${GREEN}✓ Application is up and running!${NC}"
 echo -e "  🌐 Frontend Dashboard: ${CYAN}http://localhost:5173${NC}"
-echo -e "  📡 Backend API Server: ${CYAN}http://localhost:8000${NC}"
-echo -e "  📚 API Documentation:  ${CYAN}http://localhost:8000/docs${NC}"
+echo -e "  📡 Backend API Server: ${CYAN}http://localhost:8220${NC}"
+echo -e "  📚 API Documentation:  ${CYAN}http://localhost:8220/docs${NC}"
 echo -e "${CYAN}-------------------------------------------------------------------${NC}"
-echo -e "${AMBER}Press Ctrl+C to terminate both servers.${NC}\n"
-
-# Keep the script running to stream logs and manage children
-wait
+echo -e "${AMBER}Services running in background. Check backend.log and frontend.log for output.${NC}\n"

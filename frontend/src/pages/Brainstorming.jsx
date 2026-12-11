@@ -1890,7 +1890,7 @@ export function Brainstorming({
           >
             {isBackendOffline && (
               <div className="brain-offline-note" role="status">
-                Backend offline — Send is disabled until the server on :8000 responds.
+                Backend offline — Send is disabled until the server on :8220 responds.
               </div>
             )}
             <div className="brain-input-form__row">
