@@ -55,7 +55,7 @@ cleanup() {
     exit 0
 }
 
-trap cleanup SIGINT SIGTERM EXIT
+trap cleanup SIGINT SIGTERM
 
 # 4. Start Backend Server (FastAPI / Uvicorn on :8220)
 echo -e "${GREEN}🚀 Starting Backend API on http://localhost:8220 ...${NC}"
