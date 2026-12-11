@@ -20,7 +20,7 @@ echo -e "${CYAN}================================================================
 echo -e "${CYAN}       AI Tech Research Agent - Stopping Services              ${NC}"
 echo -e "${CYAN}===================================================================${NC}"
 
-# Kill backend (uvicorn on port 8000)
+# Kill backend (uvicorn on port 8220)
 if [ -n "$BACKEND_PID" ] && kill -0 "$BACKEND_PID" 2>/dev/null; then
     echo -e "${AMBER}🛑 Stopping backend (PID: $BACKEND_PID)...${NC}"
     kill "$BACKEND_PID" 2>/dev/null || true
