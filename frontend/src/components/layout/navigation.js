@@ -22,7 +22,7 @@ import {
   SparklesIcon,
 } from "../common/Icons"
 
-export const PUBLIC_MODE = true
+export const PUBLIC_MODE = false
 
 const ALL_VAULT_NAV_SECTIONS = [
   {
